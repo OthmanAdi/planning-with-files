@@ -65,6 +65,7 @@ if _CLAWHUB_SKILL.is_file():
 HOOK_RE = r'Stop:\n(?:.*?\n)*?\s*command: "((?:[^"\\]|\\.)*)"'
 
 IS_WINDOWS = sys.platform == "win32"
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 
 
 def extract_stop_scalar(skill_file: Path) -> str:
@@ -287,18 +288,41 @@ class StopScalarBehaviorTests(unittest.TestCase):
         for name in (".opencode", ".mastracode"):
             with self.subTest(variant=name):
                 project = self.tmp / name.lstrip(".")
-                project.mkdir()
-                make_plan(project)
-                (project / ".mode").write_text("autonomous gate\n", encoding="utf-8")
+                plan = project / ".planning" / "example"
+                plan.mkdir(parents=True)
+                make_plan(plan)
+                (plan / ".mode").write_text("autonomous gate\n", encoding="utf-8")
                 skill_dir = REPO_ROOT / name / "skills" / "planning-with-files"
                 result = run_scalar(
                     extract_stop_scalar(skill_dir / "SKILL.md"),
                     project,
-                    {"CLAUDE_SKILL_DIR": str(skill_dir)},
+                    {"CLAUDE_SKILL_DIR": str(skill_dir), "PLAN_ID": "example"},
                     stdin_data='{"stop_hook_active": false}',
+                    drop_vars=("PLANNING_DISABLED", "PWF_PLAN_ROOT"),
                 )
                 self.assertEqual(result.returncode, 0)
                 self.assertIn('"decision":"block"', result.stdout, result.stdout)
+
+
+@unittest.skipUnless(POWERSHELL, "requires PowerShell")
+class PackagedPowerShellCheckTests(unittest.TestCase):
+    def test_scripts_light_variants_validate_selected_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            plan = project / ".planning" / "example"
+            plan.mkdir(parents=True)
+            make_plan(plan)
+            env = dict(os.environ, PLAN_ID="example")
+            env.pop("PWF_PLAN_ROOT", None)
+            for name in (".opencode", ".mastracode"):
+                with self.subTest(variant=name):
+                    script = REPO_ROOT / name / "skills/planning-with-files/scripts/check-complete.ps1"
+                    result = subprocess.run(
+                        [POWERSHELL, "-NoProfile", "-File", str(script), "-Validate"],
+                        cwd=project, env=env, capture_output=True, text=True, timeout=60,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("Plan format valid", result.stdout)
 
 
 if __name__ == "__main__":

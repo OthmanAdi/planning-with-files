@@ -87,6 +87,7 @@ HOOK_DISPATCH_SCRIPTS = [
 STOP_CHECK_SCRIPTS = [
     "scripts/check-complete.sh",
     "scripts/check-complete.ps1",
+    "scripts/resolve-plan-dir.ps1",
 ]
 
 # .agents/ ships the FULL canonical surface (no IDE adapter layer exists to
