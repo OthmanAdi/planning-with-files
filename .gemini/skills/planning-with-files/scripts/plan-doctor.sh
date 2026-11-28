@@ -106,7 +106,7 @@ if command -v select_python >/dev/null 2>&1; then
     if interpreter="$(select_python)"; then
         ok "interpreter: ${interpreter}"
     else
-        fail "interpreter: none found; Claude Code plan injection needs Python 3.8 or newer"
+        fail "interpreter: none found; the shell injector needs Python 3.8 or newer"
     fi
 fi
 
