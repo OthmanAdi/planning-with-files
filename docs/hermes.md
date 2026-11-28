@@ -45,7 +45,7 @@ hermes plugins enable planning-with-files
 ### 3. Verify
 
 ```bash
-hermes plugins list        # planning-with-files ... enabled ... 0.3.0
+hermes plugins list        # planning-with-files ... enabled ... 0.3.1
 hermes chat
 > /pwf Night run
 > /pwf-status
@@ -133,7 +133,7 @@ Hermes fires `pre_verify` once per turn when the agent changed files and is abou
 1. `<plan-dir>/.mode` contains the `gate` token (only `/pwf --gated` or `init-session.sh --gated` write it).
 2. An `in_progress` status appears inside a phase block. Fenced examples and statuses quoted outside phase blocks do not activate the gate.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
-4. The plan advanced since the previous block (completed phases, `in_progress` phases, or `progress.md` lines); a stall releases the turn.
+4. The progress fingerprint changed since the previous block. It combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines; an unchanged fingerprint releases the turn.
 
 Every block increments the counter and records the plan's progress fingerprint, so the shell gate and the Hermes gate share one state. Limits that come from Hermes itself:
 

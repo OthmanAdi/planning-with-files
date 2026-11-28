@@ -108,6 +108,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[YruLoz](https://github.com/YruLoz)** — [PR #396](https://github.com/OthmanAdi/planning-with-files/pull/396)
+  - Renewed the gate budget when a phase completes, including after a phase reopens, while preserving worker ledger progress.
+
 - **[Andrew Chen](https://github.com/chuenchen309)** — [PR #394](https://github.com/OthmanAdi/planning-with-files/pull/394)
   - Traced the OpenCode and Mastra Stop failures to stale packaged checkers and fixed the sync manifest.
 
@@ -117,7 +120,8 @@ These amazing people have contributed code, documentation, or significant improv
 - **[inverteum](https://github.com/inverteum)** — [PR #388](https://github.com/OthmanAdi/planning-with-files/pull/388)
   - Updated the quick start to use the printed plan ID and explained how to select a plan when several exist.
 
-- **[Eapp1e](https://github.com/Eapp1e)** — [PR #368](https://github.com/OthmanAdi/planning-with-files/pull/368)
+- **[Eapp1e](https://github.com/Eapp1e)** — [PR #368](https://github.com/OthmanAdi/planning-with-files/pull/368), [PR #397](https://github.com/OthmanAdi/planning-with-files/pull/397)
+  - Added phase and progress log signals to the Stop gate and tested the decisions across multiple turns.
   - Made `init-session.ps1 -?` print usage on native Windows PowerShell 5.1 and PowerShell 7 while preserving unknown-switch refusal.
 
 - **[BingEdward](https://github.com/7487)** — [PR #362](https://github.com/OthmanAdi/planning-with-files/pull/362)
@@ -543,6 +547,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 118 (117 community contributors plus the maintainer)
+**Total Contributors:** 119 (118 community contributors plus the maintainer)
 
 *Last updated: 2026-11-28*

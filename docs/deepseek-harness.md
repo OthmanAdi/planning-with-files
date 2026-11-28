@@ -102,7 +102,7 @@ dsh cannot refuse to end a turn, but `agent/turn-stopping` is awaited before the
 1. `<plan-dir>/.mode` contains the `gate` token (`/pwf --gated`, `pwf_init` with `mode: gated`, or `init-session.sh --gated`).
 2. An `in_progress` phase exists, counted as the per-field maximum of `**Status:** in_progress` lines and inline `[in_progress]` markers.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
-4. The plan advanced since the previous block (completed phases, `in_progress` phases, or `progress.md` lines); a stall releases the turn.
+4. The progress fingerprint changed since the previous block. It combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines; an unchanged fingerprint releases the turn.
 
 Each block increments the counter and records the plan's progress fingerprint, so the shell gate and the dsh gate share one state. Subagent children are never held: the gate applies to the delegating agent only. This is Tier 2 in the host capability tiers (follow-up inject): the continuation is a new step, not a refusal, and a user who wants the turn to stop can edit the plan, clear the `.mode` file, set `PLANNING_DISABLED=1`, or set `gate: false` on the row.
 
@@ -128,7 +128,7 @@ Each block increments the counter and records the plan's progress fingerprint, s
 - **The plugin is missing from `--dump-config`.** `dsh plugin --profile web why dsh-planning-with-files` shows whether pnpm installed it; re-run the `add`. A package without `dsh.bundle` in its `package.json` installs as a plain dependency and activates no layer; the published package declares it.
 - **Nothing is injected.** Check `PLANNING_DISABLED`, then `/pwf-status`: no plan, a `context blocked` line (attestation), or the ambiguity notice each name their fix. A `planning-with-files: <point> skipped after an error` warning in the dsh log means the plugin contained an error and the turn proceeded without planning context.
 - **Ambiguous plans.** A live plan in a direct child project competes with the cwd plan; pin the session with `PWF_PLAN_ROOT=<absolute path>` or `PLAN_ID=<slug>`.
-- **The gate keeps steering.** The cap (`PWF_GATE_CAP`, default 20) and the ledger stall rule bound it; mark the phase complete in `task_plan.md`, remove `.mode`, or set `gate: false` on the row.
+- **The gate keeps steering.** The cap (`PWF_GATE_CAP`, default 20) and the progress check bound it; mark the phase complete in `task_plan.md`, remove `.mode`, or set `gate: false` on the row.
 
 ## From source (contributors)
 

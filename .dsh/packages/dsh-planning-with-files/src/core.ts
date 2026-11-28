@@ -14,7 +14,7 @@
  * - attestation: autonomous and gated plans inject only with a matching SHA-256
  * - gate: mode token, in_progress phase (per-field max of both status formats),
  *   block cap PWF_GATE_CAP that restarts when a phase completes, and a stall
- *   check on the plan's own progress; shares .stop_blocks/.gate_last_progress
+ *   check on phase counts, progress.md, and worker ledgers
  * - init: root or dated slug directory, .active_plan pointer, v3 markers
  */
 import * as crypto from "node:crypto"
@@ -541,80 +541,127 @@ export function firstInProgressPhase(text: string): string {
 }
 
 function readCounter(target: string, fallback = 0): number {
-  const raw = (readText(target, 64) ?? "").trim()
-  return /^[0-9]+$/.test(raw) ? Number(raw) : fallback
+  return parseCounter((readText(target, 64) ?? "").trim(), fallback)
 }
 
-export function ledgerLineCount(planDir: string): number {
-  let total = 0
-  let names: string[] = []
+function parseCounter(raw: string, fallback: number): number {
+  const value = Number(raw)
+  return /^[0-9]+$/.test(raw) && Number.isSafeInteger(value) ? value : fallback
+}
+
+/** Matches grep -c '': blank lines count, as does a final unterminated line. */
+function lineCount(target: string): number {
+  if (!isRegularFile(target)) return 0
   try {
-    names = fs.readdirSync(planDir).filter((n) => n.startsWith("ledger-") && n.endsWith(".jsonl"))
+    const fd = fs.openSync(target, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0))
+    try {
+      const buffer = Buffer.allocUnsafe(64 * 1024)
+      let lines = 0
+      let last = 10
+      let length: number
+      while ((length = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+        for (let i = 0; i < length; i += 1) if (buffer[i] === 10) lines += 1
+        last = buffer[length - 1]
+      }
+      return lines + (last === 10 ? 0 : 1)
+    } finally {
+      fs.closeSync(fd)
+    }
   } catch {
     return 0
   }
-  for (const name of names.sort()) {
-    const text = readText(path.join(planDir, name))
-    if (text === null) continue
-    if (text.length === 0) continue
-    // grep -c "" semantics: every newline-terminated line counts, a final
-    // unterminated line counts once, empty lines count
-    total += text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
+}
+
+export function ledgerLineCount(planDir: string): number {
+  let names: string[]
+  try {
+    names = fs.readdirSync(planDir)
+  } catch {
+    return 0
   }
-  return total
+  return names
+    .filter((name) => name.startsWith("ledger-") && name.endsWith(".jsonl"))
+    .reduce((total, name) => total + lineCount(path.join(planDir, name)), 0)
 }
 
-/** Line count of progress.md, counted the way `grep -c ''` counts it. */
-function progressLineCount(planDir: string): number {
-  const text = readText(path.join(planDir, "progress.md"))
-  if (text === null || text.length === 0) return 0
-  return text.split("\n").length - (text.endsWith("\n") ? 1 : 0)
+const GATE_COUNTER = ".stop_blocks"
+const GATE_COMPLETE = ".gate_last_complete"
+const GATE_PROGRESS = ".gate_last_progress"
+const GATE_LEGACY_LEDGER = ".gate_last_ledger"
+
+function gateSidecarPath(planDir: string, name: string): string {
+  const target = path.join(planDir, name)
+  const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+  if (stat && (!stat.isFile() || stat.nlink > 1)) throw new Error(`Unsafe gate sidecar: ${target}`)
+  return target
 }
 
-/**
- * The progress signal the plan itself carries: completed phases, in_progress
- * phases, progress.md lines. The gate used to read ledger-*.jsonl, which no
- * normal run writes, so every gated plan stalled after its first block
- * (issue #376).
- */
-function progressFingerprint(planDir: string, counts: { complete: number; in_progress: number }): string {
-  return `${counts.complete}|${counts.in_progress}|${progressLineCount(planDir)}`
+function writeGateSidecar(target: string, value: number | string): void {
+  const tmp = `${target}.${process.pid}.${crypto.randomBytes(8).toString("hex")}.tmp`
+  const fd = fs.openSync(tmp, "wx")
+  try {
+    try {
+      fs.writeFileSync(fd, `${value}\n`, "utf8")
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(tmp, target)
+  } finally {
+    fs.rmSync(tmp, { force: true })
+  }
 }
 
 /** Returns the continuation message when the stop must be held, otherwise null. */
 export function evaluateGate(root: string, planDir: string, env: Env): string | null {
-  if (env.PLANNING_DISABLED === "1") return null
+  if (env.PLANNING_DISABLED === "1" || !isRealDir(planDir)) return null
   const tokens = modeTokens(root, planDir)
   if (!tokens || !tokens.includes("gate")) return null
   const text = readText(path.join(planDir, "task_plan.md"))
   if (text === null) return null
   const counts = gateCounts(text)
   if (counts.total <= 0 || counts.in_progress <= 0) return null
-  const capRaw = (env.PWF_GATE_CAP ?? "").trim()
-  const cap = /^[0-9]+$/.test(capRaw) ? Number(capRaw) : 20
-  const blocks = readCounter(path.join(planDir, ".stop_blocks"))
-  const marker = (readText(path.join(planDir, ".gate_last_progress"), 64) ?? "").trim()
-  // A missing or unparsable marker means the counter predates this scheme: treat
-  // it as unscoped and start a fresh phase budget rather than letting a stale
-  // count release Stop forever (#376 review).
-  const markerComplete = /^[0-9]+\|/.test(marker) ? Number(marker.slice(0, marker.indexOf("|"))) : null
-  const progressNow = progressFingerprint(planDir, counts)
-  // The cap bounds blocks within one phase; a completed phase starts a fresh
-  // budget, so the cap cannot become a lifetime limit (issue #376).
-  const blocksPhase = markerComplete !== null && markerComplete === counts.complete ? blocks : 0
-  if (blocksPhase >= cap) return null
-  if (blocksPhase > 0 && progressNow === marker) return null
-  const phase = (firstInProgressPhase(text) || "unknown phase").replace(/[\x01-\x1f]/g, " ")
-  const next = blocksPhase + 1
-  // Persist the marker before the counter: if only one write lands, a marker
-  // ahead of the counter still bounds the next hold, while a counter ahead of
-  // the marker would let the phase cap release Stop and never restore it.
+  const cap = parseCounter((env.PWF_GATE_CAP ?? "").trim(), 20)
+  if (cap === 0) return null
+
+  let next: number
   try {
-    writeText(path.join(planDir, ".gate_last_progress"), `${progressNow}\n`)
-    writeText(path.join(planDir, ".stop_blocks"), `${next}\n`)
+    const counterFile = gateSidecarPath(planDir, GATE_COUNTER)
+    const completeFile = gateSidecarPath(planDir, GATE_COMPLETE)
+    const progressFile = gateSidecarPath(planDir, GATE_PROGRESS)
+    let blocks = readCounter(counterFile)
+    const completePrev = readCounter(completeFile, -1)
+    if (completePrev >= 0 && counts.complete > completePrev) {
+      // Reset before recording the increase so a failed write can be retried.
+      writeGateSidecar(counterFile, 0)
+      blocks = 0
+    }
+    // Observe decreases even at the cap, so re-completing a phase resets it.
+    if (counts.complete !== completePrev) writeGateSidecar(completeFile, counts.complete)
+
+    let previous = (readText(progressFile, 128) ?? "").trim()
+    const migrate = blocks > 0 && !/^[0-9]+(?:\|[0-9]+){3}$/.test(previous)
+    if (blocks >= cap && !migrate) return null
+
+    const planProgress = `${counts.complete}|${counts.in_progress}|${lineCount(path.join(planDir, "progress.md"))}`
+    const progressNow = `${planProgress}|${ledgerLineCount(planDir)}`
+    if (migrate) {
+      // Older installs only tracked worker lines. Preserve their counter
+      // and establish a baseline for subsequent solo progress.
+      const ledgerPrev = readCounter(path.join(planDir, GATE_LEGACY_LEDGER))
+      previous = `${planProgress}|${ledgerPrev}`
+    }
+    if (blocks >= cap || (blocks > 0 && progressNow === previous)) {
+      if (migrate) writeGateSidecar(progressFile, previous)
+      return null
+    }
+
+    next = blocks + 1
+    writeGateSidecar(progressFile, progressNow)
+    writeGateSidecar(counterFile, next)
   } catch {
-    // counters are best effort; the cap still holds on the next read
+    return null
   }
+  const phase = (firstInProgressPhase(text) || "unknown phase").replace(/[\x01-\x1f]/g, " ")
   return `[planning-with-files] Gated plan incomplete: phase '${phase}' is in_progress (${counts.complete}/${counts.total} complete, gate block ${next}/${cap}). Finish or update the plan, then stop.`
 }
 
@@ -811,11 +858,9 @@ export function writeAttestation(root: string, planDir: string): string {
 
 export function applyV3Mode(root: string, planDir: string, mode: "autonomous" | "gated"): { marker: string; attestation: string } {
   return withAttestationWriter(root, planDir, target => {
-    writeText(path.join(planDir, ".stop_blocks"), "0\n")
-    try {
-      fs.unlinkSync(path.join(planDir, ".gate_last_progress"))
-    } catch {
-      // absent is fine
+    writeGateSidecar(gateSidecarPath(planDir, GATE_COUNTER), 0)
+    for (const name of [GATE_COMPLETE, GATE_PROGRESS, GATE_LEGACY_LEDGER]) {
+      fs.rmSync(path.join(planDir, name), { force: true })
     }
     writeText(path.join(planDir, ".nonce"), `${crypto.randomBytes(8).toString("hex")}\n`)
     const marker = mode === "gated" ? "autonomous gate" : "autonomous"

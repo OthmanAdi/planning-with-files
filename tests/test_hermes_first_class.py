@@ -22,6 +22,7 @@ import time
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = REPO_ROOT / ".hermes" / "plugins" / "planning-with-files"
@@ -819,7 +820,7 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertIn("Phase 2: Build the adapter", first["message"])
             self.assertIn("(1/3 complete, gate block 1/20)", first["message"])
             self.assertEqual("1", (plan_dir / ".stop_blocks").read_text(encoding="ascii").strip())
-            self.assertEqual("1|1|2", (plan_dir / ".gate_last_progress").read_text(encoding="ascii").strip())
+            self.assertEqual("1|1|2|0", (plan_dir / ".gate_last_progress").read_text(encoding="ascii").strip())
             # Stall: no plan progress since the previous block allows the stop.
             self.assertIsNone(self._pre_verify(attempt=1))
             (plan_dir / "progress.md").write_text("# Progress\n- started\n- wrote the adapter\n", encoding="utf-8")
@@ -857,6 +858,87 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertIsNone(self._pre_verify())
             plan.write_text(completed, encoding="utf-8")
             self.assertIsNotNone(self._pre_verify())
+
+    def test_gate_legacy_migration_and_worker_progress(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+            os.chdir(root)
+            (plan_dir / ".stop_blocks").write_text("1\n", encoding="ascii")
+            (plan_dir / ".gate_last_ledger").write_text("1\n", encoding="ascii")
+            ledger = plan_dir / "ledger-worker.jsonl"
+            ledger.write_text("one\n", encoding="ascii")
+            self.assertIsNone(self._pre_verify())
+            self.assertEqual("1|1|2|1", (plan_dir / ".gate_last_progress").read_text().strip())
+            ledger.write_text("one\ntwo\n", encoding="ascii")
+            self.assertIn("gate block 2/20", self._pre_verify()["message"])
+            self.assertIsNone(self._pre_verify())
+            (plan_dir / "progress.md").write_text("one\ntwo\nthree\n", encoding="ascii")
+            self.assertIn("gate block 3/20", self._pre_verify()["message"])
+
+    def test_gate_baseline_preserves_cap_and_write_failure_allows_stop(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+            os.chdir(root)
+            os.environ["PWF_GATE_CAP"] = "1"
+            (plan_dir / ".stop_blocks").write_text("1\n", encoding="ascii")
+            self.assertIsNone(self._pre_verify())
+            self.assertEqual("1", (plan_dir / ".gate_last_complete").read_text().strip())
+            (plan_dir / ".stop_blocks").write_text("0\n", encoding="ascii")
+            with mock.patch.object(planning_module, "_write_gate_state", side_effect=OSError("denied")):
+                self.assertIsNone(self._pre_verify())
+            self.assertEqual("0", (plan_dir / ".stop_blocks").read_text().strip())
+
+    def test_gate_init_clears_all_progress_markers(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+            for name in (".gate_last_progress", ".gate_last_complete", ".gate_last_ledger"):
+                (plan_dir / name).write_text("1\n", encoding="ascii")
+            planning_module.apply_v3_mode(root, plan_dir, "gated")
+            for name in (".gate_last_progress", ".gate_last_complete", ".gate_last_ledger"):
+                self.assertFalse((plan_dir / name).exists())
+            self.assertEqual("0", (plan_dir / ".stop_blocks").read_text().strip())
+
+    def test_gate_rejects_nonregular_and_oversized_state(self) -> None:
+        for name in (".stop_blocks", ".gate_last_complete", ".gate_last_progress", ".gate_last_ledger"):
+            with self.subTest(name=name), self._workspace() as root:
+                plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+                os.chdir(root)
+                state = plan_dir / name
+                state.mkdir()
+                self.assertIsNone(self._pre_verify())
+                self.assertTrue(state.is_dir())
+                state.rmdir()
+                state.write_text("9" * 129, encoding="ascii")
+                self.assertIsNone(self._pre_verify())
+                self.assertEqual("9" * 129, state.read_text(encoding="ascii"))
+
+    def test_gate_malformed_regular_state_uses_baseline(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+            os.chdir(root)
+            (plan_dir / ".stop_blocks").write_text("bad\n", encoding="ascii")
+            (plan_dir / ".gate_last_complete").write_text("bad\n", encoding="ascii")
+            (plan_dir / ".gate_last_progress").write_text("bad\n", encoding="ascii")
+            self.assertIn("gate block 1/20", self._pre_verify()["message"])
+            self.assertIsNone(self._pre_verify())
+
+    def test_gate_symlink_state_and_progress_are_not_followed(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-01-run", mode="autonomous gate", attest=True, pointer=True)
+            os.chdir(root)
+            target = root / "outside.txt"
+            target.write_text("outside\n", encoding="ascii")
+            marker = plan_dir / ".gate_last_progress"
+            try:
+                marker.symlink_to(target)
+            except OSError as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+            self.assertIsNone(self._pre_verify())
+            self.assertEqual("outside\n", target.read_text())
+            marker.unlink()
+            (plan_dir / "progress.md").unlink()
+            (plan_dir / "progress.md").symlink_to(target)
+            self.assertEqual(0, planning_module._progress_line_count(plan_dir))
 
     def test_pre_verify_never_holds_legacy_or_autonomous_plans(self) -> None:
         with self._workspace() as root:

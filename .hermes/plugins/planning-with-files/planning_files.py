@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import shutil
+import stat
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -127,11 +129,12 @@ def apply_v3_mode(project_dir: Path, plan_dir: Path, mode: str) -> dict[str, Any
     if mode not in {"autonomous", "gated"}:
         raise ValueError(f"unknown mode: {mode!r} (expected autonomous or gated)")
     with _attestation_writer(project_dir, plan_dir) as target:
-        (plan_dir / ".stop_blocks").write_text("0\n", encoding="ascii")
-        try:
-            (plan_dir / ".gate_last_progress").unlink()
-        except FileNotFoundError:
-            pass
+        _write_gate_state(plan_dir / ".stop_blocks", "0")
+        for name in (".gate_last_progress", ".gate_last_complete", ".gate_last_ledger"):
+            try:
+                (plan_dir / name).unlink()
+            except FileNotFoundError:
+                pass
         (plan_dir / ".nonce").write_text(secrets.token_hex(8) + "\n", encoding="ascii")
         marker = "autonomous gate\n" if mode == "gated" else "autonomous\n"
         (plan_dir / ".mode").write_text(marker, encoding="ascii")
@@ -441,44 +444,99 @@ def mode_tokens(project_dir: Path, plan_dir: Path) -> list[str]:
     return effective
 
 
-def _read_counter(path: Path, fallback: int = 0) -> int:
+def _read_gate_state(path: Path) -> str | None:
+    """Read a small regular sidecar; reject special files and oversized state."""
     try:
-        raw = path.read_text(encoding="ascii", errors="strict").strip()
-    except (OSError, UnicodeError):
-        return fallback
-    return int(raw) if (raw.isascii() and raw.isdigit()) else fallback
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("unsafe gate state file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("unsafe gate state file")
+        raw = os.read(fd, 129)
+        if len(raw) > 128:
+            raise OSError("oversized gate state file")
+    finally:
+        os.close(fd)
+    try:
+        return raw.decode("ascii").strip()
+    except UnicodeError:
+        return ""
+
+
+def _read_counter(path: Path, fallback: int = 0) -> int:
+    raw = _read_gate_state(path)
+    return int(raw) if raw and raw.isascii() and raw.isdigit() else fallback
+
+
+def _regular_file_line_count(path: Path) -> int:
+    """Count lines without following links or reading special files."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return 0
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return 0
+            lines = 0
+            last = b""
+            while True:
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    return lines + int(bool(last) and last != b"\n")
+                lines += chunk.count(b"\n")
+                last = chunk[-1:]
+        finally:
+            os.close(fd)
+    except OSError:
+        return 0
 
 
 def ledger_line_count(plan_dir: Path) -> int:
-    """Total lines across <plan-dir>/ledger-*.jsonl, 0 when none exist."""
-    total = 0
+    """Total lines across regular worker ledgers."""
     try:
-        ledgers = sorted(plan_dir.glob("ledger-*.jsonl"))
+        return sum(_regular_file_line_count(p) for p in plan_dir.glob("ledger-*.jsonl"))
     except OSError:
         return 0
-    for ledger in ledgers:
-        try:
-            with ledger.open("rb") as handle:
-                total += sum(1 for _ in handle)
-        except OSError:
-            continue
-    return total
 
 
 def _progress_line_count(plan_dir: Path) -> int:
-    """Line count of progress.md, counted the way `grep -c ''` counts it."""
-    try:
-        raw = (plan_dir / "progress.md").read_bytes()
-    except OSError:
-        return 0
-    if not raw:
-        return 0
-    return raw.count(b"\n") + (0 if raw.endswith(b"\n") else 1)
+    return _regular_file_line_count(plan_dir / "progress.md")
 
 
 def progress_fingerprint(plan_dir: Path, counts: dict[str, int]) -> str:
-    """Completed phases, in_progress phases, progress.md lines."""
-    return f"{counts['complete']}|{counts['in_progress']}|{_progress_line_count(plan_dir)}"
+    """Completed phases, in-progress phases, progress and worker ledger lines."""
+    return (f"{counts['complete']}|{counts['in_progress']}|"
+            f"{_progress_line_count(plan_dir)}|{ledger_line_count(plan_dir)}")
+
+
+def _write_gate_state(path: Path, value: str) -> None:
+    """Atomically replace gate state without writing through a symlink."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise OSError("unsafe gate state file")
+    except FileNotFoundError:
+        pass
+    fd, temp_name = tempfile.mkstemp(prefix=".gate-state-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii", newline="\n") as handle:
+            handle.write(value + "\n")
+        try:
+            if not stat.S_ISREG(path.lstat().st_mode):
+                raise OSError("unsafe gate state file")
+        except FileNotFoundError:
+            pass
+        os.replace(temp_name, path)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
 
 
 def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
@@ -499,9 +557,7 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
 
     A block increments the counter and records the progress fingerprint,
     exactly as the shell gate does, so both routes share one state. The
-    fingerprint is the plan's own state (completed phases, in_progress phases,
-    progress.md lines) because nothing in a normal run writes ledger-*.jsonl
-    (issue #376).
+    fingerprint combines plan state and solo progress with worker ledger lines.
     """
     if os.environ.get("PLANNING_DISABLED", "") == "1":
         return None
@@ -516,36 +572,51 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
         return None
     cap_raw = os.environ.get("PWF_GATE_CAP", "").strip()
     cap = int(cap_raw) if (cap_raw.isascii() and cap_raw.isdigit()) else 20
-    blocks = _read_counter(plan_dir / ".stop_blocks")
-    marker = ""
-    try:
-        marker = (plan_dir / ".gate_last_progress").read_text(encoding="ascii").strip()
-    except (OSError, UnicodeError):
-        marker = ""
-    # A missing or unparsable marker means the counter predates this scheme: treat
-    # it as unscoped and start a fresh phase budget rather than letting a stale
-    # count release Stop forever (#376 review).
-    marker_head = marker.split("|", 1)[0]
-    marker_complete = int(marker_head) if marker_head.isdigit() else None
-    progress_now = progress_fingerprint(plan_dir, counts)
-    # The cap bounds blocks within one phase; a completed phase starts a fresh
-    # budget, so the cap cannot become a lifetime limit (issue #376).
-    blocks_phase = blocks if marker_complete == counts["complete"] else 0
-    if blocks_phase >= cap:
+    if cap == 0:
         return None
-    if blocks_phase > 0 and progress_now == marker:
+    counter_path = plan_dir / ".stop_blocks"
+    complete_path = plan_dir / ".gate_last_complete"
+    progress_path = plan_dir / ".gate_last_progress"
+    try:
+        blocks = _read_counter(counter_path)
+        complete_prev = _read_counter(complete_path, -1)
+        marker = _read_gate_state(progress_path) or ""
+        # Reject unusable legacy state before making any changes.
+        legacy_ledger = _read_counter(plan_dir / ".gate_last_ledger")
+    except OSError:
+        return None
+    complete_now = counts["complete"]
+    try:
+        if complete_prev >= 0 and complete_now > complete_prev:
+            blocks = 0
+            _write_gate_state(counter_path, "0")
+        if complete_prev != complete_now:
+            _write_gate_state(complete_path, str(complete_now))
+    except OSError:
+        return None
+
+    progress_now = progress_fingerprint(plan_dir, counts)
+    parts = marker.split("|")
+    if len(parts) != 4 or not all(p.isascii() and p.isdigit() for p in parts):
+        if blocks > 0:
+            # Legacy installs recorded only the ledger count at the last block.
+            marker = "|".join(progress_now.split("|")[:3] + [str(legacy_ledger)])
+            try:
+                _write_gate_state(progress_path, marker)
+            except OSError:
+                return None
+        else:
+            marker = ""
+    if blocks >= cap or (blocks > 0 and progress_now == marker):
         return None
     phase_name = first_in_progress_phase(task_plan) or "unknown phase"
     phase_name = _CONTROL_CHARS.sub(" ", phase_name)
-    new_blocks = blocks_phase + 1
-    # Persist the marker before the counter: if only one write lands, a marker
-    # ahead of the counter still bounds the next hold, while a counter ahead of
-    # the marker would let the phase cap release Stop and never restore it.
+    new_blocks = blocks + 1
     try:
-        (plan_dir / ".gate_last_progress").write_text(f"{progress_now}\n", encoding="ascii")
-        (plan_dir / ".stop_blocks").write_text(f"{new_blocks}\n", encoding="ascii")
+        _write_gate_state(progress_path, progress_now)
+        _write_gate_state(counter_path, str(new_blocks))
     except OSError:
-        pass
+        return None
     return (
         "[planning-with-files] Gated plan incomplete: phase '"
         f"{phase_name}' is in_progress ({counts['complete']}/{counts['total']} complete, "

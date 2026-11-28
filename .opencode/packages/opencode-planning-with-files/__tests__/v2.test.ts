@@ -248,6 +248,29 @@ describe("OpenCode v2", () => {
     expect(host.prompts).toHaveLength(1)
   })
 
+  it("honours solo and worker progress on v2 idle, then stops at the cap", async () => {
+    plan(root, true)
+    process.env.PWF_GATE_CAP = "3"
+    const host = await load()
+    await host.idle()
+    expect(host.prompts[0].text).toContain("gate block 1/3")
+
+    fs.appendFileSync(path.join(root, "progress.md"), "- checked the adapter\n")
+    await host.hooks.context(request())
+    await host.idle()
+    expect(host.prompts[1].text).toContain("gate block 2/3")
+
+    fs.writeFileSync(path.join(root, "ledger-worker.jsonl"), "{}\n")
+    await host.hooks.context(request())
+    await host.idle()
+    expect(host.prompts[2].text).toContain("gate block 3/3")
+
+    fs.appendFileSync(path.join(root, "progress.md"), "- finished verification\n")
+    await host.hooks.context(request())
+    await host.idle()
+    expect(host.prompts).toHaveLength(3)
+  })
+
   it("never gates child or unknown sessions and retries a failed session lookup", async () => {
     plan(root, true)
     const host = await load()

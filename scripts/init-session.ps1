@@ -6,7 +6,7 @@
 # Templates: default, analytics
 #
 # v3 modes (opt-in): -Autonomous / -Gated write a .mode marker next to the plan,
-# reset the .stop_blocks gate counter, clear any stale gate ledger, write a fresh
+# reset the .stop_blocks gate counter, clear stale gate markers, write a fresh
 # 16-hex nonce for delimiter framing, and auto-attest the plan. With NO v3 switch
 # and no .mode file, behavior is byte-equivalent to v2.43.0.
 
@@ -447,10 +447,14 @@ if ($UsePlanDir) {
 if ($Mode -ne "") {
     $PlanDirPwf = $TargetDir
 
-    # (a) reset gate block counter, drop the stale progress marker.
-    Set-Content -LiteralPath (Join-Path $PlanDirPwf ".stop_blocks") -Value "0" -Encoding ascii
-    $StaleMarker = Join-Path $PlanDirPwf ".gate_last_progress"
-    if (Test-Path -LiteralPath $StaleMarker) { Remove-Item -LiteralPath $StaleMarker -Force }
+    # (a) reset the gate block counter and drop the prior run's markers.
+    Set-Content -LiteralPath (Join-Path $PlanDirPwf ".stop_blocks") -Value "0`n" -NoNewline -Encoding ascii
+    foreach ($Marker in @('.gate_last_complete', '.gate_last_progress', '.gate_last_ledger')) {
+        $StaleMarker = Get-Item -LiteralPath (Join-Path $PlanDirPwf $Marker) -Force -ErrorAction SilentlyContinue
+        if ($StaleMarker -and -not $StaleMarker.PSIsContainer) {
+            Remove-Item -LiteralPath $StaleMarker.FullName -Force
+        }
+    }
 
     # (b) fresh 16-hex nonce for delimiter framing.
     Set-Content -LiteralPath (Join-Path $PlanDirPwf ".nonce") -Value (Get-Nonce) -NoNewline -Encoding ascii

@@ -165,8 +165,8 @@ the pending phase. This is the opposite of the accidental gate from issue #178: 
 in gated mode, never for any incomplete plan, and the reminder text is a fixed template plus
 the phase name, never raw plan content. Guards keep it safe: a block cap (default 20, counted
 in `.planning/<id>/.stop_blocks`, reset at init and restarted when a phase completes), a stall
-detector (no change in the plan's phase statuses or `progress.md` since the last block means the
-run is allowed to stop), and the host's own `stop_hook_active` and block-cap backstops.
+detector (the progress fingerprint combines completed and in-progress phase counts, `progress.md`
+lines, and total worker-ledger lines; an unchanged fingerprint allows the run to stop), and the host's own `stop_hook_active` and block-cap backstops.
 
 ### Run-ledger
 
@@ -237,8 +237,8 @@ OpenCode has no Stop-hook re-activation (upstream issue #12472 is still open), s
 refuse to end a turn there. Since v3.14.0 the native plugin `opencode-planning-with-files` uses
 what OpenCode does offer: it listens for `session.idle` and, while a gated plan still has an
 `in_progress` phase, sends the gate reason back as a new user message through the SDK. That is
-the follow-up-inject tier, bounded by the shared block counter (`PWF_GATE_CAP`) and the ledger
-stall rule, and never applied to child sessions. Without the plugin (skill-only installs) OpenCode
+the follow-up-inject tier, bounded by the shared block counter (`PWF_GATE_CAP`) and the four-field
+progress check, and never applied to child sessions. Without the plugin (skill-only installs) OpenCode
 stays notify-only: the skill's `hooks:` frontmatter is a Claude Code convention OpenCode ignores.
 Autonomous mode and the run ledger work either way because they do not depend on blocking the stop.
 

@@ -17,7 +17,7 @@
 # .planning/.active_plan so resolve-plan-dir.sh can find it.
 #
 # v3 modes (opt-in): --autonomous / --gated write a .mode marker next to the
-# plan, reset the .stop_blocks gate counter, clear any stale gate ledger, write
+# plan, reset the .stop_blocks gate counter, clear stale gate markers, write
 # a fresh nonce for delimiter framing, and auto-attest the plan. With NO v3 flag
 # and no .mode file, behavior is byte-equivalent to v2.43.0 (no .mode, no nonce,
 # no attestation change).
@@ -195,10 +195,10 @@ apply_v3_mode() {
     ATTESTATION_COMMAND="attest-plan.sh"
     ATTESTATION_REASON="task_plan.md was not available for attestation"
 
-    # (a) reset the gate block counter and drop the stale progress marker so a
-    #     prior run's high block count cannot let the next run stop instantly.
+    # (a) reset the gate block counter and drop the prior run's markers.
     printf '0\n' > "${_mode_dir}/.stop_blocks"
-    rm -f "${_mode_dir}/.gate_last_progress" 2>/dev/null || true
+    rm -f "${_mode_dir}/.gate_last_complete" "${_mode_dir}/.gate_last_progress" \
+        "${_mode_dir}/.gate_last_ledger" 2>/dev/null || true
 
     # (b) write a fresh 16-hex nonce for delimiter framing.
     gen_nonce > "${_mode_dir}/.nonce"

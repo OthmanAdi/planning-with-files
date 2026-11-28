@@ -4,9 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.29.3] - 2026-11-28
+
 ### Fixed
 
-- The Stop gate's progress signal is the plan itself. A block is released only when the completed-phase count, the in-progress phase count and the `progress.md` line count are unchanged since the previous block, so a gated run no longer stalls after one block just because nothing writes `ledger-*.jsonl`. The block cap now counts blocks within the current phase: a phase that completes starts a fresh budget instead of the cap acting as a lifetime total (#376).
+- Gated runs recognize changes to phase status, progress log lines and worker ledger lines. An unchanged turn can stop. Completing a phase renews the block budget, including when a reopened phase is completed again (#376, PRs #396 and #397).
+
+### Thanks
+
+- @Eapp1e added the plan and progress log checks and the multi-turn shell and PowerShell tests (PR #397).
+- @YruLoz added phase-budget renewal, preserved worker ledger progress and covered reopened phases (PR #396).
+
+## [3.29.2] - 2026-11-28
+
+### Fixed
+
+- The Claude Code shell injector reports when a plan is present and no usable Python 3.8+ interpreter is available. The plan doctor reports the interpreter check separately (PR #386, #378).
+- The OpenCode and Mastra skill folders now ship the current shell and PowerShell completion checkers and the resolver needed to validate named plans on Windows (PR #394).
+
+### Thanks
+
+- Matt Van Horn (@mvanhorn) added and tested the missing-interpreter diagnostic (PR #386).
+- Andrew Chen (@chuenchen309) traced the packaged Stop failure and fixed the sync manifest (PR #394).
 
 ## [3.29.1] - 2026-11-23
 

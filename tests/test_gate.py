@@ -10,9 +10,8 @@ ALL of these hold (architecture "Gate decision table"):
      counted within the current phase: a completed phase starts a fresh budget
   5. the plan advanced since the previous block (a stall allows the stop)
 
-The progress signal is the plan's own state (completed phases, in_progress
-phases, progress.md lines), not ledger-*.jsonl: nothing in a normal run writes
-the ledger, so the old signal stalled every gated plan after one block (#376).
+The progress signal includes phase status counts, progress.md lines, and worker
+ledger lines. Solo runs can advance without a worker ledger (#376).
 
 Any single failure falls back to advisory output and exits 0. The block decision
 is a single line of JSON on stdout: {"decision":"block","reason":"..."}. These
@@ -59,8 +58,8 @@ class _GateDecisionTableCases:
         self.plan_dir.mkdir(parents=True)
         (self.tmp / ".planning" / ".active_plan").write_text("p\n", encoding="utf-8")
         self.env = os.environ.copy()
-        self.env.pop("PLAN_ID", None)
-        self.env.pop("PWF_GATE_CAP", None)
+        for name in ("PLAN_ID", "PWF_PLAN_ROOT", "PWF_GATE_CAP", "PLANNING_DISABLED"):
+            self.env.pop(name, None)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -88,9 +87,6 @@ class _GateDecisionTableCases:
         with (self.plan_dir / "progress.md").open("a", encoding="utf-8") as fh:
             fh.write(f"- {text}\n")
 
-    def set_marker(self, fingerprint: str) -> None:
-        (self.plan_dir / ".gate_last_progress").write_text(fingerprint + "\n", encoding="utf-8")
-
     def run_gate(self, gate: bool, stop_hook_active: bool = False, cap: int | None = None):
         args = [str(CHECK_COMPLETE)]
         if gate:
@@ -107,6 +103,12 @@ class _GateDecisionTableCases:
             input=json.dumps({"stop_hook_active": stop_hook_active}),
             env=env,
             check=False,
+        )
+
+    def run_gated_init(self):
+        return subprocess.run(
+            ["sh", str(SCRIPTS_DIR / "init-session.sh"), "--gated"],
+            cwd=self.plan_dir, env=self.env, capture_output=True,
         )
 
     def parse_block(self, stdout: str) -> dict:
@@ -166,20 +168,40 @@ class _GateDecisionTableCases:
         # Already inside a forced continuation: allow the stop, no recursion.
         self.write_plan(phase1_status="in_progress")
         self.set_mode("autonomous gate")
-        self.set_blocks(0)
         result = self.run_gate(gate=True, stop_hook_active=True)
         self.assert_no_block(result)
+        for name in (".stop_blocks", ".gate_last_complete", ".gate_last_progress"):
+            self.assertFalse((self.plan_dir / name).exists())
 
     def test_cap_reached_stops_blocking(self) -> None:
         self.write_plan(phase1_status="in_progress")
         self.set_mode("autonomous gate")
         self.set_blocks(2)
-        # The counter is scoped to the phase that saw the previous block, so the
-        # cap only applies while the marker still names the same phase count.
-        self.set_marker("0|1|0")
+        # A legacy counter still applies before a completion baseline exists.
         result = self.run_gate(gate=True, cap=2)
         self.assert_no_block(result)
         self.assertIn("gate cap reached", result.stdout)
+
+    def test_zero_cap_leaves_gate_state_untouched(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+
+        self.assert_no_block(self.run_gate(gate=True, cap=0))
+        for name in (".stop_blocks", ".gate_last_complete", ".gate_last_progress"):
+            self.assertFalse((self.plan_dir / name).exists())
+
+    def test_gated_init_clears_previous_gate_state(self) -> None:
+        self.write_plan()
+        self.set_blocks(6)
+        names = (".gate_last_complete", ".gate_last_progress", ".gate_last_ledger")
+        for name in names:
+            (self.plan_dir / name).write_text("stale", encoding="ascii")
+
+        result = self.run_gated_init()
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(b"0\n", (self.plan_dir / ".stop_blocks").read_bytes())
+        for name in names:
+            self.assertFalse((self.plan_dir / name).exists())
 
     def test_stall_stops_blocking(self) -> None:
         # The first block records the plan fingerprint. A second stop with the
@@ -229,46 +251,123 @@ class _GateDecisionTableCases:
         # Issue #376: the cap used to be a lifetime total because nothing reset
         # .stop_blocks between phases. A phase that completed since the last
         # block starts a fresh budget, so the cap no longer ends the run.
-        self.write_plan(phase1_status="complete", phase2_status="in_progress")
+        self.write_plan()
         self.set_mode("autonomous gate")
-        self.set_blocks(2)
-        self.set_marker("0|1|0")  # previous block saw phase 1 in progress
+        first = self.run_gate(gate=True, cap=1)
+        self.parse_block(first.stdout)
 
-        result = self.run_gate(gate=True, cap=2)
+        self.write_plan(phase1_status="complete", phase2_status="in_progress")
+        result = self.run_gate(gate=True, cap=1)
         obj = self.parse_block(result.stdout)
-        self.assertIn("gate block 1/2", obj["reason"])
+        self.assertIn("gate block 1/1", obj["reason"])
         after = int((self.plan_dir / ".stop_blocks").read_text().strip())
         self.assertEqual(1, after)
 
-    def test_cap_counts_only_the_current_phase(self) -> None:
-        # Same state as the cap test, but the phase completed since the last
-        # block: the stale counter must not fire the cap guard.
+    def test_reopening_at_cap_only_refreshes_the_completion_baseline(self) -> None:
         self.write_plan(phase1_status="complete", phase2_status="in_progress")
         self.set_mode("autonomous gate")
-        self.set_blocks(5)
-        self.set_marker("0|1|0")
 
-        result = self.run_gate(gate=True, cap=2)
-        self.assertNotIn("gate cap reached", result.stdout)
-        self.parse_block(result.stdout)
+        self.parse_block(self.run_gate(gate=True, cap=1).stdout)
+        self.write_plan(phase1_status="pending", phase2_status="in_progress")
+        reopened = self.run_gate(gate=True, cap=1)
+        self.assert_no_block(reopened)
+        self.assertIn("gate cap reached", reopened.stdout)
+        self.assertEqual("0", (self.plan_dir / ".gate_last_complete").read_text().strip())
+        self.assertEqual("1|1|0|0", (self.plan_dir / ".gate_last_progress").read_text().strip())
 
-    def test_ledger_lines_alone_do_not_count_as_progress(self) -> None:
-        # The old signal read ledger-*.jsonl, which no normal run writes. Writing
-        # one must not be mistaken for progress now that the plan is the signal.
-        self.write_plan(phase1_status="in_progress")
+        self.write_plan(phase1_status="complete", phase2_status="in_progress")
+        resumed = self.parse_block(self.run_gate(gate=True, cap=1).stdout)
+        self.assertIn("gate block 1/1", resumed["reason"])
+
+    def test_worker_ledger_progress_holds_until_the_cap(self) -> None:
+        self.write_plan()
         self.set_mode("autonomous gate")
-        self.set_blocks(0)
+        self.parse_block(self.run_gate(gate=True, cap=2).stdout)
+        (self.plan_dir / "ledger-a.jsonl").write_text('{"tick":1}\n', encoding="utf-8")
+        (self.plan_dir / "ledger-b.jsonl").write_text('{"tick":2}', encoding="utf-8")
+        (self.plan_dir / "ledger-empty.jsonl").touch()
+        second = self.parse_block(self.run_gate(gate=True, cap=2).stdout)
+        self.assertIn("gate block 2/2", second["reason"])
+        self.assertEqual("0|1|0|2", (self.plan_dir / ".gate_last_progress").read_text().strip())
+        (self.plan_dir / "ledger-c.jsonl").write_text('{"tick":3}\n', encoding="utf-8")
+        self.assert_no_block(self.run_gate(gate=True, cap=2))
 
-        self.parse_block(self.run_gate(gate=True).stdout)
+    def test_legacy_stall_baseline_allows_later_solo_progress(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+        self.set_blocks(1)
+        (self.plan_dir / ".gate_last_ledger").write_text("1\n", encoding="ascii")
         (self.plan_dir / "ledger-main.jsonl").write_text('{"tick":1}\n', encoding="utf-8")
-        second = self.run_gate(gate=True)
-        self.assert_no_block(second)
-        self.assertIn("no progress since last gate block", second.stdout)
+        self.add_progress_line("already recorded")
+        self.assert_no_block(self.run_gate(gate=True, cap=3))
+
+        self.add_progress_line("new work")
+        resumed = self.parse_block(self.run_gate(gate=True, cap=3).stdout)
+        self.assertIn("gate block 2/3", resumed["reason"])
+
+    def test_legacy_ledger_movement_preserves_the_existing_counter(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+        self.set_blocks(1)
+        (self.plan_dir / ".gate_last_ledger").write_text("1\n", encoding="ascii")
+        (self.plan_dir / "ledger-main.jsonl").write_text('{"tick":1}\n{"tick":2}\n', encoding="utf-8")
+
+        result = self.parse_block(self.run_gate(gate=True, cap=3).stdout)
+        self.assertIn("gate block 2/3", result["reason"])
+
+    def test_gate_state_write_failures_allow_stop(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+        names = (".stop_blocks", ".gate_last_complete", ".gate_last_progress")
+        for name in names:
+            with self.subTest(state_file=name):
+                for previous in names:
+                    (self.plan_dir / previous).unlink(missing_ok=True)
+                obstructed = self.plan_dir / name
+                obstructed.mkdir()
+                try:
+                    result = self.run_gate(gate=True)
+                    self.assert_no_block(result)
+                    self.assertEqual("", result.stderr)
+                finally:
+                    obstructed.rmdir()
+
+    def test_gate_sidecars_do_not_follow_symlinks(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+        target = self.tmp / "outside-marker"
+        target.write_text("unrelated\n", encoding="ascii")
+        for name in (".gate_last_complete", ".gate_last_progress"):
+            with self.subTest(state_file=name):
+                link = self.plan_dir / name
+                try:
+                    link.symlink_to(target)
+                except OSError as error:
+                    self.skipTest(f"symlink unavailable: {error}")
+                try:
+                    self.assert_no_block(self.run_gate(gate=True))
+                    self.assertEqual("unrelated\n", target.read_text(encoding="ascii"))
+                finally:
+                    link.unlink()
+
+    def test_gate_does_not_count_symlinked_progress_log(self) -> None:
+        self.write_plan()
+        self.set_mode("autonomous gate")
+        target = self.tmp / "outside-log"
+        target.touch()
+        try:
+            (self.plan_dir / "progress.md").symlink_to(target)
+        except OSError as error:
+            self.skipTest(f"symlink unavailable: {error}")
+        self.parse_block(self.run_gate(gate=True).stdout)
+        target.write_text("unrelated\n", encoding="ascii")
+
+        self.assert_no_block(self.run_gate(gate=True))
 
     def test_multi_turn_sequence_holds_then_releases(self) -> None:
         # Issue #376 acceptance: one Stop sequence across several turns, each
-        # turn asserted on its own. Block, block again on a real change, release
-        # the turn that completes a phase, then release the unchanged turn.
+        # turn asserted on its own. Block, advance the log, start the next
+        # phase with a new budget, then release the unchanged turn.
         self.write_plan(phase1_status="in_progress")
         self.set_mode("autonomous gate")
         self.set_blocks(0)
@@ -345,6 +444,14 @@ class PowerShellGateDecisionTableTests(_GateDecisionTableCases, unittest.TestCas
             input=json.dumps({"stop_hook_active": stop_hook_active}),
             env=env,
             check=False,
+        )
+
+    def run_gated_init(self):
+        executable = shutil.which("pwsh") or shutil.which("powershell")
+        return subprocess.run(
+            [executable, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-File", str(SCRIPTS_DIR / "init-session.ps1"), "-Gated"],
+            cwd=self.plan_dir, env=self.env, capture_output=True,
         )
 
 

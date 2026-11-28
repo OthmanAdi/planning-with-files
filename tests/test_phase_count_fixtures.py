@@ -255,7 +255,11 @@ def test_gate_resumes_after_completed_phase_without_ledger(runtime, cap, tmp_pat
 
     completed = plan.read_text(encoding="utf-8")
     plan.write_text(completed.replace("**Status:** complete", "**Status:** pending"), encoding="utf-8")
-    assert '"decision"' not in check()
+    reopened = check()
+    if cap == 1:
+        assert '"decision"' not in reopened
+    else:
+        assert f"gate block 2/{cap}" in json.loads(reopened)["reason"]
     plan.write_text(completed, encoding="utf-8")
     assert f"gate block 1/{cap}" in json.loads(check())["reason"]
 

@@ -155,10 +155,12 @@ class TemplateTransparencyTests(unittest.TestCase):
         body = self.read_template(CANONICAL_TEMPLATES / "task_plan_autonomous.md")
         for required in (
             ".mode",
-            "phase state",
             "Stop hook state",
-            "stop block cap",
-            "plan progress",
+            "phase-scoped block cap",
+            "progress fingerprint",
+            "completed and in-progress phase counts",
+            "progress.md",
+            "total worker-ledger lines",
             "The gate never executes commands declared in this plan.",
         ):
             with self.subTest(required=required):

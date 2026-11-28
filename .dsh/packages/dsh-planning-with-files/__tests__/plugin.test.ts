@@ -495,14 +495,8 @@ describe("agent/turn-stopping", () => {
     expect(agent.steer).toHaveBeenCalledTimes(2)
     expect(textOf(agent.steer.mock.calls[1][0] as UserMessage)).toContain("gate block 2/20")
 
-    fs.writeFileSync(path.join(root, ".stop_blocks"), "20\n")
-    progressAdvance()
-    await stop(loaded, agent)
-    expect(agent.steer).toHaveBeenCalledTimes(2)
-
     process.env.PWF_GATE_CAP = "3"
-    fs.writeFileSync(path.join(root, ".stop_blocks"), "2\n")
-    progressAdvance()
+    fs.writeFileSync(path.join(root, "ledger-worker.jsonl"), "{}\n")
     await stop(loaded, agent)
     expect(agent.steer).toHaveBeenCalledTimes(3)
     expect(textOf(agent.steer.mock.calls[2][0] as UserMessage)).toContain("gate block 3/3")

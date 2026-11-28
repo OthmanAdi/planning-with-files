@@ -20,7 +20,7 @@
 #     2. an in_progress phase exists (not merely complete<total)
 #     3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #     4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
-#     5. the ledger advanced since the last block (stall → allow stop)
+#     5. phase status counts, progress.md, or worker ledgers changed since the last block
 #   When all hold, it emits a single-line block-decision JSON on stdout and
 #   exits 0. Otherwise it reports incomplete plans and exits 0; completed
 #   plans stay silent in --gate mode, including legacy plans without .mode.
@@ -246,47 +246,108 @@ if [ "$IN_PROGRESS" -le 0 ]; then
     exit 0
 fi
 
-# ledger_line_count: total lines across all <plan-dir>/ledger-*.jsonl files.
-# Echoes a single integer (0 when no ledger files exist).
-ledger_line_count() {
-    _total=0
-    for _lf in "${PLAN_DIR}"/ledger-*.jsonl; do
-        [ -f "${_lf}" ] || continue
-        _n="$(grep -c '' "${_lf}" 2>/dev/null || echo 0)"
-        _total=$((_total + _n))
-    done
-    printf "%s" "${_total}"
-}
-
 CAP="${PWF_GATE_CAP:-20}"
 case "${CAP}" in
     ''|*[!0-9]*) CAP=20 ;;
 esac
+[ "${CAP}" -ge 0 ] 2>/dev/null || CAP=20
+if [ "${CAP}" -eq 0 ]; then
+    advisory_report
+    exit 0
+fi
+
+gate_state_unavailable() {
+    advisory_report
+    echo "[planning-with-files] gate state unavailable -- allowing stop."
+    exit 0
+}
+
+safe_gate_state() {
+    [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }
+}
+
+read_gate_state() {
+    safe_gate_state "$1" || return 1
+    [ ! -f "$1" ] || cat "$1" 2>/dev/null
+}
+
+write_gate_state() (
+    safe_gate_state "$1" || exit 1
+    _temp="$(mktemp "$1.XXXXXX")" || exit 1
+    trap 'rm -f "$_temp"' EXIT
+    printf '%s\n' "$2" > "$_temp" || exit 1
+    chmod =rw "$_temp" 2>/dev/null || true
+    safe_gate_state "$1" && mv -f "$_temp" "$1"
+) 2>/dev/null
+
+gate_line_count() {
+    [ ! -L "$1" ] && [ -f "$1" ] || { printf '0'; return; }
+    LC_ALL=C awk 'END { print NR + 0 }' 2>/dev/null < "$1" || printf '0'
+}
 
 BLOCKS_FILE="${PLAN_DIR}/.stop_blocks"
-BLOCKS="$(cat "${BLOCKS_FILE}" 2>/dev/null || echo 0)"
+COMPLETE_FILE="${PLAN_DIR}/.gate_last_complete"
+MARKER_FILE="${PLAN_DIR}/.gate_last_progress"
+
+# Sidecars are shared with PowerShell. Accept CRLF from earlier initializers.
+CR="$(printf '\r')"
+BLOCKS="$(read_gate_state "${BLOCKS_FILE}")" || gate_state_unavailable
+BLOCKS="${BLOCKS%"${CR}"}"
 case "${BLOCKS}" in
     ''|*[!0-9]*) BLOCKS=0 ;;
 esac
+# POSIX arithmetic treats a leading zero as octal.
+while [ "${BLOCKS#0}" != "${BLOCKS}" ]; do BLOCKS="${BLOCKS#0}"; done
+BLOCKS="${BLOCKS:-0}"
+[ "${BLOCKS}" -ge 0 ] 2>/dev/null || gate_state_unavailable
 
-LEDGER_FILE="${PLAN_DIR}/.gate_last_ledger"
-LEDGER_PREV="$(cat "${LEDGER_FILE}" 2>/dev/null || echo 0)"
-case "${LEDGER_PREV}" in
-    ''|*[!0-9]*) LEDGER_PREV=0 ;;
+MARKER_PREV="$(read_gate_state "${MARKER_FILE}")" || gate_state_unavailable
+MARKER_PREV="${MARKER_PREV%"${CR}"}"
+case "${MARKER_PREV}" in *[!0-9|]*) MARKER_PREV="" ;; esac
+
+COMPLETE_PREV="$(read_gate_state "${COMPLETE_FILE}")" || gate_state_unavailable
+COMPLETE_PREV="${COMPLETE_PREV%"${CR}"}"
+case "${COMPLETE_PREV}" in
+    ''|*[!0-9]*) COMPLETE_PREV="" ;;
 esac
-LEDGER_NOW="$(ledger_line_count)"
+# Preserve existing budgets on upgrade or reopening. At the cap, still record
+# a lower count so recompleting a reopened phase earns a new budget.
+if [ "${COMPLETE}" != "${COMPLETE_PREV}" ]; then
+    if [ -n "${COMPLETE_PREV}" ] && [ "${COMPLETE}" -gt "${COMPLETE_PREV}" ] 2>/dev/null; then
+        write_gate_state "${BLOCKS_FILE}" 0 || gate_state_unavailable
+        BLOCKS=0
+    fi
+    write_gate_state "${COMPLETE_FILE}" "${COMPLETE}" || gate_state_unavailable
+fi
 
-# Guard 4: block-count cap. At or over the cap, allow the stop.
+PROGRESS_LINES="$(gate_line_count "${PLAN_DIR}/progress.md")"
+LEDGER_NOW=0
+for LEDGER in "${PLAN_DIR}"/ledger-*.jsonl; do
+    LEDGER_NOW=$((LEDGER_NOW + $(gate_line_count "${LEDGER}")))
+done
+PROGRESS_NOW="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_NOW}"
+if [ "${BLOCKS}" -gt 0 ] &&
+    ! printf '%s\n' "${MARKER_PREV}" | grep -Eq '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$'; then
+    # Older versions recorded only worker ledger lines. Treat the other fields
+    # as unchanged on this check and establish a baseline for subsequent ones.
+    LEDGER_PREV="$(read_gate_state "${PLAN_DIR}/.gate_last_ledger" || true)"
+    LEDGER_PREV="${LEDGER_PREV%"${CR}"}"
+    case "${LEDGER_PREV}" in
+        ''|*[!0-9]*) LEDGER_PREV=0 ;;
+    esac
+    MARKER_PREV="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_PREV}"
+    write_gate_state "${MARKER_FILE}" "${MARKER_PREV}" || gate_state_unavailable
+fi
+
+# Guard 4: block-count cap.
 if [ "${BLOCKS}" -ge "${CAP}" ]; then
     advisory_report
     echo "[planning-with-files] gate cap reached ($BLOCKS/$CAP) — allowing stop."
     exit 0
 fi
 
-# Guard 5: stall detection. If we have blocked before (BLOCKS > 0) and the
-# ledger line count has not advanced since the last block, nothing progressed:
-# allow the stop instead of looping.
-if [ "${BLOCKS}" -gt 0 ] && [ "${LEDGER_NOW}" -eq "${LEDGER_PREV}" ]; then
+# Guard 5: stall detection.
+if [ "${BLOCKS}" -gt 0 ] && [ "${PROGRESS_NOW}" = "${MARKER_PREV}" ]; then
     advisory_report
     echo "[planning-with-files] no progress since last gate block — allowing stop."
     exit 0
@@ -319,8 +380,8 @@ fi
 PHASE_ESCAPED="$(json_escape "${PHASE_NAME}")"
 
 NEW_BLOCKS=$((BLOCKS + 1))
-printf "%s\n" "${NEW_BLOCKS}" > "${BLOCKS_FILE}" 2>/dev/null || true
-printf "%s\n" "${LEDGER_NOW}" > "${LEDGER_FILE}" 2>/dev/null || true
+write_gate_state "${MARKER_FILE}" "${PROGRESS_NOW}" &&
+    write_gate_state "${BLOCKS_FILE}" "${NEW_BLOCKS}" || gate_state_unavailable
 
 printf '{"decision":"block","reason":"[planning-with-files] Gated plan incomplete: phase '\''%s'\'' is in_progress (%s/%s complete, gate block %s/%s). Finish or update the plan, then stop."}\n' \
     "${PHASE_ESCAPED}" "${COMPLETE}" "${TOTAL}" "${NEW_BLOCKS}" "${CAP}"

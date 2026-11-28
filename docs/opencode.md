@@ -7,7 +7,7 @@ planning-with-files treats [OpenCode](https://opencode.ai) as a first-class host
 
 Plugin version 1.2.0 supports OpenCode 1.18.21 and OpenCode 2.0.21. The default export provides the v1 `server` entry and the v2 `setup` entry. OpenCode 2 uses different hook registrations and config keys; use the installation block for your version below.
 
-Source version 1.2.1 adds current attestation validity to status. Its npm publication is separate; the pinned installation examples below remain on 1.2.0.
+Source version 1.2.2 adds current attestation validity to status and aligns gate progress tracking. Its npm publication is separate; the pinned installation examples below remain on 1.2.0.
 
 ## Install
 
@@ -94,7 +94,7 @@ The plugin's completion gate sends a follow-up message after an idle event (`ses
 1. `<plan-dir>/.mode` contains the `gate` token (`/pwf --gated`, `pwf_init` with `mode: gated`, or `init-session.sh --gated`).
 2. An `in_progress` phase exists, counted as the per-field maximum of `**Status:** in_progress` lines and inline `[in_progress]` markers.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
-4. The plan advanced since the previous block (completed phases, `in_progress` phases, or `progress.md` lines); a stall releases the session.
+4. The progress fingerprint changed since the previous block. It combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines; an unchanged fingerprint releases the session.
 
 Each block increments the counter and records the plan's progress fingerprint, so the shell gate and the OpenCode gate share one state. This is Tier 2 in the host capability tiers (follow-up inject): the continuation is a new message, not a refusal, and a user who wants the session to stop can edit the plan, clear the `.mode` file, or set `PLANNING_DISABLED=1`.
 

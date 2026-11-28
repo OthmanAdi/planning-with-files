@@ -9,7 +9,7 @@
 #   2. an in_progress phase exists (not merely complete<total)
 #   3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #   4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
-#   5. the ledger advanced since the last block (stall -> allow stop)
+#   5. phase status counts, progress.md, or worker ledgers changed since the last block
 # When all hold, emits a single-line block-decision JSON on stdout and exits 0.
 # Otherwise reports incomplete plans and exits 0; completed plans stay silent
 # with -Gate, including legacy plans without .mode. Explicit reports are unchanged.
@@ -232,36 +232,113 @@ if ($IN_PROGRESS -le 0) {
     exit 0
 }
 
-# ledger_line_count: total lines across all <plan-dir>/ledger-*.jsonl files.
-function Get-LedgerLineCount {
-    $total = 0
-    $files = Get-ChildItem -Path $PlanDir -Filter "ledger-*.jsonl" -File -ErrorAction SilentlyContinue
-    foreach ($f in $files) {
-        $lines = @(Get-Content $f.FullName -ErrorAction SilentlyContinue)
-        $total += $lines.Count
-    }
-    return $total
+$cap = 20
+$parsedCap = 0L
+if ($env:PWF_GATE_CAP -match '^[0-9]+$' -and [long]::TryParse($env:PWF_GATE_CAP, [ref]$parsedCap)) {
+    $cap = $parsedCap
+}
+if ($cap -eq 0) {
+    Write-AdvisoryReport
+    exit 0
 }
 
-$cap = 20
-if ($env:PWF_GATE_CAP -match '^\d+$') {
-    $cap = [int]$env:PWF_GATE_CAP
+function Test-GateLink($Item) {
+    # Cloud placeholders may also carry ReparsePoint, while LinkType identifies
+    # symlinks and junctions (see resolve-plan-dir.ps1).
+    return ([string]$Item.LinkType) -in @('SymbolicLink', 'Junction')
+}
+
+function Get-GateStateItem([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.PSIsContainer -or (Test-GateLink $item))) {
+        throw 'Unsafe gate state path.'
+    }
+    return $item
+}
+
+function Read-GateState([string]$Path) {
+    $item = Get-GateStateItem $Path
+    if (-not $item) { return '' }
+    return ([string](Get-Content -LiteralPath $Path -Raw -ErrorAction Stop)).Trim()
+}
+
+function Write-GateState([string]$Path, [string]$Value) {
+    $null = Get-GateStateItem $Path
+    $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $tempPath = Join-Path (Split-Path -Parent $fullPath) ('.gate-state.' + [guid]::NewGuid().ToString('N'))
+    $stream = [IO.File]::Open($tempPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+    try {
+        try {
+            # ASCII and a single LF keep sidecars readable by both shells.
+            $bytes = [Text.Encoding]::ASCII.GetBytes($Value + "`n")
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally {
+            $stream.Dispose()
+        }
+        if (Get-GateStateItem $Path) {
+            [IO.File]::Replace($tempPath, $fullPath, [NullString]::Value)
+        } else {
+            [IO.File]::Move($tempPath, $fullPath)
+        }
+    } finally {
+        Remove-Item -LiteralPath $tempPath -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-GateLineCount($Item) {
+    if (-not $Item -or $Item.PSIsContainer -or (Test-GateLink $Item)) { return 0 }
+    return @(Get-Content -LiteralPath $Item.FullName -ErrorAction SilentlyContinue).Count
+}
+
+function Stop-OnGateStateError {
+    Write-AdvisoryReport
+    Write-Host '[planning-with-files] gate state unavailable -- allowing stop.'
+    exit 0
 }
 
 $blocksFile = Join-Path $PlanDir ".stop_blocks"
-$blocks = 0
-if (Test-Path $blocksFile) {
-    $raw = (Get-Content $blocksFile -Raw -ErrorAction SilentlyContinue)
-    if ($raw -match '^\s*(\d+)') { $blocks = [int]$Matches[1] }
-}
+$completeFile = Join-Path $PlanDir ".gate_last_complete"
+$markerFile = Join-Path $PlanDir ".gate_last_progress"
+try {
+    $blocksRaw = Read-GateState $blocksFile
+    $blocks = 0L
+    if ($blocksRaw -match '^[0-9]+$' -and -not [long]::TryParse($blocksRaw, [ref]$blocks)) {
+        Stop-OnGateStateError
+    }
+    $markerPrev = Read-GateState $markerFile
+    $completeRaw = Read-GateState $completeFile
+    $completePrev = 0L
+    $hasComplete = $completeRaw -match '^[0-9]+$' -and [long]::TryParse($completeRaw, [ref]$completePrev)
+    # Preserve existing budgets on upgrade or reopening. At the cap, still
+    # record a lower count so recompleting a reopened phase earns a new budget.
+    if (-not $hasComplete -or $COMPLETE -ne $completePrev) {
+        if ($hasComplete -and $COMPLETE -gt $completePrev) {
+            Write-GateState $blocksFile 0
+            $blocks = 0L
+        }
+        Write-GateState $completeFile $COMPLETE
+    }
 
-$ledgerFile = Join-Path $PlanDir ".gate_last_ledger"
-$ledgerPrev = 0
-if (Test-Path $ledgerFile) {
-    $raw = (Get-Content $ledgerFile -Raw -ErrorAction SilentlyContinue)
-    if ($raw -match '^\s*(\d+)') { $ledgerPrev = [int]$Matches[1] }
+    $progressLines = Get-GateLineCount (Get-Item -LiteralPath (Join-Path $PlanDir 'progress.md') -Force -ErrorAction SilentlyContinue)
+    $ledgerNow = 0L
+    foreach ($ledger in (Get-ChildItem -LiteralPath $PlanDir -Filter 'ledger-*.jsonl' -File -Force -ErrorAction SilentlyContinue)) {
+        $ledgerNow += Get-GateLineCount $ledger
+    }
+    $progressNow = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerNow"
+    if ($blocks -gt 0 -and $markerPrev -notmatch '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$') {
+        # Older versions recorded only worker ledger lines. Treat the other fields
+        # as unchanged on this check and establish a baseline for subsequent ones.
+        $ledgerPrev = 0
+        try {
+            $storedLedger = Read-GateState (Join-Path $PlanDir '.gate_last_ledger')
+            if ($storedLedger -match '^[0-9]+$') { $ledgerPrev = $storedLedger }
+        } catch {}
+        $markerPrev = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerPrev"
+        Write-GateState $markerFile $markerPrev
+    }
+} catch {
+    Stop-OnGateStateError
 }
-$ledgerNow = Get-LedgerLineCount
 
 # Guard 4: block-count cap.
 if ($blocks -ge $cap) {
@@ -271,7 +348,7 @@ if ($blocks -ge $cap) {
 }
 
 # Guard 5: stall detection.
-if ($blocks -gt 0 -and $ledgerNow -eq $ledgerPrev) {
+if ($blocks -gt 0 -and $progressNow -eq $markerPrev) {
     Write-AdvisoryReport
     Write-Host '[planning-with-files] no progress since last gate block -- allowing stop.'
     exit 0
@@ -312,13 +389,12 @@ function ConvertTo-JsonEscaped {
 $phaseEscaped = ConvertTo-JsonEscaped $phaseName
 
 $newBlocks = $blocks + 1
-# Write sidecars as ASCII (single-byte digits) with an explicit LF and no BOM.
-# Set-Content on Windows emits CRLF; check-complete.sh then reads '5\r', whose
-# trailing CR makes the numeric guard reset BLOCKS to 0 on every cross-platform
-# read, so the cap and stall guards never fire. WriteAllText with ASCII gives
-# byte-for-byte '5\n' that both shells parse identically.
-try { [System.IO.File]::WriteAllText($blocksFile, [string]$newBlocks + "`n", [System.Text.Encoding]::ASCII) } catch {}
-try { [System.IO.File]::WriteAllText($ledgerFile, [string]$ledgerNow + "`n", [System.Text.Encoding]::ASCII) } catch {}
+try {
+    Write-GateState $markerFile $progressNow
+    Write-GateState $blocksFile $newBlocks
+} catch {
+    Stop-OnGateStateError
+}
 
 # Reason built from the JSON-escaped phase name; the surrounding template text
 # has no quotes or backslashes, so only the heading needs escaping.
