@@ -108,6 +108,12 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Lê Trung Hiển](https://github.com/hienlt0610)**, [issue #399](https://github.com/OthmanAdi/planning-with-files/issues/399)
+  - Reported that a phase could be marked complete while its verification steps remained unchecked.
+
+- **[@ujjwalD16](https://github.com/ujjwalD16)**, [issue #400](https://github.com/OthmanAdi/planning-with-files/issues/400)
+  - Reported 84 dependency advisories and supplied the affected versions and advisory IDs.
+
 - **[YruLoz](https://github.com/YruLoz)** — [PR #396](https://github.com/OthmanAdi/planning-with-files/pull/396)
   - Renewed the gate budget when a phase completes, including after a phase reopens, while preserving worker ledger progress.
 
@@ -547,6 +553,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 119 (118 community contributors plus the maintainer)
+**Total Contributors:** 121 (120 community contributors plus the maintainer)
 
-*Last updated: 2026-11-28*
+*Last updated: 2026-12-03*

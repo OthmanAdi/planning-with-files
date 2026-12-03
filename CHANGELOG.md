@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.29.4] - 2026-12-03
+
+### Fixed
+
+- A phase with an unchecked task stays in progress even if its status was edited to `complete`. The phase status helper identifies the unfinished item before changing the file. Plans without checklists still use phase status alone (#399).
+
+### Security
+
+- Updated the Pi, OpenCode and DeepSeek adapter dependency trees. The OpenCode plugin uses Zod directly and the main npm package treats the Pi host as an optional peer. Installing the skill alone no longer installs the Pi host (#400).
+
+### Thanks
+
+- @hienlt0610 reported the discrepancy between phase status and unchecked tasks (#399).
+- @ujjwalD16 identified the dependency advisories and supplied the affected versions (#400).
+
 ## [3.29.3] - 2026-11-28
 
 ### Fixed

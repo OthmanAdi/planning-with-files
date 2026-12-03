@@ -5,9 +5,9 @@ planning-with-files treats [OpenCode](https://opencode.ai) as a first-class host
 - **The skill.** OpenCode reads `SKILL.md` natively from its own discovery paths, so the workflow instructions load through the `skill` tool like any other skill.
 - **The native plugin** `opencode-planning-with-files`. It hooks OpenCode's plugin API to inject the plan on every turn, remind after writes, keep the plan in the compaction summary, hold a gated session open until the plan reports complete, and expose `pwf_init`, `pwf_status` and `pwf_check` as tools. Source: `.opencode/packages/opencode-planning-with-files/` in this repository.
 
-Plugin version 1.2.0 supports OpenCode 1.18.21 and OpenCode 2.0.21. The default export provides the v1 `server` entry and the v2 `setup` entry. OpenCode 2 uses different hook registrations and config keys; use the installation block for your version below.
+Plugin version 1.2.3 supports OpenCode 1.18.21 and OpenCode 2.0.21. The default export provides the v1 `server` entry and the v2 `setup` entry. OpenCode 2 uses different hook registrations and config keys; use the installation block for your version below.
 
-Source version 1.2.2 adds current attestation validity to status and aligns gate progress tracking. Its npm publication is separate; the pinned installation examples below remain on 1.2.0.
+The plugin reports attestation validity, tracks both solo and team progress at the Stop gate, and keeps a phase open while it contains unchecked tasks.
 
 ## Install
 
@@ -39,7 +39,7 @@ For OpenCode 2, add the package to `opencode.json` (project) or `~/.config/openc
 
 ```json
 {
-  "plugins": ["opencode-planning-with-files@1.2.0"]
+  "plugins": ["opencode-planning-with-files@1.2.3"]
 }
 ```
 
@@ -48,7 +48,7 @@ OpenCode 1 uses the singular `plugin` key:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-planning-with-files@1.2.0"]
+  "plugin": ["opencode-planning-with-files@1.2.3"]
 }
 ```
 
@@ -114,7 +114,7 @@ npm ci && npm run build && npm test
 
 Opening the repository itself in OpenCode loads the plugin from source through `.opencode/plugins/planning-with-files.ts`, which re-exports the default definition and named v1 factory. Run `npm ci` in the package directory before using this contributor setup.
 
-For a built copy, OpenCode 2's `plugins` config accepts the absolute path to the package directory. Configured local plugin paths must be directories. An auto-discovered `.opencode/plugins/planning-with-files.ts` file can instead re-export the build: `export { default } from "../pwf/dist/index.js"`. A Windows file URL such as `file:///C:/path/to/dist/index.js` also works as an import specifier; a bare `C:/path/...` does not. Existing local wrappers that export only `PlanningWithFiles` must add the default export for v2.
+For a built copy, OpenCode 2's `plugins` config accepts the absolute path to the built `dist` directory containing `index.js`. Configured local plugin paths must be directories. An auto-discovered `.opencode/plugins/planning-with-files.ts` file can instead re-export the build: `export { default } from "../pwf/dist/index.js"`. A Windows file URL such as `file:///C:/path/to/dist/index.js` also works as an import specifier; a bare `C:/path/...` does not. Existing local wrappers that export only `PlanningWithFiles` must add the default export for v2.
 
 ## Usage with Superpowers Plugin
 

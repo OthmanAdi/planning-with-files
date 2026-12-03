@@ -4,13 +4,13 @@ Native [OpenCode](https://opencode.ai) plugin for [planning-with-files](https://
 
 ## Install
 
-Version 1.2.0 supports OpenCode 1.18.21 and OpenCode 2.0.21. For OpenCode 2, add the plugin to `opencode.json` (project) or `~/.config/opencode/opencode.json` (global):
+Version 1.2.3 supports OpenCode 1.18.21 and OpenCode 2.0.21. For OpenCode 2, add the plugin to `opencode.json` (project) or `~/.config/opencode/opencode.json` (global):
 
-The source tree includes attestation validity in status and recognizes both solo and team progress at the Stop gate. The installation examples use the published 1.2.0 package.
+The plugin reports attestation validity, tracks both solo and team progress at the Stop gate, and keeps a phase open while it contains unchecked tasks.
 
 ```json
 {
-  "plugins": ["opencode-planning-with-files@1.2.0"]
+  "plugins": ["opencode-planning-with-files@1.2.3"]
 }
 ```
 
@@ -19,7 +19,7 @@ OpenCode 1 uses the singular `plugin` key:
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": ["opencode-planning-with-files@1.2.0"]
+  "plugin": ["opencode-planning-with-files@1.2.3"]
 }
 ```
 
