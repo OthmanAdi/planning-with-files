@@ -382,6 +382,10 @@ function isDangerousBashCommand(command: string): boolean {
 	return DANGEROUS_BASH_PATTERNS.some((pattern) => pattern.test(command));
 }
 
+function uncheckedTaskNotice(line: number): string {
+	return `A phase marked complete has an unchecked task on line ${line} of task_plan.md.`;
+}
+
 function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 	pi.registerCommand("plan-status", {
 		description: "Show current planning-with-files plan status",
@@ -404,6 +408,7 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 				`In progress: ${status.inProgressPhases}`,
 				`Pending: ${status.pendingPhases}`,
 			];
+			if (status.uncheckedCompleteLine !== undefined) lines.push(uncheckedTaskNotice(status.uncheckedCompleteLine));
 			ctx.ui.notify(lines.join("\n"), "info");
 		},
 	});
@@ -790,10 +795,11 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 		if (isFailedTurn(event)) return;
 
 		if (!isPlanIncomplete(status)) return;
+		const checklistNotice = status.uncheckedCompleteLine === undefined ? "" : ` ${uncheckedTaskNotice(status.uncheckedCompleteLine)}`;
 
 		if (!isExecutionApproved(state, ctx, status)) {
 			ctx.ui.notify(
-				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}). Run /plan-execute to activate hooks.`,
+				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}).${checklistNotice} Run /plan-execute to activate hooks.`,
 				"warning",
 			);
 			setPassivePlanStatus(ctx, status);
@@ -804,7 +810,7 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 
 		if (mode === "notify") {
 			ctx.ui.notify(
-				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}). Continue manually.`,
+				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}).${checklistNotice} Continue manually.`,
 				"warning",
 			);
 			return;
@@ -813,7 +819,7 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 		const current = state.autoContinueCountBySessionPlan.get(planKey) ?? 0;
 		if (current >= AUTO_CONTINUE_LIMIT) {
 			ctx.ui.notify(
-				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}). Auto-continue limit reached.`,
+				`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases}).${checklistNotice} Auto-continue limit reached.`,
 				"warning",
 			);
 			return;
@@ -822,7 +828,7 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 		state.autoContinueCountBySessionPlan.set(planKey, current + 1);
 		const goal = state.goalBySession.get(sessionId);
 		const continueMessage =
-			`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases} phases done). ` +
+			`[planning-with-files] Task incomplete (${status.completePhases}/${status.totalPhases} phases done).${checklistNotice} ` +
 			"Update progress.md with what was done, then read task_plan.md and continue remaining phases." +
 			(goal ? ` Goal: ${goal}` : "");
 

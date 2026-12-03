@@ -1,0 +1,95 @@
+"""Regression cases for closing and reporting phases with unfinished work."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+@pytest.fixture(params=["sh", "powershell"])
+def run_script(request, tmp_path):
+    shell = request.param == "sh"
+    executable = shutil.which("sh") if shell else shutil.which("pwsh") or shutil.which("powershell")
+    if executable is None:
+        pytest.skip(f"{request.param} unavailable")
+
+    def run(name, *args):
+        path = SCRIPTS / f"{name}.{'sh' if shell else 'ps1'}"
+        cmd = [executable] if shell else [executable, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+        switches = {"--gate": "-Gate", "--validate": "-Validate", "--phase-counts": "-PhaseCounts"}
+        args = args if shell else [switches.get(arg, arg) for arg in args]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("PWF_") and k not in {"PLAN_ID", "PLANNING_DISABLED"}}
+        return subprocess.run([*cmd, str(path), *args], cwd=tmp_path, env=env, input="{}",
+                              text=True, encoding="utf-8", capture_output=True, timeout=15)
+
+    return run
+
+
+def test_open_task_after_status_prevents_close_and_false_success(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = "### Phase 1: Verify\r\n- **Status:** in_progress\r\n- [x] Build\r\n    2) [ ] Verify implementation\r\n"
+    path.write_bytes(original.encode())
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode != 0 and "unchecked" in result.stderr.lower()
+    assert "line 4" in result.stderr
+    assert path.read_bytes() == original.encode()
+    assert not list(tmp_path.glob("task_plan.md.tmp.*"))
+
+    path.write_bytes(original.replace("in_progress", "complete").encode())
+    before = path.read_bytes()
+    (tmp_path / ".mode").write_text("gate\n", encoding="ascii")
+    report = run_script("check-complete")
+    assert report.returncode == 0 and "0/1 phases complete" in report.stdout
+    assert "unchecked" in report.stdout.lower()
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "1 0"
+    assert run_script("check-complete", "--validate").returncode == 0
+    gate = json.loads(run_script("check-complete", "--gate").stdout)
+    assert gate["decision"] == "block" and "Phase 1: Verify" in gate["reason"]
+    assert path.read_bytes() == before
+
+
+def test_writer_ignores_example_tasks_and_other_phases(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    plan = (
+        "~~~markdown\n### Phase 1: Example\n**Status:** pending\n- [ ] example\n~~~\n"
+        "### Phase 1: Real\n```markdown\n**Status:** pending\n- [ ] example\n```\n"
+        "<!-- template\n- [ ] hidden task\n**Status:** pending\n-->\n"
+        "Ordinary paragraph.\n\n    - [ ] indented sample\n"
+        "- A list containing a fenced sample\n\n    ~~~md\n    - [ ] nested fence sample\n    ~~~\n"
+        "> - [ ] quoted\n- [X] Verified item\n- **Status:** in_progress\n"
+        "## Notes\n- [ ] idea\n### Phase 2: Later\n+ [ ] unfinished\n**Status:** pending\n"
+    )
+    path.write_text(plan, encoding="utf-8")
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_text(encoding="utf-8-sig") == plan.replace("**Status:** in_progress", "**Status:** complete")
+    assert "1/2 phases complete" in run_script("check-complete").stdout
+
+
+def test_numeric_report_is_silent_without_a_trackable_plan(tmp_path, run_script):
+    assert run_script("check-complete", "--phase-counts").stdout == ""
+    path = tmp_path / "task_plan.md"
+    path.write_text("### Phase 1: Missing status\n- [ ] Task\n", encoding="utf-8")
+    assert run_script("check-complete", "--phase-counts").stdout == ""
+
+
+def test_compact_nested_open_task_after_hidden_example(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    content = ("### Phase 1: Release\n<!--\n- [ ] hidden\n-->\n"
+               "- **Status:** in_progress\n1. - [x] Build\n- - [ ] Verify implementation\n"
+               "- - Parent\n      - [ ] Verify nested continuation\n")
+    path.write_text(content, encoding="utf-8")
+    refusal = run_script("phase-status", "1", "complete")
+    assert refusal.returncode == 1 and "line 7" in refusal.stderr
+    assert path.read_text(encoding="utf-8-sig") == content
+    first_done = content.replace("[ ] Verify implementation", "[x] Verify implementation")
+    path.write_text(first_done, encoding="utf-8")
+    refusal = run_script("phase-status", "1", "complete")
+    assert refusal.returncode == 1 and "line 9" in refusal.stderr
+    path.write_text(first_done.replace("[ ] Verify nested", "[x] Verify nested"), encoding="utf-8")
+    assert run_script("phase-status", "1", "complete").returncode == 0

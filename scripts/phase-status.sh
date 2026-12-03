@@ -162,60 +162,159 @@ if [ "${lock_rc}" -ne 0 ]; then
 fi
 
 # Confirm the phase heading exists while holding the same lock as the rewrite.
-if ! grep -q "### Phase ${PHASE_NUM}\b" "${PLAN_FILE}" 2>/dev/null; then
+if ! grep -q "### Phase[[:blank:]]\+${PHASE_NUM}\b" "${PLAN_FILE}" 2>/dev/null; then
     # Fall back to a looser match for headings like "### Phase 1:" where \b may
     # not be honored by a minimal grep.
-    if ! grep -Eq "^### Phase ${PHASE_NUM}([^0-9]|$)" "${PLAN_FILE}" 2>/dev/null; then
+    if ! grep -Eq "### Phase[[:blank:]]+${PHASE_NUM}([^0-9]|$)" "${PLAN_FILE}" 2>/dev/null; then
         printf "[phase-status] Phase %s not found in %s.\n" "${PHASE_NUM}" "${PLAN_FILE}" >&2
         exit 1
     fi
 fi
 
 # Rewrite only the FIRST "**Status:**" line that follows the "### Phase N"
-# heading. awk tracks whether we are inside the target phase block; once we
-# rewrite its status line we stop matching so later phases are untouched.
+# heading. Scan through the end of the phase, including tasks after its status.
+# Publish the temporary result only if every required item permits the change.
 rewrite() {
     src="$1"
     dst="$2"
-    awk -v target="${PHASE_NUM}" -v newstatus="${NEW_STATUS}" '
-        BEGIN { in_block = 0; done = 0 }
+    LC_ALL=C awk -v target="${PHASE_NUM}" -v newstatus="${NEW_STATUS}" '
+        BEGIN { BINMODE = 3 }  # Preserve CRLF records on Windows awk.
+        # Mask inline HTML comments while preserving offsets for the phase writer.
+        function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
+            if (!html_comment && !index(line, "<!--")) return line
+            pos = 1
+            while (pos <= length(line)) {
+                rest = substr(line, pos)
+                if (html_comment || (!code && substr(rest, 1, 4) == "<!--")) {
+                    close_at = index(rest, "-->")
+                    hidden = close_at ? substr(rest, 1, close_at + 2) : rest
+                    html_comment = !close_at
+                    gsub(/./, " ", hidden)
+                    result = result hidden; pos += length(hidden)
+                } else if (!code && substr(rest, 1, 1) == sprintf("%c", 92)) {
+                    result = result substr(rest, 1, 2); pos += 2
+                } else if (match(rest, /^`+/)) {
+                    ticks = substr(rest, 1, RLENGTH)
+                    if (code == length(ticks)) code = 0
+                    else if (!code && substr(rest, length(ticks) + 1) ~ ("(^|[^`])" ticks "([^`]|$)")) code = length(ticks)
+                    result = result ticks; pos += length(ticks)
+                } else {
+                    # Copy ordinary text in one pass, even for long plan lines.
+                    take = match(rest, /^[^<`]+/) ? RLENGTH : 1
+                    slash = index(substr(rest, 1, take), sprintf("%c", 92))
+                    if (slash) take = slash == 1 ? 1 : slash - 1
+                    result = result substr(rest, 1, take); pos += take
+                }
+            }
+            return result
+        }
+        function scan_plan_line(line) {
+            visible_line = line
+            if (html_comment) {
+                visible_line = visible_text(line)
+                return skip_example(visible_line)
+            }
+            if (skip_example(line)) return 1
+            visible_line = visible_text(line)
+            return visible_line ~ /^[ \t]*$/
+        }
+        # List content columns distinguish nested tasks and fences from indented code.
+        function columns(whitespace, column,    i) {
+            for (i = 1; i <= length(whitespace); i++)
+                column += (substr(whitespace, i, 1) == "\t" ? 4 - column % 4 : 1)
+            return column
+        }
+        function skip_example(line,    indent, body, base, marker, padding, start, run, tail) {
+            open_task = 0
+            match(line, /^[ \t]*/)
+            indent = columns(substr(line, 1, RLENGTH), 0)
+            body = substr(line, RLENGTH + 1)
+            if (body == "") return 1
+            if (fence != "" && indent >= fence_base) {
+                if (indent <= fence_base + 3 && substr(body, 1, 1) == fence) {
+                    for (run = 0; substr(body, run + 1, 1) == fence; run++) {}
+                    if (run >= fence_length && substr(body, run + 1) ~ /^[ \t]*$/) fence = ""
+                }
+                return 1
+            }
+            fence = ""
+            while (depth && list_column[depth] > indent) depth--
+            base = depth ? list_column[depth] : 0
+            if (indent > base + 3 || body ~ /^>/) return 1
+            while (match(body, /^([-*+]|[0-9]+[.)])([ \t]+|$)/)) {
+                marker = substr(body, 1, RLENGTH)
+                sub(/[ \t].*$/, "", marker)
+                if (length(marker) > 10) break
+                body = substr(body, length(marker) + 1)
+                match(body, /^[ \t]*/)
+                padding = substr(body, 1, RLENGTH)
+                body = substr(body, RLENGTH + 1)
+                start = indent + length(marker)
+                base = columns(padding, start)
+                if (body == "" || base > start + 4) base = start + 1
+                list_column[++depth] = base
+                # Extra padding beyond four columns introduces indented code.
+                if (columns(padding, start) > base + 3) return 1
+                open_task = (body ~ /^\[ \]([ \t]|$)/)
+                indent = base
+            }
+            if (body ~ /^>/) return 1
+            if (body ~ /^(```|~~~)/) {
+                marker = substr(body, 1, 1)
+                for (run = 0; substr(body, run + 1, 1) == marker; run++) {}
+                tail = substr(body, run + 1)
+                if (marker == "~" || !index(tail, "`")) {
+                    fence = marker; fence_length = run; fence_base = base
+                    return 1
+                }
+            }
+            return 0
+        }
         {
             line = $0
-            if (line ~ /^### Phase /) {
-                # Extract the phase number right after "### Phase ".
-                rest = line
-                sub(/^### Phase /, "", rest)
-                num = rest
-                sub(/[^0-9].*$/, "", num)
-                if (num == target && done == 0) {
-                    in_block = 1
-                } else {
-                    in_block = 0
-                }
-            } else if (in_block == 1 && done == 0 && line ~ /\*\*Status:\*\*/) {
-                # Preserve leading whitespace/bullet before "**Status:**".
-                prefix = line
-                sub(/\*\*Status:\*\*.*$/, "", prefix)
-                line = prefix "**Status:** " newstatus
+            if (NR == 1) sub(/^\357\273\277/, "", line)
+            sub(/\r$/, "", line)
+            if (scan_plan_line(line)) { print; next }
+            line = visible_line
+            if (line ~ /^ ? ? ?(###|##|#)([ \t]|$)/) {
                 in_block = 0
+                if (!done && line ~ /^ ? ? ?### Phase[ \t]+[0-9]+([^0-9]|$)/) {
+                    number = line
+                    sub(/^ ? ? ?### Phase[ \t]+/, "", number)
+                    sub(/[^0-9].*$/, "", number)
+                    in_block = (number == target)
+                }
+            }
+            if (in_block && newstatus == "complete" && open_task && !first_open_line) first_open_line = NR
+            if (in_block && !done && match(line, /\*\*Status:\*\*/)) {
+                # Use the original record to retain any BOM and original line ending.
+                $0 = substr($0, 1, RSTART - 1) "**Status:** " newstatus ($0 ~ /\r$/ ? "\r" : "")
                 done = 1
             }
-            print line
+            print
         }
-        END { if (done == 0) exit 3 }
+        END {
+            if (first_open_line) {
+                printf "[phase-status] Phase %s has an unchecked checklist item at line %d. Verify it before marking the phase complete.\n", target, first_open_line > "/dev/stderr"
+                exit 4
+            }
+            if (!done) exit 3
+        }
     ' "${src}" > "${dst}"
 }
 
 TMP_FILE="${PLAN_FILE}.tmp.$$"
 
 do_write() {
-    if ! rewrite "${PLAN_FILE}" "${TMP_FILE}"; then
+    rewrite "${PLAN_FILE}" "${TMP_FILE}" || {
+        rewrite_status=$?
         rm -f "${TMP_FILE}" 2>/dev/null
-        printf "[phase-status] No **Status:** line found for Phase %s.\n" "${PHASE_NUM}" >&2
+        if [ "$rewrite_status" -ne 4 ]; then
+            printf "[phase-status] No **Status:** line found for Phase %s.\n" "${PHASE_NUM}" >&2
+        fi
         return 1
-    fi
+    }
     mv -f "${TMP_FILE}" "${PLAN_FILE}"
-    return 0
 }
 
 rc=0

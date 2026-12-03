@@ -425,7 +425,7 @@ describe("Pi extension runtime handlers", () => {
 			{ type: "text", text: "created task_plan.md" },
 			{
 				type: "text",
-				text: "[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status.",
+				text: "[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete.",
 			},
 		]);
 	});
@@ -454,6 +454,18 @@ describe("Pi extension runtime handlers", () => {
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
 			"[planning-with-files] ALL PHASES COMPLETE (2/2).",
 			"info",
+		);
+		expect(pi.sendUserMessage).not.toHaveBeenCalled();
+	});
+
+	it("points to the unchecked item when a phase was marked complete in Markdown", async () => {
+		const cwd = makeWorkspace("### Phase 1: Review\n**Status:** complete\n- [ ] Verify implementation\n");
+		const pi = loadExtension();
+		const ctx = createContext(cwd);
+		await emit(pi, "agent_end", {}, ctx);
+		expect(ctx.ui.notify).toHaveBeenCalledWith(
+			expect.stringContaining("Task incomplete (0/1). A phase marked complete has an unchecked task on line 3"),
+			"warning",
 		);
 		expect(pi.sendUserMessage).not.toHaveBeenCalled();
 	});
@@ -884,7 +896,7 @@ describe("Pi extension runtime modes", () => {
 		expect(toolResult).toBeUndefined();
 		expect(ctx.ui.setStatus).toHaveBeenCalledWith("planning-with-files", "1/2 phases complete");
 		expect(ctx.ui.notify).toHaveBeenCalledWith(
-			"[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status.",
+			"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete.",
 			"info",
 		);
 	});

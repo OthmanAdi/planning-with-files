@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Check if all phases in task_plan.md are complete
 # Default invocation: advisory echo, always exits 0 (Stop hook status report).
+# With --phase-counts: read-only numeric report for adapters (total complete).
 # With --validate: read-only creation check; exits 1 for an untrackable plan.
 # With --gate: deliberate completion gate, opt-in per plan via <plan-dir>/.mode.
 # Used by Stop hook to report task completion status.
@@ -34,10 +35,12 @@
 
 GATE=0
 VALIDATE=0
+PHASE_COUNTS_ONLY=0
 PLAN_FILE=""
 for _arg in "$@"; do
     case "$_arg" in
         --gate) GATE=1 ;;
+        --phase-counts) PHASE_COUNTS_ONLY=1 ;;
         --validate) VALIDATE=1 ;;
         *)
             if [ -z "$PLAN_FILE" ]; then
@@ -73,6 +76,7 @@ else
         # answering a mistyped pin with the ROOT plan's completion state is the
         # same wrong-plan harm the binding removes, and here it would decide
         # whether an autonomous run is allowed to stop.
+        [ "$PHASE_COUNTS_ONLY" -eq 1 ] && exit 0
         echo "[planning-with-files] An explicit PLAN_ID or PWF_PLAN_ROOT did not resolve to a plan; no completion state was read and no other plan was substituted."
         exit "$VALIDATE"
     else
@@ -85,7 +89,7 @@ if [ ! -f "$PLAN_FILE" ]; then
     [ "$VALIDATE" -eq 1 ] && { echo "[planning-with-files] Plan format invalid: task_plan.md was not found." >&2; exit 1; }
     # Automatic gate checks have nothing to report without a plan (header:
     # "plans stay silent in --gate mode"); the explicit report keeps its notice.
-    [ "$GATE" -eq 1 ] && exit 0
+    if [ "$GATE" -eq 1 ] || [ "$PHASE_COUNTS_ONLY" -eq 1 ]; then exit 0; fi
     echo "[planning-with-files] No task_plan.md found — no active planning session."
     exit 0
 fi
@@ -96,26 +100,111 @@ PLAN_COUNTS=$(LC_ALL=C awk '
             if (in_phase) {
                 if (status_count != 1) invalid = 1
                 else {
-                    if (phase_status != "in_progress") counts[phase_status]++
+                    if (phase_status == "complete" && has_open_item) {
+                        has_active_status = 1
+                        unchecked_phase = 1
+                    } else if (phase_status != "in_progress") counts[phase_status]++
                 }
                 if (has_active_status) {
                     counts["in_progress"]++
-                    if (active_heading == "") active_heading = heading
+                    if (active_heading == "") {
+                        active_heading = heading
+                        active_has_open_item = (status_count == 1 && phase_status == "complete" && has_open_item)
+                    }
                 }
             }
-            in_phase = 0; status_count = 0; phase_status = ""; has_active_status = 0
+            in_phase = 0; status_count = 0; phase_status = ""; has_active_status = 0; has_open_item = 0
         }
-        function fenced(line,    trimmed, marker, run) {
-            trimmed = line; sub(/^ ? ? ?/, "", trimmed)
-            if (line ~ /^ ? ? ?```/ || line ~ /^ ? ? ?~~~/) {
-                marker = substr(trimmed, 1, 1); run = 0
-                while (substr(trimmed, run + 1, 1) == marker) run++
-                if (fence == "" && marker == "`" && index(substr(trimmed, run + 1), "`")) return 0
-                if (fence == "") { fence = marker; fence_length = run }
-                else if (marker == fence && run >= fence_length && substr(trimmed, run + 1) ~ /^[ \t]*$/) fence = ""
+        # Mask inline HTML comments while preserving offsets for the phase writer.
+        function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
+            if (!html_comment && !index(line, "<!--")) return line
+            pos = 1
+            while (pos <= length(line)) {
+                rest = substr(line, pos)
+                if (html_comment || (!code && substr(rest, 1, 4) == "<!--")) {
+                    close_at = index(rest, "-->")
+                    hidden = close_at ? substr(rest, 1, close_at + 2) : rest
+                    html_comment = !close_at
+                    gsub(/./, " ", hidden)
+                    result = result hidden; pos += length(hidden)
+                } else if (!code && substr(rest, 1, 1) == sprintf("%c", 92)) {
+                    result = result substr(rest, 1, 2); pos += 2
+                } else if (match(rest, /^`+/)) {
+                    ticks = substr(rest, 1, RLENGTH)
+                    if (code == length(ticks)) code = 0
+                    else if (!code && substr(rest, length(ticks) + 1) ~ ("(^|[^`])" ticks "([^`]|$)")) code = length(ticks)
+                    result = result ticks; pos += length(ticks)
+                } else {
+                    # Copy ordinary text in one pass, even for long plan lines.
+                    take = match(rest, /^[^<`]+/) ? RLENGTH : 1
+                    slash = index(substr(rest, 1, take), sprintf("%c", 92))
+                    if (slash) take = slash == 1 ? 1 : slash - 1
+                    result = result substr(rest, 1, take); pos += take
+                }
+            }
+            return result
+        }
+        function scan_plan_line(line) {
+            visible_line = line
+            if (html_comment) {
+                visible_line = visible_text(line)
+                return skip_example(visible_line)
+            }
+            if (skip_example(line)) return 1
+            visible_line = visible_text(line)
+            return visible_line ~ /^[ \t]*$/
+        }
+        # List content columns distinguish nested tasks and fences from indented code.
+        function columns(whitespace, column,    i) {
+            for (i = 1; i <= length(whitespace); i++)
+                column += (substr(whitespace, i, 1) == "\t" ? 4 - column % 4 : 1)
+            return column
+        }
+        function skip_example(line,    indent, body, base, marker, padding, start, run, tail) {
+            open_task = 0
+            match(line, /^[ \t]*/)
+            indent = columns(substr(line, 1, RLENGTH), 0)
+            body = substr(line, RLENGTH + 1)
+            if (body == "") return 1
+            if (fence != "" && indent >= fence_base) {
+                if (indent <= fence_base + 3 && substr(body, 1, 1) == fence) {
+                    for (run = 0; substr(body, run + 1, 1) == fence; run++) {}
+                    if (run >= fence_length && substr(body, run + 1) ~ /^[ \t]*$/) fence = ""
+                }
                 return 1
             }
-            return fence != ""
+            fence = ""
+            while (depth && list_column[depth] > indent) depth--
+            base = depth ? list_column[depth] : 0
+            if (indent > base + 3 || body ~ /^>/) return 1
+            while (match(body, /^([-*+]|[0-9]+[.)])([ \t]+|$)/)) {
+                marker = substr(body, 1, RLENGTH)
+                sub(/[ \t].*$/, "", marker)
+                if (length(marker) > 10) break
+                body = substr(body, length(marker) + 1)
+                match(body, /^[ \t]*/)
+                padding = substr(body, 1, RLENGTH)
+                body = substr(body, RLENGTH + 1)
+                start = indent + length(marker)
+                base = columns(padding, start)
+                if (body == "" || base > start + 4) base = start + 1
+                list_column[++depth] = base
+                # Extra padding beyond four columns introduces indented code.
+                if (columns(padding, start) > base + 3) return 1
+                open_task = (body ~ /^\[ \]([ \t]|$)/)
+                indent = base
+            }
+            if (body ~ /^>/) return 1
+            if (body ~ /^(```|~~~)/) {
+                marker = substr(body, 1, 1)
+                for (run = 0; substr(body, run + 1, 1) == marker; run++) {}
+                tail = substr(body, run + 1)
+                if (marker == "~" || !index(tail, "`")) {
+                    fence = marker; fence_length = run; fence_base = base
+                    return 1
+                }
+            }
+            return 0
         }
         function read_status(line,    token, boundary) {
             while (match(line, /\*\*Status:\*\*[ \t]+(pending|in_progress|complete)([^A-Za-z0-9_]|$)|\[(pending|in_progress|complete)\]/)) {
@@ -130,21 +219,32 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         }
         NR == 1 { sub(/^\357\273\277/, "") }
         { sub(/\r$/, "") }
-        fenced($0) || /^ ? ? ?>/ { next }
+        scan_plan_line($0) { next }
+        { $0 = visible_line }
         /^ ? ? ?### Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
         /^ ? ? ?### Phase([ \t]|$)/ {
             finish_phase(); total++; in_phase = 1; heading = $0
         }
         !/^ ? ? ?### Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
-        in_phase { read_status($0) }
+        in_phase {
+            read_status($0)
+            if (open_task) has_open_item = 1
+        }
         END {
             finish_phase()
-            printf "%d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), active_heading
+            printf "%d %d %d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), unchecked_phase, active_has_open_item, active_heading
         }
-    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1"
-read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN <<EOF
+    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1 0 0"
+read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN UNCHECKED_PHASE ACTIVE_HAS_OPEN_ITEM <<EOF
 $PLAN_COUNTS
 EOF
+
+if [ "$PHASE_COUNTS_ONLY" -eq 1 ]; then
+    if [ "$TOTAL" -gt 0 ] && [ "$UNKNOWN" -eq 0 ] && [ "$INVALID" -eq 0 ]; then
+        printf '%d %d\n' "$TOTAL" "$COMPLETE"
+    fi
+    exit 0
+fi
 
 if [ "$VALIDATE" -eq 1 ]; then
     if [ "$TOTAL" -eq 0 ] || [ "$INVALID" -ne 0 ] || [ "$UNKNOWN" -ne 0 ]; then
@@ -172,6 +272,9 @@ advisory_report() {
         echo "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). If the user has additional work, add new phases to task_plan.md before starting."
     else
         echo "[planning-with-files] Task in progress ($COMPLETE/$TOTAL phases complete). Update progress.md before stopping."
+        if [ "$UNCHECKED_PHASE" -eq 1 ]; then
+            echo "[planning-with-files] A phase marked complete still has unchecked checklist items. Verify the remaining work or update the phase status."
+        fi
         if [ "$IN_PROGRESS" -gt 0 ]; then
             echo "[planning-with-files] $IN_PROGRESS phase(s) still in progress."
         fi
@@ -379,10 +482,13 @@ if [ -z "${PHASE_NAME}" ]; then
 fi
 PHASE_ESCAPED="$(json_escape "${PHASE_NAME}")"
 
+PHASE_STATE="is in_progress"
+[ "$ACTIVE_HAS_OPEN_ITEM" -eq 1 ] && PHASE_STATE="has unchecked checklist items"
+
 NEW_BLOCKS=$((BLOCKS + 1))
 write_gate_state "${MARKER_FILE}" "${PROGRESS_NOW}" &&
     write_gate_state "${BLOCKS_FILE}" "${NEW_BLOCKS}" || gate_state_unavailable
 
-printf '{"decision":"block","reason":"[planning-with-files] Gated plan incomplete: phase '\''%s'\'' is in_progress (%s/%s complete, gate block %s/%s). Finish or update the plan, then stop."}\n' \
-    "${PHASE_ESCAPED}" "${COMPLETE}" "${TOTAL}" "${NEW_BLOCKS}" "${CAP}"
+printf '{"decision":"block","reason":"[planning-with-files] Gated plan incomplete: phase '\''%s'\'' %s (%s/%s complete, gate block %s/%s). Finish or update the plan, then stop."}\n' \
+    "${PHASE_ESCAPED}" "${PHASE_STATE}" "${COMPLETE}" "${TOTAL}" "${NEW_BLOCKS}" "${CAP}"
 exit 0

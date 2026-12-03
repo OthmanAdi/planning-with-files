@@ -9,5 +9,5 @@ INPUT=$(cat)
 [ "${PLANNING_DISABLED:-}" = "1" ] && { echo '{}'; exit 0; }
 
 # Copilot reads postToolUse context from the top-level additionalContext field.
-echo '{"additionalContext":"[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."}'
+echo '{"additionalContext":"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}'
 exit 0

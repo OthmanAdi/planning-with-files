@@ -14,7 +14,7 @@ cursor_resolve_plan_context "${HOOK_DIR}"
 PLAN_FILE="${CURSOR_PLAN_DIR}/task_plan.md"
 
 if [ -f "$PLAN_FILE" ]; then
-    echo '{"additional_context":"[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."}'
+    echo '{"additional_context":"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}'
 else
     echo '{}'
 fi

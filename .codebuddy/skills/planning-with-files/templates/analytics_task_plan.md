@@ -24,6 +24,8 @@ Phase 1
 
 Use only `pending`, `in_progress`, or `complete` for each status.
 
+Check each item after verifying its result. Keep the phase open while any item is unchecked. Record skipped or deferred steps in a note with the reason and any follow-up.
+
 ### Phase 1: Data Discovery
 
 - [ ] Identify and connect to data sources

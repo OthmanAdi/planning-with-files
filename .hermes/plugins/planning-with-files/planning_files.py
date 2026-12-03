@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 import datetime as _dt
 import hashlib
 import os
@@ -243,10 +244,10 @@ def init_plan(
 
 
 def phase_counts(task_plan: str) -> dict[str, int]:
-    lines, invalid_structure = _unfenced_lines(task_plan)
-    phases = _plan_phases(lines, ignore_case=True)
+    lines, open_tasks, invalid_structure = _unfenced_lines(task_plan)
+    phases = _plan_phases(lines, open_tasks, ignore_case=True)
     counts = _phase_totals(phases, invalid_structure)
-    counts["failed"] = sum(states in (["failed"], ["blocked"]) for _, states in phases)
+    counts["failed"] = sum(phase.states in (["failed"], ["blocked"]) for phase in phases)
     if counts["total"] == 0 and not invalid_structure:
         for line in lines:
             stripped = line.strip()
@@ -301,94 +302,210 @@ def extract_current_phase(task_plan: str) -> str:
                     continue
                 return candidate
             return stripped
-    current_phase_name = None
-    for line in lines:
+    visible, open_tasks, _ = _unfenced_lines(task_plan)
+    phases = _plan_phases(visible, open_tasks, ignore_case=True)
+    if phases:
+        active = next((phase for phase in phases if phase.in_progress), phases[0])
+        return "### " + active.heading
+    for line in visible:
         stripped = line.strip()
-        if stripped.startswith("### Phase"):
-            current_phase_name = stripped
-        if "**status:**" in stripped.lower() and "in_progress" in stripped.lower() and current_phase_name:
-            return current_phase_name
-    if current_phase_name is None:
-        for line in lines:
-            stripped = line.strip()
-            if not (stripped.startswith("|") and stripped.endswith("|")):
-                continue
-            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
-            if len(cells) < 2 or cells[0].lower() == "phase" or set(cells[0]) == {"-"}:
-                continue
-            if cells[1].lower() == "in_progress":
-                return cells[0]
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("### Phase"):
-            return stripped
+        if not (stripped.startswith("|") and stripped.endswith("|")):
+            continue
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 2 or cells[0].lower() == "phase" or set(cells[0]) == {"-"}:
+            continue
+        if cells[1].lower() == "in_progress":
+            return cells[0]
     return "No phase found"
 
 
-def _unfenced_lines(task_plan: str) -> tuple[list[str], bool]:
+class _MarkdownLists:
+    """Track list indentation so examples and nested tasks stay distinct."""
+    _list_marker = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])([ \t]+|$)")
+    _inline_token = re.compile(r"\\.|`+|<!--")
+
+    def __init__(self):
+        self.columns = []
+        self.fence = ""
+        self.fence_length = 0
+        self.fence_base = 0
+        self.comment = False
+
+    def _visible_text(self, line):
+        """Mask HTML comments outside escaped literals and inline code spans."""
+        visible = []
+        start = pos = 0
+        while pos < len(line):
+            if self.comment:
+                end = line.find("-->", pos)
+                pos = len(line) if end < 0 else end + 3
+                visible.append(" " * (pos - start))
+                self.comment = end < 0
+                start = pos
+                continue
+            token = self._inline_token.search(line, pos)
+            if token is None:
+                break
+            pos = token.end()
+            if token[0].startswith("\\"):
+                continue
+            if token[0].startswith("`"):
+                # An unmatched run of backticks is ordinary text.
+                closer = re.search(r"(?<!`)" + token[0] + r"(?!`)", line[pos:])
+                if closer:
+                    pos += closer.end()
+                continue
+            visible.append(line[start:token.start()])
+            start = token.start()
+            self.comment = True
+        if self.comment and start < len(line):
+            visible.append(" " * (len(line) - start))
+        else:
+            visible.append(line[start:])
+        return "".join(visible)
+
+    def task_state(self, line):
+        if self.comment:
+            self.visible = self._visible_text(line)
+            return self._markdown_state(self.visible)
+        self.visible = line
+        state = self._markdown_state(line)
+        if state is None or "<!--" not in line:
+            return state
+        self.visible = self._visible_text(line)
+        return state if self.visible.strip(" \t") else None
+
+    def _markdown_state(self, line):
+        """Skip Markdown examples and identify unchecked task items."""
+        content = line.lstrip(" \t")
+        indent_length = len(line) - len(content)
+        indent = len(line[:indent_length].expandtabs(4))
+        if self.fence:
+            if content and indent < self.fence_base:
+                self.fence = ""  # The containing list ended before its fence closed.
+            else:
+                marker = content.rstrip(" \t")
+                if (indent <= self.fence_base + 3 and len(marker) >= self.fence_length
+                        and marker == self.fence * len(marker)):
+                    self.fence = ""
+                return None
+        if not content:
+            return None
+        while self.columns and self.columns[-1] > indent:
+            self.columns.pop()
+        base = self.columns[-1] if self.columns else 0
+        if indent > base + 3:
+            return None  # Indented code can't create a list or a task.
+        if content.startswith(">"):
+            return None
+        pos = indent_length
+        column = indent
+        saw_item = False
+        while True:
+            item = self._list_marker.match(line, pos)
+            if item is None:
+                break
+            saw_item = True
+            marker_end = column + item.start(1) - pos
+            tab_offset = marker_end % 4
+            padding = len((" " * tab_offset + item[1]).expandtabs(4)) - tab_offset
+            column = marker_end + padding
+            pos = item.end()
+            base = column if pos < len(line) and 1 <= padding <= 4 else marker_end + 1
+            self.columns.append(base)
+            if column > base + 3:
+                return None
+        content = line[pos:]
+        if content.startswith(">"):
+            return None
+        marker = re.match(r"(`{3,}|~{3,})", content)
+        if marker and (marker[1][:1] != "`" or "`" not in content[marker.end():]):
+            self.fence = marker[1][:1]
+            self.fence_length = len(marker[1])
+            self.fence_base = base
+            return None
+        return bool(saw_item and re.match(r"\[ \](?:[ \t]|$)", content))
+
+
+def _unfenced_lines(task_plan: str) -> tuple[list[str], set[int], bool]:
     lines: list[str] = []
-    fence = ""
-    fence_length = 0
+    open_tasks: set[int] = set()
+    markdown = _MarkdownLists()
     malformed_heading = False
     if task_plan.startswith("\ufeff"):
         task_plan = task_plan[1:]
     for line in task_plan.splitlines():
-        if fence:
-            if re.match(r"^ {0,3}" + re.escape(fence) + r"{" + str(fence_length) + r",}[ \t]*$", line):
-                fence = ""
+        unchecked = markdown.task_state(line)
+        if unchecked is None:
             continue
-        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
-        if marker and (marker[1][0] != "`" or "`" not in line[marker.end():]):
-            fence = marker[1][0]
-            fence_length = len(marker[1])
-            continue
-        if re.match(r"^ {0,3}>", line):
-            continue
+        line = markdown.visible
         if re.match(r"^ {0,3}### Phase(?:[0-9:]|-[0-9])", line, re.IGNORECASE):
             malformed_heading = True
+        if unchecked:
+            open_tasks.add(len(lines))
         lines.append(line)
-    return lines, bool(fence) or malformed_heading
+    return lines, open_tasks, bool(markdown.fence) or malformed_heading
 
 
-def _plan_phases(lines: list[str], *, ignore_case: bool = False) -> list[tuple[str, list[str]]]:
+@dataclass
+class _Phase:
+    heading: str
+    states: list[str] = field(default_factory=list)
+    unchecked: bool = False
+
+    @property
+    def in_progress(self) -> bool:
+        return "in_progress" in self.states or (self.states == ["complete"] and self.unchecked)
+
+
+def _plan_phases(lines: list[str], open_tasks: set[int], *, ignore_case: bool = False) -> list[_Phase]:
     flags = re.IGNORECASE if ignore_case else 0
-    phases: list[tuple[str, list[str]]] = []
+    phases: list[_Phase] = []
     phase = None
-    for line in lines:
+    for index, line in enumerate(lines):
         if re.match(r"^ {0,3}### Phase(?:[ \t]|$)", line, flags):
-            phase = (line.lstrip(" ")[4:], [])
+            phase = _Phase(line.lstrip(" ")[4:])
             phases.append(phase)
         elif re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
             phase = None
         if phase is not None:
+            if index in open_tasks:
+                phase.unchecked = True
             for match in re.finditer(r"\*\*Status:\*\*[ \t]+(pending|in_progress|complete|failed|blocked)(?![A-Za-z0-9_])|\[(pending|in_progress|complete|failed|blocked)\]", line, flags):
-                phase[1].append((match[1] or match[2]).lower())
+                phase.states.append((match[1] or match[2]).lower())
     return phases
 
 
 def first_in_progress_phase(task_plan: str) -> str:
-    lines, _ = _unfenced_lines(task_plan)
-    return next((heading for heading, states in _plan_phases(lines) if "in_progress" in states), "")
+    _, active = _gate_state(task_plan)
+    return active.heading if active else ""
 
 
-def _phase_totals(phases: list[tuple[str, list[str]]], invalid_structure: bool) -> dict[str, int]:
+def _phase_totals(phases: list[_Phase], invalid_structure: bool) -> dict[str, int]:
     counts = {"total": len(phases), "complete": 0, "in_progress": 0, "pending": 0}
-    for _, states in phases:
-        if "in_progress" in states:
+    for phase in phases:
+        if phase.in_progress:
             counts["in_progress"] += 1
-        elif states == ["complete"]:
+        elif phase.states == ["complete"]:
             counts["complete"] += 1
-        elif states == ["pending"]:
+        elif phase.states == ["pending"]:
             counts["pending"] += 1
     if invalid_structure:
         counts["invalid_structure"] = True
     return counts
 
 
+def _gate_state(task_plan: str) -> tuple[dict[str, int], _Phase | None]:
+    lines, open_tasks, invalid_structure = _unfenced_lines(task_plan)
+    phases = _plan_phases(lines, open_tasks)
+    active = next((phase for phase in phases if phase.in_progress), None)
+    return _phase_totals(phases, invalid_structure), active
+
+
 def gate_counts(task_plan: str) -> dict[str, int]:
     """Count native statuses in real phases, retaining explicit active evidence."""
-    lines, invalid_structure = _unfenced_lines(task_plan)
-    return _phase_totals(_plan_phases(lines), invalid_structure)
+    counts, _ = _gate_state(task_plan)
+    return counts
 
 
 # The strictness-LOWERING mode tokens. Everything else raises strictness, and
@@ -567,8 +684,8 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
         task_plan = (plan_dir / "task_plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    counts = gate_counts(task_plan)
-    if counts["total"] <= 0 or counts["in_progress"] <= 0:
+    counts, active = _gate_state(task_plan)
+    if active is None:
         return None
     cap_raw = os.environ.get("PWF_GATE_CAP", "").strip()
     cap = int(cap_raw) if (cap_raw.isascii() and cap_raw.isdigit()) else 20
@@ -609,8 +726,8 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
             marker = ""
     if blocks >= cap or (blocks > 0 and progress_now == marker):
         return None
-    phase_name = first_in_progress_phase(task_plan) or "unknown phase"
-    phase_name = _CONTROL_CHARS.sub(" ", phase_name)
+    phase_name = _CONTROL_CHARS.sub(" ", active.heading)
+    phase_state = "has unchecked checklist items" if active.states == ["complete"] else "is in_progress"
     new_blocks = blocks + 1
     try:
         _write_gate_state(progress_path, progress_now)
@@ -619,7 +736,7 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
         return None
     return (
         "[planning-with-files] Gated plan incomplete: phase '"
-        f"{phase_name}' is in_progress ({counts['complete']}/{counts['total']} complete, "
+        f"{phase_name}' {phase_state} ({counts['complete']}/{counts['total']} complete, "
         f"gate block {new_blocks}/{cap}). Finish or update the plan, then stop."
     )
 

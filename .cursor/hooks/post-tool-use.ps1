@@ -24,7 +24,7 @@ try {
 
     if ($PlanFile -and (Test-Path -LiteralPath $PlanFile -PathType Leaf)) {
         $response = @{
-            additional_context = "[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."
+            additional_context = "[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."
         }
         Write-Output ($response | ConvertTo-Json -Compress)
     } else {

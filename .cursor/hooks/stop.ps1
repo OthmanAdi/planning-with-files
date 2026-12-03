@@ -24,30 +24,14 @@ if (-not $PlanFile -or -not (Test-Path -LiteralPath $PlanFile -PathType Leaf)) {
     exit 0
 }
 
-$content = Get-Content -LiteralPath $PlanFile -Raw
+$checker = Join-Path $PSScriptRoot '../skills/planning-with-files/scripts/check-complete.ps1'
+if (-not (Test-Path -LiteralPath $checker -PathType Leaf)) { exit 0 }
+$counts = & $checker -PhaseCounts -PlanFile $PlanFile
+if ($counts -isnot [string] -or $counts -notmatch '^([1-9][0-9]*) ([0-9]+)$') { exit 0 }
+$TOTAL = $Matches[1]
+$COMPLETE = $Matches[2]
 
-$TOTAL = ([regex]::Matches($content, "### Phase")).Count
-
-# Check for **Status:** format first
-$COMPLETE = ([regex]::Matches($content, "\*\*Status:\*\* complete")).Count
-$IN_PROGRESS = ([regex]::Matches($content, "\*\*Status:\*\* in_progress")).Count
-$PENDING = ([regex]::Matches($content, "\*\*Status:\*\* pending")).Count
-
-# Fallback: check for [complete] inline format
-if ($COMPLETE -eq 0 -and $IN_PROGRESS -eq 0 -and $PENDING -eq 0) {
-    $COMPLETE = ([regex]::Matches($content, "\[complete\]")).Count
-    $IN_PROGRESS = ([regex]::Matches($content, "\[in_progress\]")).Count
-    $PENDING = ([regex]::Matches($content, "\[pending\]")).Count
-}
-
-# issue #191: no "### Phase" headings -> not phase-structured. Avoid the false
-# "0/0 phases done ... continue working" auto-continue message. The sh twin has
-# carried this since v3.2.0; this file was the one copy the fix never reached.
-if ($TOTAL -eq 0) {
-    exit 0
-}
-
-if ($COMPLETE -eq $TOTAL -and $TOTAL -gt 0) {
+if ($COMPLETE -eq $TOTAL) {
     # All phases complete: stay silent. Cursor submits a followup_message as
     # the next user message, so a finished plan must not produce one.
     exit 0

@@ -191,31 +191,115 @@ is_within_root() {
 # not phases. Keep this parser aligned with the PowerShell helper.
 phase_status() {
     awk -v output="${2:-text}" '
+        # Mask inline HTML comments while preserving offsets for the phase writer.
+        function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
+            if (!html_comment && !index(line, "<!--")) return line
+            pos = 1
+            while (pos <= length(line)) {
+                rest = substr(line, pos)
+                if (html_comment || (!code && substr(rest, 1, 4) == "<!--")) {
+                    close_at = index(rest, "-->")
+                    hidden = close_at ? substr(rest, 1, close_at + 2) : rest
+                    html_comment = !close_at
+                    gsub(/./, " ", hidden)
+                    result = result hidden; pos += length(hidden)
+                } else if (!code && substr(rest, 1, 1) == sprintf("%c", 92)) {
+                    result = result substr(rest, 1, 2); pos += 2
+                } else if (match(rest, /^`+/)) {
+                    ticks = substr(rest, 1, RLENGTH)
+                    if (code == length(ticks)) code = 0
+                    else if (!code && substr(rest, length(ticks) + 1) ~ ("(^|[^`])" ticks "([^`]|$)")) code = length(ticks)
+                    result = result ticks; pos += length(ticks)
+                } else {
+                    # Copy ordinary text in one pass, even for long plan lines.
+                    take = match(rest, /^[^<`]+/) ? RLENGTH : 1
+                    slash = index(substr(rest, 1, take), sprintf("%c", 92))
+                    if (slash) take = slash == 1 ? 1 : slash - 1
+                    result = result substr(rest, 1, take); pos += take
+                }
+            }
+            return result
+        }
+        function scan_plan_line(line) {
+            visible_line = line
+            if (html_comment) {
+                visible_line = visible_text(line)
+                return skip_example(visible_line)
+            }
+            if (skip_example(line)) return 1
+            visible_line = visible_text(line)
+            return visible_line ~ /^[ \t]*$/
+        }
+        # List content columns distinguish nested tasks and fences from indented code.
+        function columns(whitespace, column,    i) {
+            for (i = 1; i <= length(whitespace); i++)
+                column += (substr(whitespace, i, 1) == "\t" ? 4 - column % 4 : 1)
+            return column
+        }
+        function skip_example(line,    indent, body, base, marker, padding, start, run, tail) {
+            open_task = 0
+            match(line, /^[ \t]*/)
+            indent = columns(substr(line, 1, RLENGTH), 0)
+            body = substr(line, RLENGTH + 1)
+            if (body == "") return 1
+            if (fence != "" && indent >= fence_base) {
+                if (indent <= fence_base + 3 && substr(body, 1, 1) == fence) {
+                    for (run = 0; substr(body, run + 1, 1) == fence; run++) {}
+                    if (run >= fence_length && substr(body, run + 1) ~ /^[ \t]*$/) fence = ""
+                }
+                return 1
+            }
+            fence = ""
+            while (depth && list_column[depth] > indent) depth--
+            base = depth ? list_column[depth] : 0
+            if (indent > base + 3 || body ~ /^>/) return 1
+            while (match(body, /^([-*+]|[0-9]+[.)])([ \t]+|$)/)) {
+                marker = substr(body, 1, RLENGTH)
+                sub(/[ \t].*$/, "", marker)
+                if (length(marker) > 10) break
+                body = substr(body, length(marker) + 1)
+                match(body, /^[ \t]*/)
+                padding = substr(body, 1, RLENGTH)
+                body = substr(body, RLENGTH + 1)
+                start = indent + length(marker)
+                base = columns(padding, start)
+                if (body == "" || base > start + 4) base = start + 1
+                list_column[++depth] = base
+                # Extra padding beyond four columns introduces indented code.
+                if (columns(padding, start) > base + 3) return 1
+                open_task = (body ~ /^\[ \]([ \t]|$)/)
+                indent = base
+            }
+            if (body ~ /^>/) return 1
+            if (body ~ /^(```|~~~)/) {
+                marker = substr(body, 1, 1)
+                for (run = 0; substr(body, run + 1, 1) == marker; run++) {}
+                tail = substr(body, run + 1)
+                if (marker == "~" || !index(tail, "`")) {
+                    fence = marker; fence_length = run; fence_base = base
+                    return 1
+                }
+            }
+            return 0
+        }
         function finish() {
             if (phase) {
                 status = primary != "" ? primary : inline_status
+                if (status == "complete" && has_open_task) status = "in_progress"
                 if (primary_count > 1) malformed = 1
                 if (status == "complete") complete++
                 else if (status == "in_progress") in_progress++
                 else if (status == "pending") pending++
             }
-            phase = 0; primary = ""; inline_status = ""; primary_count = 0
+            phase = 0; primary = ""; inline_status = ""; primary_count = 0; has_open_task = 0
         }
         {
             line = $0
             if (NR == 1 && output == "json") sub(/^\357\273\277/, "", line)
             sub(/\r$/, "", line)
-            trimmed = line
-            sub(/^ */, "", trimmed)
-            if (line ~ /^ ? ? ?```/ || line ~ /^ ? ? ?~~~/) {
-                marker = substr(trimmed, 1, 1)
-                run = 0
-                while (substr(trimmed, run + 1, 1) == marker) run++
-                if (fence == "") { fence = marker; fence_length = run }
-                else if (marker == fence && run >= fence_length && substr(trimmed, run + 1) ~ /^[ \t]*$/) fence = ""
-                next
-            }
-            if (fence != "") next
+            if (scan_plan_line(line)) next
+            line = visible_line
+            if (phase && open_task) has_open_task = 1
             if (line ~ /^ ? ? ?###[ \t]+(Phase|Fase|المرحلة|阶段|階段)[ \t]+[0-9]+([^0-9A-Za-z_]|$)/) {
                 finish(); phase = 1; total++
                 if (match(line, /\[(complete|in_progress|pending)\]/))

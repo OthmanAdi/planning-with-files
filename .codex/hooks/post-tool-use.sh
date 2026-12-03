@@ -55,5 +55,5 @@ if [ -n "$TURN_MARKER" ]; then
     : > "$TURN_MARKER" 2>/dev/null || :
 fi
 
-echo "[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."
+echo "[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."
 exit 0

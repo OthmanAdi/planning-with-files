@@ -379,7 +379,7 @@ def post_tool_call(**kwargs: Any) -> None:
     project_dir, plan_dir, _conflicts, session_id, _selector_required = _locate(kwargs)
     if project_dir is None or plan_dir is None:
         return None
-    message = "[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."
+    message = "[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."
     add_reminder(project_dir, session_id, message)
     return None
 

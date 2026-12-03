@@ -18,6 +18,8 @@ Fase 1
 
 Divide la tarea en entre 3 y 7 fases que puedan completarse. Actualiza el estado de cada fase con uno de estos valores: `pending`, `in_progress` o `complete`.
 
+Marca cada tarea después de comprobar el resultado. Mantén la fase abierta mientras queden casillas sin marcar. Anota fuera de la lista por qué se omitió o se aplazó una tarea y enlaza el seguimiento si lo hay.
+
 ### Phase 1: Requisitos y Descubrimiento
 
 Comprende qué se necesita y reúne la información inicial antes de implementar.

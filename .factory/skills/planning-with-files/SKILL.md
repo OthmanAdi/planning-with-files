@@ -121,8 +121,9 @@ This prevents visual/multimodal information from being lost.
 Before major decisions, read the plan file. This keeps goals in your attention window.
 
 ### 4. Update After Act
-After completing any phase:
-- Mark phase status: `in_progress` → `complete`
+As work progresses, update the plan:
+- Check each item (`[x]`) after verifying its result. Leave unfinished or unverified items unchecked (`[ ]`).
+- Set the phase to `complete` only when its work is verified and no checklist items remain open. If a step is skipped or deferred, record why in a plain note outside the checklist and link any follow-up.
 - Log any errors encountered
 - Note files created/modified
 

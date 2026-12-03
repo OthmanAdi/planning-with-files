@@ -32,6 +32,8 @@ Phase 1
 
 Break the task into three to seven verifiable phases. Use only `pending`, `in_progress`, or `complete` for each status and update the value when work advances. In gated mode, an `in_progress` phase is one of the gate inputs.
 
+Check each item after verifying its result. Keep the phase open while any item is unchecked. Record skipped or deferred steps in a note with the reason and any follow-up.
+
 ### Phase 1: Requirements & Discovery
 
 - [ ] Understand user intent

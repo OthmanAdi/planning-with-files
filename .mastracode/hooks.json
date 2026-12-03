@@ -19,7 +19,7 @@
   "PostToolUse": [
     {
       "type": "command",
-      "command": "if [ -f task_plan.md ]; then echo '[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status.'; fi",
+      "command": "if [ -f task_plan.md ]; then echo '[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete.'; fi",
       "matcher": { "tool_name": "Write|Edit" },
       "description": "Remind agent to update progress and plan status after file changes"
     }

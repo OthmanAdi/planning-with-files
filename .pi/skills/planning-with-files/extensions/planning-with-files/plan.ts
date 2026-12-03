@@ -30,6 +30,7 @@ export interface PlanStatus extends PlanPaths {
 	totalPhases: number;
 	completePhases: number;
 	invalidPhaseStructure?: boolean;
+	uncheckedCompleteLine?: number;
 	inProgressPhases: number;
 	pendingPhases: number;
 	firstLines50: string;
@@ -269,22 +270,94 @@ export function resolvePlanPaths(sessionCwd: string): PlanPaths {
 	return makeNone();
 }
 
+// Markdown uses four-column tab stops when locating a list item's content.
+function afterWhitespace(spaces: string, startColumn = 0): number {
+  let column = startColumn
+  for (const char of spaces) column += char === "\t" ? 4 - column % 4 : 1
+  return column
+}
+
+// Called only for visible Markdown, after fenced code and blockquotes are excluded.
+function stripHtmlComments(line: string): { text: string; open: boolean } {
+  const tokens = /\\.|`+|<!--/g
+  let codeTicks = 0
+  let from = 0
+  let text = ""
+  for (let token; (token = tokens.exec(line));) {
+    if (token[0][0] === "`") {
+      if (codeTicks === 0) codeTicks = token[0].length
+      else if (token[0].length === codeTicks) codeTicks = 0
+    } else if (token[0] === "<!--" && codeTicks === 0) {
+      text += line.slice(from, token.index) + " "
+      const close = line.indexOf("-->", tokens.lastIndex)
+      if (close < 0) return { text, open: true }
+      from = tokens.lastIndex = close + 3
+    }
+  }
+  return { text: text + line.slice(from), open: false }
+}
+
 function planPhases(text: string) {
-  const phases: { heading: string; statuses: string[] }[] = []
+  const phases: { heading: string; statuses: string[]; firstUncheckedLine?: number }[] = []
   let phase: (typeof phases)[number] | null = null
-  let fence = ""
-  let fenceLength = 0
+  const listColumns: number[] = []
+  let fence: RegExp | undefined
+  let fenceBase = 0
   let malformedHeading = false
-  for (const line of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
-    if (fence) {
-      if (new RegExp(`^ {0,3}${fence}{${fenceLength},}[ \\t]*$`).test(line)) fence = ""
+  let inComment = false
+  for (const [index, rawLine] of text.replace(/^\uFEFF/, "").split(/\r?\n/).entries()) {
+    let line = rawLine
+    if (inComment) {
+      const close = line.indexOf("-->")
+      if (close < 0) continue
+      inComment = false
+      line = line.slice(close + 3)
+    }
+    const spaces = line.match(/^[ \t]*/)![0]
+    const content = line.slice(spaces.length)
+    if (!content) continue
+    const indent = afterWhitespace(spaces)
+    if (fence && indent >= fenceBase) {
+      if (indent <= fenceBase + 3 && fence.test(content)) fence = undefined
       continue
     }
-    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)
-    if (marker && (marker[1][0] !== "`" || !line.slice(marker[0].length).includes("`"))) {
-      fence = marker[1][0]; fenceLength = marker[1].length; continue
+    // A nonblank outdent also ends a fenced block nested in a list.
+    fence = undefined
+    while (listColumns.length && listColumns[listColumns.length - 1] > indent) listColumns.pop()
+    const base = listColumns[listColumns.length - 1] ?? 0
+    if (indent > base + 3 || content.startsWith(">")) continue
+
+    // A marker may start at most three spaces inside its containing block.
+    // Four spaces relative to the list's content column start a code sample.
+    let block = content
+    let blockBase = base
+    let markerColumn = indent
+    let inListItem = false
+    while (block) {
+      const item = block.match(/^([-+*]|[0-9]{1,9}[.)])([ \t]+|$)/)
+      if (!item) break
+      inListItem = true
+      const afterMarker = markerColumn + item[1].length
+      const padding = afterWhitespace(item[2], afterMarker) - afterMarker
+      blockBase = afterMarker + (padding > 0 && padding <= 4 ? padding : 1)
+      listColumns.push(blockBase)
+      block = padding > 4 ? "" : block.slice(item[0].length)
+      markerColumn = blockBase
     }
-    if (/^ {0,3}>/.test(line)) continue
+    if (!block) continue
+    const marker = block.match(/^(`{3,}|~{3,})/)
+    if (marker && (marker[1][0] !== "`" || !block.slice(marker[0].length).includes("`"))) {
+      fence = new RegExp("^" + marker[1][0] + "{" + marker[1].length + ",}[ \\t]*$")
+      fenceBase = blockBase
+      continue
+    }
+    if (block.startsWith(">")) continue
+    if (line.includes("<!--")) {
+      const visible = stripHtmlComments(line)
+      inComment = visible.open
+      line = visible.text
+    }
+    if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) listColumns.length = 0
     if (/^ {0,3}### Phase(?:[ \t]|$)/i.test(line)) {
       phase = { heading: line.trimStart().slice(4), statuses: [] }
       phases.push(phase)
@@ -293,12 +366,24 @@ function planPhases(text: string) {
       phase = null
     } else if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) phase = null
     if (phase) {
+      if (phase.firstUncheckedLine === undefined && inListItem && /^\[ \](?:[ \t]|$)/.test(block)) {
+        phase.firstUncheckedLine = index + 1
+      }
       for (const match of line.matchAll(/\*\*Status:\*\*[ \t]+(pending|in_progress|complete)(?![A-Za-z0-9_])|\[(pending|in_progress|complete)\]/gi)) {
         phase.statuses.push((match[1] || match[2]).toLowerCase())
       }
     }
   }
-  return { phases, invalidStructure: fence !== "" || malformedHeading }
+  // Direct Markdown edits can close a phase with tasks still open. Count it
+  // as active only when its declared status is unambiguous.
+  let uncheckedCompleteLine: number | undefined
+  for (const phase of phases) {
+    if (phase.firstUncheckedLine !== undefined && phase.statuses.length === 1 && phase.statuses[0] === "complete") {
+      phase.statuses[0] = "in_progress"
+      uncheckedCompleteLine ??= phase.firstUncheckedLine
+    }
+  }
+  return { phases, invalidStructure: fence !== undefined || malformedHeading, uncheckedCompleteLine }
 }
 
 export function readPlanStatus(cwd: string): PlanStatus {
@@ -331,7 +416,7 @@ export function readPlanStatus(cwd: string): PlanStatus {
 	const closed = /<!--\s*pwf:\s*closed\s*-->/i.test(planContent);
 	const lines = planContent.split("\n");
 
-	const { phases, invalidStructure } = planPhases(planContent);
+	const { phases, invalidStructure, uncheckedCompleteLine } = planPhases(planContent);
 	const total = phases.length;
 	const count = (state: string) => phases.filter((p) => p.statuses.length === 1 && p.statuses[0] === state).length;
 	const complete = count("complete");
@@ -353,6 +438,7 @@ export function readPlanStatus(cwd: string): PlanStatus {
 		totalPhases: total,
 		completePhases: complete,
 		invalidPhaseStructure: invalidStructure,
+		uncheckedCompleteLine,
 		inProgressPhases: inProgress,
 		pendingPhases: pending,
 		firstLines50: lines.slice(0, 50).join("\n"),

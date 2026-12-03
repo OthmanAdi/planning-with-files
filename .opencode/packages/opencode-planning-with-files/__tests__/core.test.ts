@@ -287,6 +287,17 @@ describe("injection", () => {
 })
 
 describe("gate", () => {
+  it("points back to an unfinished task until the checklist agrees with the phase status", () => {
+    const text = "### Phase 1: Verify\n**Status:** complete\n- [ ] Verify implementation\n"
+    const dir = slugPlan(root, "verify", { text, mode: "gate", pointer: true })
+    expect(checkComplete(root, env)).toMatchObject({ complete: false, message: expect.stringContaining("line 3 of task_plan.md") })
+    expect(evaluateGate(root, dir, env)).toContain("line 3 of task_plan.md")
+    expect(evaluateGate(root, dir, env)).toBeNull()
+    fs.writeFileSync(path.join(dir, "task_plan.md"), text.replace("[ ]", "[x]"))
+    expect(checkComplete(root, env).complete).toBe(true)
+    expect(evaluateGate(root, dir, env)).toBeNull()
+  })
+
   it.each(["1", "20"])("starts a new block budget after a completed phase with cap %s", (cap) => {
     const dir = slugPlan(root, "2026-09-02-run", { mode: "autonomous gate", attest: true, pointer: true })
     const gateEnv = { ...env, PWF_GATE_CAP: cap }

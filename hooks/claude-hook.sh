@@ -296,7 +296,7 @@ emit_post_tool_nudge() {
         : > "$_marker" 2>/dev/null || :
     fi
 
-    _nudge="[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."
+    _nudge="[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."
     _encoded=$(printf '%s' "$_nudge" | json_string)
     printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' \
         "$_encoded"

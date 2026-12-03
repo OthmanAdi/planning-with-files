@@ -26,7 +26,12 @@ fi
 # gated block the oracle is advisory. Incomplete plans retain their notice;
 # completed plans need no followup message.
 CHECK_COMPLETE="${HOOK_DIR}/../skills/planning-with-files/scripts/check-complete.sh"
-if [ "${1:-}" != "--stop-hook-active" ] && [ -f "${CHECK_COMPLETE}" ]; then
+if [ ! -f "$CHECK_COMPLETE" ]; then
+    # The documented standalone installation pairs .codex/hooks with .agents/skills.
+    CHECK_COMPLETE="${HOOK_DIR}/../../.agents/skills/planning-with-files/scripts/check-complete.sh"
+fi
+[ -f "$CHECK_COMPLETE" ] || exit 0
+if [ "${1:-}" != "--stop-hook-active" ]; then
     GATE_OUTPUT="$(sh "${CHECK_COMPLETE}" --gate "${PLAN_FILE}")"
     case "${GATE_OUTPUT}" in
         '{"decision":"block"'*)
@@ -36,29 +41,17 @@ if [ "${1:-}" != "--stop-hook-active" ] && [ -f "${CHECK_COMPLETE}" ]; then
     esac
 fi
 
-TOTAL=$(grep -c "### Phase" "$PLAN_FILE" || true)
-COMPLETE=$(grep -cF "**Status:** complete" "$PLAN_FILE" || true)
-IN_PROGRESS=$(grep -cF "**Status:** in_progress" "$PLAN_FILE" || true)
-PENDING=$(grep -cF "**Status:** pending" "$PLAN_FILE" || true)
+# Ignore unavailable or older helpers that do not return a numeric pair.
+COUNTS=$(sh "$CHECK_COMPLETE" --phase-counts "$PLAN_FILE" 2>/dev/null |
+    sed -n '/^[1-9][0-9]* [0-9][0-9]*$/ {
+        p
+        q
+    }')
+[ -n "$COUNTS" ] || exit 0
+TOTAL=${COUNTS% *}
+COMPLETE=${COUNTS#* }
 
-if [ "$COMPLETE" -eq 0 ] && [ "$IN_PROGRESS" -eq 0 ] && [ "$PENDING" -eq 0 ]; then
-    COMPLETE=$(grep -c "\[complete\]" "$PLAN_FILE" || true)
-    IN_PROGRESS=$(grep -c "\[in_progress\]" "$PLAN_FILE" || true)
-    PENDING=$(grep -c "\[pending\]" "$PLAN_FILE" || true)
-fi
-
-: "${TOTAL:=0}"
-: "${COMPLETE:=0}"
-: "${IN_PROGRESS:=0}"
-: "${PENDING:=0}"
-
-# issue #191: a task_plan.md with no "### Phase" headings is not phase-structured.
-# Without this guard the hook emits a false "0/0 phases complete" followup_message.
-if [ "$TOTAL" -eq 0 ]; then
-    exit 0
-fi
-
-if [ "$COMPLETE" -eq "$TOTAL" ] && [ "$TOTAL" -gt 0 ]; then
+if [ "$COMPLETE" = "$TOTAL" ]; then
     exit 0
 fi
 

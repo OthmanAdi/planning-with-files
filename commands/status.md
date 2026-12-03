@@ -17,16 +17,16 @@ Validate `PWF_PLAN_ROOT` as an absolute existing project root when set; refuse a
 ## What to Show
 
 1. **Current Phase**: Extract from "## Current Phase" section
-2. **Phase Progress**: Count phases and their status (pending/in_progress/complete)
+2. **Phase Progress**: Count phases by status. If a phase marked complete still contains an unchecked task, count it as in progress and show the unfinished item.
 3. **Phase List**: Show each phase with status icon
 4. **Errors**: Count entries in "## Errors Encountered" table if present
 5. **Files Check**: Confirm which planning files exist
 
 ## Status Icons
 
-- `[ ]` or "pending" → ⏸️
+- "pending" → ⏸️
 - "in_progress" → 🔄
-- `[x]` or "complete" → ✅
+- "complete" → ✅
 - "failed" or "blocked" → ❌
 
 ## Output Format

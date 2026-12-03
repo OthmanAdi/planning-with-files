@@ -24,6 +24,8 @@ Phase 1
 
 Gliedern Sie die Aufgabe in drei bis sieben überprüfbare Phasen. Verwenden Sie für jeden Status nur `pending`, `in_progress` oder `complete` und aktualisieren Sie den Wert, sobald die Arbeit fortschreitet.
 
+Haken Sie jeden Schritt erst ab, wenn Sie das Ergebnis geprüft haben. Solange ein Punkt offen ist, bleibt die Phase in Arbeit. Halten Sie ausgelassene oder verschobene Schritte mit Begründung und gegebenenfalls einem Verweis auf die Folgeaufgabe in einer separaten Notiz fest.
+
 ### Phase 1: Anforderungen & Erkundung
 
 - [ ] Nutzerintention verstehen

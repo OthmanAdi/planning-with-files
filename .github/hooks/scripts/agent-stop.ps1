@@ -20,29 +20,18 @@ if (-not (Test-Path $PlanFile)) {
     exit 0
 }
 
-$content = Get-Content $PlanFile -Raw -Encoding UTF8
-
-# Count total phases
-$TOTAL = ([regex]::Matches($content, "### Phase")).Count
-
-# Check for **Status:** format first
-$COMPLETE = ([regex]::Matches($content, "\*\*Status:\*\* complete")).Count
-$IN_PROGRESS = ([regex]::Matches($content, "\*\*Status:\*\* in_progress")).Count
-$PENDING = ([regex]::Matches($content, "\*\*Status:\*\* pending")).Count
-
-# Fallback: check for [complete] inline format
-if ($COMPLETE -eq 0 -and $IN_PROGRESS -eq 0 -and $PENDING -eq 0) {
-    $COMPLETE = ([regex]::Matches($content, "\[complete\]")).Count
-    $IN_PROGRESS = ([regex]::Matches($content, "\[in_progress\]")).Count
-    $PENDING = ([regex]::Matches($content, "\[pending\]")).Count
+$checker = Join-Path $PSScriptRoot '../../skills/planning-with-files/scripts/check-complete.ps1'
+if (-not (Test-Path -LiteralPath $checker -PathType Leaf)) {
+    # In the source checkout the canonical skill lives at the repository root.
+    $checker = Join-Path $PSScriptRoot '../../../skills/planning-with-files/scripts/check-complete.ps1'
 }
+if (-not (Test-Path -LiteralPath $checker -PathType Leaf)) { Write-Output '{}'; exit 0 }
+$counts = & $checker -PhaseCounts -PlanFile $PlanFile
+if ($counts -isnot [string] -or $counts -notmatch '^([1-9][0-9]*) ([0-9]+)$') { Write-Output '{}'; exit 0 }
+$TOTAL = $Matches[1]
+$COMPLETE = $Matches[2]
 
-if ($TOTAL -eq 0) {
-    Write-Output '{}'
-    exit 0
-}
-
-if ($COMPLETE -eq $TOTAL -and $TOTAL -gt 0) {
+if ($COMPLETE -eq $TOTAL) {
     $msg = "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). If the user has additional work, add new phases to task_plan.md before starting."
     $output = @{
         hookSpecificOutput = @{

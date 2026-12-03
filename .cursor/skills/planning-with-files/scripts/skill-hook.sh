@@ -487,7 +487,7 @@ case "$EVENT" in
         _decision="$(run_inject validate)" || exit 0
         [ "$_decision" = "PWF_PLAN_ACCEPTED_V1" ] || exit 0
         claim_turn_marker || exit 0
-        printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."}}'
+        printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}}'
         ;;
     precompact)
         # PreCompact does not support additionalContext.  Preserve the current

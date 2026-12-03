@@ -53,7 +53,7 @@ def test_script_consumers(case, runtime, tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in
            {"PLAN_ID", "PWF_PLAN_ROOT", "PLANNING_DISABLED", "PWF_SESSION_ID"}}
     plan = tmp_path / "task_plan.md"
-    plan.write_text(case["plan"], encoding="utf-8")
+    plan.write_bytes(case["plan"].encode("utf-8"))
     prefix = ["sh"] if runtime == "sh" else [PWSH, "-NoProfile", "-File"]
     suffix = ".sh" if runtime == "sh" else ".ps1"
 
@@ -82,7 +82,7 @@ def test_script_consumers(case, runtime, tmp_path):
         assert "phases: unavailable" in ledger.stdout
     else:
         assert f"phases: {case['complete']}/{case['total']} complete" in ledger.stdout
-    assert plan.read_text(encoding="utf-8") == case["plan"]
+    assert plan.read_bytes() == case["plan"].encode("utf-8")
 
 
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
@@ -94,7 +94,7 @@ def test_shell_smart_view(case, tmp_path):
     source = (ROOT / "scripts/inject-plan.sh").read_text(encoding="utf-8")
     function = source[source.index("smart_plan_extract() {"):source.index("# emit_plan_head")]
     plan = tmp_path / "task_plan.md"
-    plan.write_text(case["plan"], encoding="utf-8")
+    plan.write_bytes(case["plan"].encode("utf-8"))
     result = subprocess.run(["sh", "-c", function + '\nsmart_plan_extract "$1"', "sh", str(plan)],
                             capture_output=True, text=True, encoding="utf-8")
     if not case["valid"]:
@@ -328,3 +328,32 @@ def test_hermes_status_keeps_unfenced_inline_markers_without_headings():
     counts = hermes.phase_counts("# Review\n- [complete] Design\n- [pending] Verify\n")
     assert counts["total"] == 2
     assert counts["complete"] == counts["pending"] == 1
+
+
+@pytest.mark.parametrize(("directory", "phase"), [
+    (".hermes/skills/planning-with-files", "Phase"),
+    (".kiro/skills/planning-with-files/assets", "Phase"),
+    ("skills/i18n/planning-with-files-ar", "المرحلة"),
+    ("skills/i18n/planning-with-files-de", "Phase"),
+    ("skills/i18n/planning-with-files-es", "Phase"),
+    ("skills/i18n/planning-with-files-zh", "阶段"),
+    ("skills/i18n/planning-with-files-zht", "階段"),
+])
+@pytest.mark.parametrize("runtime", ["sh", "powershell"])
+def test_standalone_reports_count_unchecked_phase_task(runtime, directory, phase, tmp_path):
+    executable = shutil.which("sh") if runtime == "sh" else PWSH
+    if not executable:
+        pytest.skip(f"{runtime} unavailable")
+    plan = tmp_path / "task_plan.md"
+    plan.write_text(
+        f"### {phase} 1 [complete]\n- Release checks\n    1) [ ] Verify implementation\n"
+        f"### {phase} 2 [complete]\n- Examples\n    ~~~\n    - [ ] Example\n    ~~~\n"
+        "> - [ ] Quote\n<!--\n- [ ] Hidden task\n-->\n",
+        encoding="utf-8-sig",
+    )
+    scripts = ROOT / directory / "scripts"
+    args = ([scripts / "check-complete.sh"] if runtime == "sh" else
+            ["-NoProfile", "-File", scripts / "check-complete.ps1"])
+    result = subprocess.run([executable, *args, plan], cwd=tmp_path, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    assert b"1/2" in result.stdout, result.stdout

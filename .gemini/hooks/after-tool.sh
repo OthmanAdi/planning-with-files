@@ -15,5 +15,5 @@ if [ ! -f "$PLAN_FILE" ]; then
     exit 0
 fi
 
-echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."}}'
+echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}}'
 exit 0

@@ -143,8 +143,9 @@ Esto previene la pérdida de información visual/multimodal.
 Antes de tomar decisiones importantes, lee los archivos de planificación. Esto pone los objetivos en tu ventana de atención.
 
 ### 4. Actualizar tras actuar
-Tras completar cualquier fase:
-- Marca el estado de la fase: `in_progress` → `complete`
+Actualiza el plan a medida que avances:
+- Marca cada tarea con `[x]` después de comprobar el resultado. Deja con `[ ]` las tareas pendientes o sin verificar.
+- Pon la fase en `complete` solo cuando hayas comprobado el trabajo y no queden casillas abiertas. Si omites o aplazas una tarea, explica el motivo en una nota fuera de la lista y enlaza la tarea de seguimiento si la hay.
 - Registra cualquier error encontrado
 - Anota los archivos creados/modificados
 

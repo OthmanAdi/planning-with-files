@@ -136,8 +136,9 @@ Dies verhindert den Verlust visueller/multimodaler Informationen.
 Lies die Planungsdateien vor wichtigen Entscheidungen. Prüfe dabei besonders Ziel und nächsten Schritt.
 
 ### 4. Nach Aktionen aktualisieren
-Nach Abschluss jeder Phase:
-- Markiere Phasenstatus: `in_progress` → `complete`
+Halte den Plan während der Arbeit aktuell:
+- Hake einen Schritt erst ab (`[x]`), wenn du sein Ergebnis geprüft hast. Offene oder ungeprüfte Schritte bleiben bei `[ ]`.
+- Setze die Phase erst auf `complete`, wenn die Arbeit geprüft ist und alle Punkte abgehakt sind. Wenn du einen Schritt auslässt oder verschiebst, halte den Grund außerhalb der Checkliste fest und verweise gegebenenfalls auf die Folgeaufgabe.
 - Protokolliere alle aufgetretenen Fehler
 - Notiere erstellte/geänderte Dateien
 

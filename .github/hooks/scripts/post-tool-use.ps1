@@ -14,7 +14,7 @@ if ($env:PLANNING_DISABLED -eq '1') {
 
 # Copilot reads postToolUse context from the top-level additionalContext field.
 $output = @{
-    additionalContext = "[planning-with-files] Update progress.md with what you just did. If a phase is now complete, update task_plan.md status."
+    additionalContext = "[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."
 }
 $output | ConvertTo-Json -Compress
 exit 0

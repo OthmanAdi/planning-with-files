@@ -181,5 +181,130 @@
     "pending": 0,
     "valid": true,
     "smart_contains": "> Expected output: [complete]"
+  },
+  {
+    "name": "complete_with_unchecked_task",
+    "plan": "### Phase 1: Release\n- [x] Build\n- [ ] Verify implementation\n**Status:** complete\n### Phase 2: Review\n**Status:** pending\n- [ ] Wait for review\n",
+    "total": 2,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 1,
+    "valid": true,
+    "smart_contains": "- [ ] Verify implementation"
+  },
+  {
+    "name": "unordered_ordered_and_nested_open_tasks",
+    "plan": "### Phase 1: Bullets [complete]\n* [ ] Review\n### Phase 2: Other bullets [complete]\n+ [ ] Publish\n### Phase 3: Ordered [complete]\n12. [ ] Compare results\n### Phase 4: Nested [complete]\n- [x] Review changes\n  1) [ ] Recheck corrections\n",
+    "total": 4,
+    "complete": 0,
+    "in_progress": 4,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "unchecked_examples_and_notes_outside_checklist",
+    "plan": "- [ ] Preface reminder\n### Phase 1: Build [complete]\n- [X] Verify\n~~~md\n- [ ] Fence example\n~~~\n> - [ ] Quoted example\nUse `- [ ]` when adding a task.\n- [ ](documentation.md)\n- Deferred deployment. The owner will schedule it separately.\n## Follow-up\n- [ ] Schedule deployment\n### Phase 2: Review\n**Status:** complete\n",
+    "total": 2,
+    "complete": 2,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "unchecked_after_status_crlf",
+    "plan": "### Phase 1: Review\r\n**Status:** complete\r\n#### Verification\r\n- [ ] Confirm the result\r\n",
+    "total": 1,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Confirm the result"
+  },
+  {
+    "name": "indented_code_outside_list",
+    "plan": "### Phase 1: Documentation [complete]\nThe example below shows an unchecked task.\n\n    - [ ] Rebuild the index\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "four_space_fence_inside_list",
+    "plan": "### Phase 1: Documentation [complete]\n- Example checklist\n\n    ```markdown\n    - [ ] Rebuild the index\n    ```\n\n- [x] Verify the rendered documentation\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "four_space_nested_tasks_inside_list",
+    "plan": "### Phase 1: Checks [complete]\n- Manual checks\n    - [ ] Compare the output\n### Phase 2: Review [complete]\n- [x] Review changes\n    - [ ] Confirm the correction\n",
+    "total": 2,
+    "complete": 0,
+    "in_progress": 2,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Compare the output"
+  },
+  {
+    "name": "html_comment_hides_unchecked_task",
+    "plan": "### Phase 1: Release [complete]\n<!-- template note\n- [ ] Hidden task\n-->\n- [x] Verify the release\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "unchecked_task_after_html_comment",
+    "plan": "### Phase 1: Release [complete]\n<!--\n- [ ] Hidden task\n-->\n- [ ] Verify the release\n",
+    "total": 1,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Verify the release"
+  },
+  {
+    "name": "unchecked_task_with_inline_html_comment",
+    "plan": "### Phase 1: Release [complete]\n- [ ] Verify the release <!-- internal note -->\n",
+    "total": 1,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Verify the release"
+  },
+  {
+    "name": "fenced_html_comment_opener_before_unchecked_task",
+    "plan": "### Phase 1: Release [complete]\n```html\n<!--\n```\n- [ ] Verify the release\n",
+    "total": 1,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Verify the release"
+  },
+  {
+    "name": "compact_nested_task_lists",
+    "plan": "### Phase 1: Verify [complete]\n- - [ ] Verify implementation\n### Phase 2: Release [complete]\n1. - [ ] Verify the package\n### Phase 3: Archive [complete]\n1. - [x] Archive the result\n",
+    "total": 3,
+    "complete": 1,
+    "in_progress": 2,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- - [ ] Verify implementation"
+  },
+  {
+    "name": "list_quoted_comment_before_root_task",
+    "plan": "### Phase 1: Release [complete]\n- > <!--\n- [ ] Verify the release\n",
+    "total": 1,
+    "complete": 0,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "- [ ] Verify the release"
   }
 ]

@@ -117,6 +117,46 @@ def test_mixed_inline_and_status_formats_count_each_phase(runtime, tmp_path):
     assert_counts(listed(runtime, tmp_path), "mixed", 3, 6, 1, 2)
 
 
+def test_unchecked_phase_task_keeps_plan_in_progress(runtime, tmp_path):
+    plan(tmp_path, "work", """### Phase 1: Verify [complete]
+- Parent step
+    123456789) [ ] Re-run verification
+### Phase 2: Review [complete]
+- [X] Reviewed
+    ~~~
+    - [ ] Fenced child
+    ~~~
+> - [ ] Quoted example
+~~~
++ [ ] Fenced example
+~~~
+1234567890. [ ] Outside the Markdown ordered-list range
+Example of Markdown source
+
+    - [ ] Indented code
+## Notes
+- [ ] Follow-up
+""")
+    assert_counts(listed(runtime, tmp_path), "work", 1, 2, 1)
+
+
+def test_listing_ignores_tasks_inside_html_comments(runtime, tmp_path):
+    plan(tmp_path, "work", """### Phase 1 [complete]
+<!-- Internal example
+- [ ] Example verification
+-->
+### Phase 2 [complete]
+> <!-- A quoted opener
+~~~html
+<!-- A literal opener
+~~~
+- [ ] Verify implementation <!-- visible task -->
+### Phase 3 [complete]
+- - [ ] Verify compact subtask
+""")
+    assert_counts(listed(runtime, tmp_path), "work", 1, 3, 2)
+
+
 def test_duplicate_status_markers_count_one_phase(runtime, tmp_path):
     plan(tmp_path, "duplicates", """### Phase 1: Work [complete] [complete]
 **Status:** complete
