@@ -3,6 +3,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { toolSchema } from "../src/schema.js"
 import { PlanningWithFiles } from "../src/index.js"
 import { BANNER, MULTIPLE_PLANS_NOTICE, REMINDER } from "../src/core.js"
 
@@ -259,6 +260,19 @@ describe("review fixes", () => {
 })
 
 describe("tools", () => {
+  it("exposes optional init arguments with their model-facing descriptions", async () => {
+    const hooks = await load()
+    const schema = await toolSchema()
+    const input = schema.object(hooks.tool.pwf_init.args)
+    expect(input.parse({})).toEqual({})
+    expect(input.safeParse({ name: 7 }).success).toBe(false)
+    expect(schema.toJSONSchema(input).properties).toMatchObject({
+      name: { type: "string", description: expect.stringContaining("plan name") },
+      mode: { type: "string", description: expect.stringContaining("gated") },
+      template: { type: "string", description: expect.stringContaining("analytics") },
+    })
+  })
+
   it("pwf_init, pwf_status and pwf_check operate on the tool context directory", async () => {
     const hooks = await load()
     const context = { sessionID: "ses_main", messageID: "m", agent: "build", directory: root, worktree: root, abort: new AbortController().signal, metadata() {}, async ask() {} }

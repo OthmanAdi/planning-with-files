@@ -14,8 +14,7 @@
  *   session with the gate reason (Tier 2: follow-up inject)
  * - tools pwf_init, pwf_status, pwf_check for the model
  */
-import { tool, type Plugin } from "@opencode-ai/plugin"
-import type { Plugin as V2Plugin } from "@opencode/plugin"
+import { initArguments } from "./schema.js"
 import { setupV2 } from "./v2.js"
 import * as crypto from "node:crypto"
 import {
@@ -37,7 +36,21 @@ import {
 
 type Located = { root: string | null; planDir: string | null; conflicts: string[]; multiple?: true }
 
-export const PlanningWithFiles: Plugin = async ({ client, directory }, options) => {
+interface LegacyContext {
+  directory: string
+  client: {
+    session: {
+      get(input: { path: { id: string } }): Promise<unknown>
+      promptAsync(input: { path: { id: string }; body: { parts: { type: "text"; text: string }[] } }): Promise<unknown>
+    }
+  }
+}
+
+type SessionInput = { sessionID: string }
+type MessageOutput = { message: { id: string }; parts: { type: string; text?: unknown }[] }
+type ToolContext = { directory: string }
+
+export async function PlanningWithFiles({ client, directory }: LegacyContext, options?: Record<string, unknown>) {
   const env = process.env
   // OpenCode 2 can move an existing session to another location or subpath.
   const cacheSessionInfo = options?.cacheSessionInfo !== false
@@ -103,7 +116,7 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
   }
 
   return {
-    "chat.message": async (input, output) => {
+    "chat.message": async (input: SessionInput, output: MessageOutput) => {
       try {
         gateInFlight.delete(input.sessionID)
         const located = locate(await sessionRoot(input.sessionID))
@@ -113,25 +126,25 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
         else if (located.multiple) text = MULTIPLE_PLANS_NOTICE
         else if (located.conflicts.length) text = ambiguityNotice(located.conflicts)
         if (!text) return
-        const alreadyInjected = output.parts.some((part) => {
-          const candidate = part as { type?: string; text?: string }
-          return candidate.type === "text" && typeof candidate.text === "string" && candidate.text.startsWith("[planning-with-files] ")
-        })
+        const alreadyInjected = output.parts.some((part) =>
+          part.type === "text" && typeof part.text === "string" && part.text.startsWith("[planning-with-files] "),
+        )
         if (alreadyInjected) return
-        output.parts.push({
+        const part = {
           id: `prt_pwf_${crypto.randomUUID().replace(/-/g, "")}`,
           sessionID: input.sessionID,
           messageID: output.message.id,
           type: "text",
           text,
           synthetic: true,
-        } as (typeof output.parts)[number])
+        }
+        output.parts.push(part)
       } catch {
         // never break the turn
       }
     },
 
-    "tool.execute.after": async (input, output) => {
+    "tool.execute.after": async (input: SessionInput & { tool: string }, output: { output: string }) => {
       try {
         if (!WRITE_LIKE_TOOLS.has(input.tool)) return
         const located = locate(await sessionRoot(input.sessionID))
@@ -142,7 +155,7 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
       }
     },
 
-    "experimental.session.compacting": async (input, output) => {
+    "experimental.session.compacting": async (input: SessionInput, output: { context: string[] }) => {
       try {
         const located = locate(await sessionRoot(input.sessionID))
         if (!located.planDir || !located.root) return
@@ -152,9 +165,9 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
       }
     },
 
-    event: async ({ event }) => {
+    event: async ({ event }: { event: { type: string; properties?: unknown } }) => {
       if (event.type !== "session.idle") return
-      const sessionID = (event.properties as { sessionID?: string }).sessionID
+      const sessionID = (event.properties as { sessionID?: string } | undefined)?.sessionID
       if (!sessionID || gateInFlight.has(sessionID)) return
       try {
         const info = await sessionInfo(sessionID)
@@ -174,38 +187,34 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
     },
 
     tool: {
-      pwf_init: tool({
+      pwf_init: {
         description:
           "planning-with-files: create task_plan.md, findings.md and progress.md. A name creates an isolated .planning/YYYY-MM-DD-<slug>/ plan and makes it active; mode autonomous or gated writes the v3 markers and attests the plan.",
-        args: {
-          name: tool.schema.string().optional().describe("Optional plan name (creates .planning/<date>-<slug>/)"),
-          mode: tool.schema.string().optional().describe("Optional v3 mode: autonomous or gated"),
-          template: tool.schema.string().optional().describe("default or analytics"),
-        },
-        async execute(args, context) {
+        args: await initArguments(),
+        async execute(args: Parameters<typeof initPlan>[1], context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
           return JSON.stringify(initPlan(root, args, env))
         },
-      }),
-      pwf_status: tool({
+      },
+      pwf_status: {
         description: "planning-with-files: summarize the active plan (id, mode, attestation, current phase, phase counts).",
         args: {},
-        async execute(_args, context) {
+        async execute(_args: Record<string, unknown>, context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
           return JSON.stringify(summarizeStatus(root, env))
         },
-      }),
-      pwf_check: tool({
+      },
+      pwf_check: {
         description: "planning-with-files: report whether every phase of the active plan is complete.",
         args: {},
-        async execute(_args, context) {
+        async execute(_args: Record<string, unknown>, context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
           return JSON.stringify({ plugin: VERSION, ...checkComplete(root, env) })
         },
-      }),
+      },
     },
   }
 }
@@ -213,5 +222,5 @@ export const PlanningWithFiles: Plugin = async ({ client, directory }, options) 
 export default {
   id: "opencode-planning-with-files",
   server: PlanningWithFiles,
-  setup: (context) => setupV2(context, PlanningWithFiles),
-} satisfies V2Plugin.Plugin & { server: Plugin }
+  setup: (context: Parameters<typeof setupV2>[0]) => setupV2(context, PlanningWithFiles),
+}

@@ -43,12 +43,19 @@
     "url": "https://github.com/OthmanAdi/planning-with-files/issues"
   },
   "dependencies": {
-    "@opencode-ai/plugin": "^1.18.16",
-    "@opencode/plugin": "2.0.21"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": "^1.18.16"
+  },
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": true
+    }
   }
 }

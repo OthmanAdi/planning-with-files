@@ -53,5 +53,10 @@
   "bugs": {
     "url": "https://github.com/OthmanAdi/planning-with-files/issues"
   },
-  "homepage": "https://github.com/OthmanAdi/planning-with-files#readme"
+  "homepage": "https://github.com/OthmanAdi/planning-with-files#readme",
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  }
 }

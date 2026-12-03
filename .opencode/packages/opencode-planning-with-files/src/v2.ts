@@ -1,12 +1,43 @@
 /** OpenCode 2.x registrations around the same planning hooks used by 1.x. */
-import { tool, type Plugin as LegacyPlugin } from "@opencode-ai/plugin"
-import type { Plugin } from "@opencode/plugin"
+import type { z } from "zod"
+import { toolSchema } from "./schema.js"
 import * as path from "node:path"
+import type { PlanningWithFiles } from "./index.js"
 
-type Context = Parameters<Plugin.Plugin["setup"]>[0]
-type Hooks = Awaited<ReturnType<LegacyPlugin>>
+type Registration = { dispose(): Promise<void> }
+type ModelEvent = { sessionID: string; system: { type: "text"; text: string }[] }
+type ToolEvent = { tool: string; sessionID: string } & (
+  | { status: "completed"; result: { content?: string | readonly unknown[] } }
+  | { status: "error" }
+)
+type ToolDefinition = {
+  name: string
+  description: string
+  input: z.ZodObject
+  options: { codemode: false }
+  execute(args: Record<string, unknown>, context: { sessionID: string }): Promise<{ content: string }>
+}
 
-export async function setupV2(context: Context, createLegacy: LegacyPlugin): Promise<() => Promise<void>> {
+// OpenCode supplies these services. Describe the subset used here so installing
+// the plugin does not pull in a second copy of either host's SDK.
+interface Context {
+  location: { directory: string }
+  session: {
+    get(input: { sessionID: string }, options: { signal: AbortSignal }): Promise<{ location: { directory: string }; subpath?: string; parentID?: string }>
+    prompt(input: { sessionID: string; text: string }, options: { signal: AbortSignal }): Promise<unknown>
+    hook(name: "context" | "compaction", callback: (event: ModelEvent) => Promise<void>): Promise<Registration>
+  }
+  tool: {
+    hook(name: "execute.after", callback: (event: ToolEvent) => Promise<void>): Promise<Registration>
+    transform(callback: (editor: { add(tool: ToolDefinition): void }) => void): Promise<Registration>
+  }
+  event: {
+    subscribe(options: { signal: AbortSignal }): AsyncIterable<{ type: string; data: unknown }>
+  }
+}
+
+export async function setupV2(context: Context, createLegacy: typeof PlanningWithFiles): Promise<() => Promise<void>> {
+  const schema = await toolSchema()
   const controller = new AbortController()
   const registrations: Array<{ dispose(): Promise<void> }> = []
   let events: Promise<void> | undefined
@@ -27,7 +58,7 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
           context.session.prompt({ sessionID: id, text: body.parts.map((part) => part.text).join("\n\n") }, { signal: controller.signal }),
       },
     },
-  } as unknown as Parameters<LegacyPlugin>[0], { cacheSessionInfo: false })
+  }, { cacheSessionInfo: false })
 
   async function dispose() {
     controller.abort()
@@ -44,7 +75,7 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
       const count = output.parts.length
       await hooks["chat.message"]?.(
         { sessionID: event.sessionID },
-        output as Parameters<NonNullable<Hooks["chat.message"]>>[1],
+        output,
       )
       for (const part of output.parts.slice(count)) event.system.push({ type: "text", text: part.text })
     }))
@@ -53,7 +84,7 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
       if (event.status !== "completed") return
       const output = { title: "", output: "", metadata: {} }
       await hooks["tool.execute.after"]?.(
-        { tool: event.tool, sessionID: event.sessionID, callID: event.id, args: event.input },
+        { tool: event.tool, sessionID: event.sessionID },
         output,
       )
       if (!output.output) return
@@ -77,7 +108,7 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
         editor.add({
           name,
           description: definition.description,
-          input: tool.schema.object(definition.args),
+          input: schema.object(definition.args),
           options: { codemode: false },
           async execute(args, toolContext) {
             let directory: string
@@ -86,17 +117,8 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
             } catch {
               return { content: JSON.stringify({ ok: false, error: "Could not resolve this session's project directory." }) }
             }
-            const result = await definition.execute(args, {
-              sessionID: toolContext.sessionID,
-              messageID: toolContext.messageID,
-              agent: toolContext.agent,
-              directory,
-              worktree: context.location.directory,
-              abort: toolContext.signal,
-              metadata: () => {},
-              ask: async () => {},
-            })
-            return { content: typeof result === "string" ? result : result.output }
+            const content = await definition.execute(args, { directory })
+            return { content }
           },
         })
       }
@@ -105,8 +127,9 @@ export async function setupV2(context: Context, createLegacy: LegacyPlugin): Pro
     events = (async () => {
       try {
         for await (const event of context.event.subscribe({ signal: controller.signal })) {
-          if (event.type !== "session.status" || event.data.status.type !== "idle") continue
-          await hooks.event?.({ event: { type: "session.idle", properties: { sessionID: event.data.sessionID } } })
+          if (event.type !== "session.status") continue
+          const data = event.data as { status: { type: string }; sessionID: string }
+          if (data.status.type === "idle") await hooks.event({ event: { type: "session.idle", properties: { sessionID: data.sessionID } } })
         }
       } catch {
         // Unloading or losing the event stream must not break an agent turn.
