@@ -482,7 +482,7 @@ if [ "${mode}" != show ]; then
                 if [ -f "${lock_path}" ] && [ ! -L "${lock_path}" ] &&
                    [ "$(cat "${lock_path}")" = "${owner}" ]; then rm -f "${lock_path}"; fi ;;
         esac
-        rm -f "${claim}"
+        rm -f "${claim}" "${staging}/digest"
         rmdir "${staging}"
     }
     trap release_writer EXIT
@@ -565,44 +565,23 @@ case "${mode}" in
             fi
         fi
 
-        tmp_file="${attestation_file}.tmp.$$"
-        printf "%s\n" "${hash_val}" > "${tmp_file}" 2>/dev/null || {
-            printf "[plan-attest] Failed to write %s\n" "${tmp_file}" >&2
+        # The outer writer lock is already held. Stage the digest in its
+        # private directory; never truncate a predictable workspace filename.
+        # Refuse linked/non-regular destinations instead of following them.
+        tmp_file="${staging}/digest"
+        if [ -L "${attestation_file}" ] || { [ -e "${attestation_file}" ] && [ ! -f "${attestation_file}" ]; }; then
+            printf '[plan-attest] Unsafe attestation destination.\n' >&2
             exit 1
-        }
-        mv_ok=1
-        if command -v flock >/dev/null 2>&1; then
-            # Advisory lock around the rename. lock_dir is the dir containing
-            # the target file. The {} subshell pattern keeps the lock scoped to
-            # the mv call.
-            lock_dir="$(dirname "${attestation_file}")"
-            (
-                flock -w 5 9 || true
-                mv -f "${tmp_file}" "${attestation_file}"
-            ) 9>"${lock_dir}/.attestation.lock" 2>/dev/null || mv_ok=0
-            rm -f "${lock_dir}/.attestation.lock" 2>/dev/null
-        else
-            mv -f "${tmp_file}" "${attestation_file}" 2>/dev/null || mv_ok=0
         fi
-
-        # Integrity gap fix (security A2.1): a failed atomic rename must not be
-        # allowed to silently leave a stale attestation when the target already
-        # existed. The old fallback only wrote when the file was absent, so a
-        # cross-device or permission-denied mv on an existing attestation left
-        # the OLD hash in place with a success exit. On mv failure we re-write
-        # the intended hash through a second atomic rename (never a bare
-        # redirect onto the live file, which would expose torn reads to
-        # concurrent verifiers), then verify the on-disk content.
-        if [ "${mv_ok}" -eq 0 ] || [ ! -f "${attestation_file}" ]; then
-            fb_tmp="${attestation_file}.fb.$$"
-            printf "%s\n" "${hash_val}" > "${fb_tmp}" 2>/dev/null \
-                && mv -f "${fb_tmp}" "${attestation_file}" 2>/dev/null || {
-                rm -f "${fb_tmp}" "${tmp_file}" 2>/dev/null
-                printf "[plan-attest] Failed to write attestation %s\n" "${attestation_file}" >&2
-                exit 1
-            }
+        if ! (umask 077; set -C; printf '%s\n' "${hash_val}" > "${tmp_file}"); then
+            printf '[plan-attest] Failed to stage attestation.\n' >&2
+            exit 1
         fi
-        rm -f "${tmp_file}" 2>/dev/null
+        if ! mv -f -- "${tmp_file}" "${attestation_file}"; then
+            rm -f -- "${tmp_file}"
+            printf '[plan-attest] Failed to replace attestation.\n' >&2
+            exit 1
+        fi
 
         # Read-back verification. Both write paths above are atomic renames, so
         # a concurrent verifier always reads a complete 64-hex hash — either our
