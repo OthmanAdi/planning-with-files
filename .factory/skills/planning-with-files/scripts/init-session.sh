@@ -23,6 +23,7 @@
 # no attestation change).
 
 set -e
+umask 077 # private planning artifacts by default
 
 usage() {
     cat << 'EOF'
@@ -195,20 +196,107 @@ apply_v3_mode() {
     ATTESTATION_COMMAND="attest-plan.sh"
     ATTESTATION_REASON="task_plan.md was not available for attestation"
 
-    # (a) reset the gate block counter and drop the prior run's markers.
-    printf '0\n' > "${_mode_dir}/.stop_blocks"
-    rm -f "${_mode_dir}/.gate_last_complete" "${_mode_dir}/.gate_last_progress" \
-        "${_mode_dir}/.gate_last_ledger" 2>/dev/null || true
+    # Replace Unix control files via a verified directory descriptor.
+    case "$(/usr/bin/uname -s 2>/dev/null || /bin/uname -s 2>/dev/null || uname -s 2>/dev/null)" in
+        Linux|Darwin|FreeBSD|OpenBSD|NetBSD)
+            py=""
+            for candidate in "${PWF_TRUSTED_PYTHON:-}" /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
+                case "$candidate" in /*) ;; *) continue ;; esac
+                if [ -f "$candidate" ] && [ -x "$candidate" ]; then py="$candidate"; break; fi
+            done
+            [ -n "$py" ] || { printf '[planning-with-files] Trusted Python 3 required.\n' >&2; exit 1; }
+            "$py" -I -B - "$_mode_dir" "$MODE" <<'PWF_MODE_PY'
+import os
+import secrets
+import stat
+import sys
+from contextlib import ExitStack
 
-    # (b) write a fresh 16-hex nonce for delimiter framing.
-    gen_nonce > "${_mode_dir}/.nonce"
+def run(stack):
+    directory, mode = sys.argv[1:]
+    root = os.path.realpath(os.getcwd())
+    relative = os.path.relpath(os.path.abspath(directory), root)
+    if relative == ".." or relative.startswith("../"):
+        raise ValueError("outside project")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    stack.callback(os.close, fd)
+    for part in relative.split(os.sep):
+        if part == ".":
+            continue
+        fd = os.open(part, flags, dir_fd=fd)
+        stack.callback(os.close, fd)
+    updates = {".stop_blocks": b"0\n", ".nonce": (secrets.token_hex(8) + "\n").encode("ascii"),
+               ".mode": b"autonomous gate\n" if mode == "gated" else b"autonomous\n"}
+    stale = (".gate_last_complete", ".gate_last_progress", ".gate_last_ledger")
+    def validate(name):
+        try:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid()):
+            raise ValueError("unsafe sidecar")
+    for name in (*updates, *stale):
+        validate(name)
+    for name, data in updates.items():
+        tmp = ".pwf-mode-" + secrets.token_hex(16)
+        created = False
+        try:
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            created = True
+            with os.fdopen(out, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            validate(name)
+            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            if created:
+                try:
+                    os.unlink(tmp, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
+    for name in stale:
+        try:
+            validate(name)
+            os.unlink(name, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+    os.fsync(fd)
 
-    # write the mode marker. gated implies autonomous, so it carries both tokens.
-    if [ "$MODE" = "gated" ]; then
-        printf 'autonomous gate\n' > "${_mode_dir}/.mode"
-    else
-        printf 'autonomous\n' > "${_mode_dir}/.mode"
-    fi
+try:
+    with ExitStack() as stack:
+        run(stack)
+except (OSError, ValueError):
+    print("[planning-with-files] Unsafe or unavailable mode state; initialization refused.", file=sys.stderr)
+    sys.exit(1)
+PWF_MODE_PY
+            ;;
+        *)
+            for path in "$_mode_dir/.stop_blocks" "$_mode_dir/.nonce" "$_mode_dir/.mode"; do
+                if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+                    printf 'Unsafe mode file: %s\n' "$path" >&2
+                    exit 1
+                fi
+            done
+            # (a) reset the gate block counter and drop the prior run's markers.
+            printf '0\n' > "${_mode_dir}/.stop_blocks"
+            rm -f "${_mode_dir}/.gate_last_complete" "${_mode_dir}/.gate_last_progress" \
+                "${_mode_dir}/.gate_last_ledger" 2>/dev/null || true
+
+            # (b) write a fresh 16-hex nonce for delimiter framing.
+            gen_nonce > "${_mode_dir}/.nonce"
+
+            # write the mode marker. gated implies autonomous, so it carries both tokens.
+            if [ "$MODE" = "gated" ]; then
+                printf 'autonomous gate\n' > "${_mode_dir}/.mode"
+            else
+                printf 'autonomous\n' > "${_mode_dir}/.mode"
+            fi
+
+            ;;
+    esac
 
     # (c) auto-attest the plan (attestation default-on in v3 modes, security
     #     strand rec 1). attest-plan.sh resolves the same way init-session just
@@ -394,15 +482,22 @@ write_analytics_progress() {
 EOF
 }
 
-create_files_in() {
+create_files_in() (
+    set -C # create without clobbering existing files
     local target_dir="$1"
     local plan_path="$target_dir/task_plan.md"
     local findings_path="$target_dir/findings.md"
     local progress_path="$target_dir/progress.md"
+    for path in "$plan_path" "$findings_path" "$progress_path"; do
+        if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+            printf 'Unsafe planning file: %s\n' "$path" >&2
+            exit 1
+        fi
+    done
 
     if [ ! -f "$plan_path" ]; then
         if [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_task_plan.md" ]; then
-            cp "$TEMPLATE_DIR/analytics_task_plan.md" "$plan_path"
+            cat "$TEMPLATE_DIR/analytics_task_plan.md" > "$plan_path"
         else
             write_default_task_plan "$plan_path"
         fi
@@ -413,7 +508,7 @@ create_files_in() {
 
     if [ ! -f "$findings_path" ]; then
         if [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_findings.md" ]; then
-            cp "$TEMPLATE_DIR/analytics_findings.md" "$findings_path"
+            cat "$TEMPLATE_DIR/analytics_findings.md" > "$findings_path"
         else
             write_default_findings "$findings_path"
         fi
@@ -432,7 +527,7 @@ create_files_in() {
     else
         echo "$progress_path already exists, skipping"
     fi
-}
+)
 
 if [ "$SLUG_MODE" -eq 1 ]; then
     SLUG="$(slugify "$PROJECT_NAME")"
@@ -462,7 +557,7 @@ if [ "$SLUG_MODE" -eq 1 ]; then
         counter=$((counter + 1))
     done
     PLAN_DIR="${PLAN_ROOT}/${PLAN_ID}"
-    mkdir -p "$PLAN_DIR"
+    mkdir "$PLAN_DIR" # exclusive creation; do not join a concurrent plan
 
     echo "Initializing planning files for: ${PROJECT_NAME:-untitled} (template: $TEMPLATE)"
     echo "PLAN_ID=$PLAN_ID"
