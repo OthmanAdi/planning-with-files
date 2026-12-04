@@ -55,9 +55,18 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 </p>
 <!-- sponsor:proxy-seller:end -->
 
+<!-- sponsor:rapidproxy:start -->
+<p align="center">
+<a name="rapidproxy"></a><strong>Sponsored by RapidProxy</strong><br>
+<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
+<sub>90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring traffic.</sub><br>
+<a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.
+</p>
+<!-- sponsor:rapidproxy:end -->
+
 <!-- oss-support:neon:start -->
 <div align="center">
-<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="112"></a><br>
+<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a><br>
 Infrastructure credits from the Neon Open Source Program.
 </div>
 <!-- oss-support:neon:end -->
