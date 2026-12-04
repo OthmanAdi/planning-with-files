@@ -359,6 +359,7 @@ def safe_snapshot(source, root, maximum):
     def acceptable(info):
         return (
             stat.S_ISREG(info.st_mode)
+            and info.st_nlink == 1
             and info.st_size <= maximum
             and not (getattr(info, "st_file_attributes", 0) & REPARSE)
         )
@@ -384,7 +385,7 @@ def safe_snapshot(source, root, maximum):
                     part, os.O_RDONLY | O_DIRECTORY | NO_FOLLOW, dir_fd=current_fd
                 )
                 directory_fds.append(current_fd)
-            source_fd = os.open(parts[-1], os.O_RDONLY | BINARY | NO_FOLLOW, dir_fd=current_fd)
+            source_fd = os.open(parts[-1], os.O_RDONLY | BINARY | NO_FOLLOW | os.O_NONBLOCK, dir_fd=current_fd)
             if not acceptable(os.fstat(source_fd)):
                 return None
         else:

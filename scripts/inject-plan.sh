@@ -699,6 +699,7 @@ def inside(path, parent):
 def acceptable(info):
     return (
         stat.S_ISREG(info.st_mode)
+        and info.st_nlink == 1
         and info.st_size <= maximum
         and not (getattr(info, "st_file_attributes", 0) & reparse)
     )
@@ -759,7 +760,7 @@ try:
                 dir_fd=current_fd,
             )
             directory_fds.append(current_fd)
-        source_fd = os.open(parts[-1], os.O_RDONLY | binary | no_follow, dir_fd=current_fd)
+        source_fd = os.open(parts[-1], os.O_RDONLY | binary | no_follow | os.O_NONBLOCK, dir_fd=current_fd)
         if not acceptable(os.fstat(source_fd)):
             raise SystemExit(1)
     else:
@@ -783,7 +784,7 @@ try:
         if opened_final != frozen_source or not inside(opened_final, frozen_root):
             raise SystemExit(1)
 
-    destination_fd = os.open(destination, os.O_WRONLY | binary | no_follow)
+    destination_fd = os.open(destination, os.O_WRONLY | binary | no_follow | getattr(os, "O_NONBLOCK", 0))
     try:
         destination_opened = os.fstat(destination_fd)
         destination_after = os.lstat(destination)
