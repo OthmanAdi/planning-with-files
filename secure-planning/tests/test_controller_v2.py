@@ -22,7 +22,7 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n"
 
 
-@unittest.skipUnless(sys.platform == "linux", "Linux secure profile")
+@unittest.skipUnless(sys.platform == "linux" and os.geteuid() != 0, "Linux non-root secure profile")
 class ControllerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -30,7 +30,7 @@ class ControllerTests(unittest.TestCase):
         self.state = self.root / "control"
         self.state.mkdir(mode=0o700)
         self.keys = {}
-        for role in ("approver", "verifier"):
+        for role in ("approver", "verifier", "reviewer"):
             private = self.root / (role + ".pem")
             public = self.state / (role + ".der")
             self.crypto("genpkey", "-algorithm", "ED25519", "-out", private)
@@ -44,7 +44,15 @@ class ControllerTests(unittest.TestCase):
         subprocess.run([OPENSSL, *map(str, args)], check=True, capture_output=True, timeout=5)
 
     def command(self, *args, job="test-job", state=None):
-        return [sys.executable, "-I", "-B", str(CONTROL), "--state-dir", str(state or self.state), "--id", job, *map(str, args)]
+        base = [sys.executable, "-I", "-B", str(CONTROL), "--state-dir", str(state or self.state), "--id", job]
+        args = list(map(str, args))
+        if args[0] not in ("register", "status", "audit") and "--expect-head" not in args:
+            current = subprocess.run(base + ["status"], capture_output=True, check=True, timeout=10)
+            status = json.loads(current.stdout)
+            args.extend(["--expect-head", status["head"]])
+            if "--expect" not in args:
+                args.extend(["--expect", str(status["generation"])])
+        return base + args
 
     def control(self, *args, job="test-job", state=None, ok=True, raw=False):
         result = subprocess.run(self.command(*args, job=job, state=state), capture_output=True, timeout=10)
@@ -55,7 +63,8 @@ class ControllerTests(unittest.TestCase):
 
     def register(self, job="test-job", **kwargs):
         return self.control("register", "--scope-sha256", SCOPE, "--check", "unit", "--check", "security",
-                            "--approver-key", self.keys["approver"][1], "--verifier-key", self.keys["verifier"][1], job=job, **kwargs)
+                            "--approver-key", self.keys["approver"][1], "--verifier-key", self.keys["verifier"][1],
+                            "--reviewer-key", self.keys["reviewer"][1], "--repo", "github.com/m3asmi/planning-with-files", job=job, **kwargs)
 
     def challenge(self, action, job="test-job", **kwargs):
         fields = ("--ci-run", "ci/run-17", "--artifact-sha256", ARTIFACT) if action == "verify" else ()
@@ -96,13 +105,41 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(result["artifact"], ARTIFACT)
         final = self.challenge("complete")
         self.assertEqual(json.loads(final)["evidence_sha256"], result["evidence"])
-        result = self.apply("complete", 4, self.sign(final, "approver"))
+        result = self.apply("complete", 4, self.sign(final, "reviewer"))
         self.assertEqual(result["state"], "completed")
         self.control("cancel", "--expect", 5, ok=False)
         with sqlite3.connect(self.state / "state.sqlite3") as db:
             self.assertEqual(db.execute("SELECT count(*) FROM audit").fetchone()[0], 6)
             self.assertEqual(db.execute("SELECT count(receipt) FROM audit").fetchone()[0], 3)
         self.assertEqual((self.state / "state.sqlite3").stat().st_mode & 0o777, 0o600)
+
+    def test_external_checkpoint_rejects_rollback(self):
+        initial = self.register()
+        path = self.state / "state.sqlite3"
+        old_db = path.read_bytes()
+        approved = self.apply("approve", 0, self.sign(self.challenge("approve"), "approver"))
+        self.assertEqual(approved["previous_head"], initial["head"])
+        self.assertEqual(self.control("audit", "--anchor", initial["head"])["entries"], 2)
+        path.write_bytes(old_db)
+        self.control("audit", "--anchor", approved["head"], ok=False)
+        self.control("start", "--expect", 1, "--expect-head", approved["head"], ok=False)
+
+    def test_audit_tampering_fails_closed(self):
+        initial = self.register()
+        pair = self.sign(self.challenge("approve"), "approver")
+        with sqlite3.connect(self.state / "state.sqlite3") as db:
+            db.execute("UPDATE audit SET record=?", (b"{}",))
+        self.control("audit", ok=False)
+        self.control("approve", "--expect", 0, "--expect-head", initial["head"],
+                     "--receipt", pair[0], "--signature", pair[1], ok=False)
+
+    def test_wrong_role_cannot_complete(self):
+        self.submitted()
+        self.apply("verify", 3, self.sign(self.challenge("verify"), "verifier"))
+        final = self.challenge("complete")
+        self.apply("complete", 4, self.sign(final, "approver"), ok=False)
+        self.apply("complete", 4, self.sign(final, "verifier"), ok=False)
+        self.apply("complete", 4, self.sign(final, "reviewer"))
 
     def test_wrong_role_cannot_approve_or_verify(self):
         self.register()
@@ -130,7 +167,8 @@ class ControllerTests(unittest.TestCase):
         changes = {"scope_sha256": "f" * 64, "revision": "f" * 40, "job_id": "other", "nonce": "0" * 64,
                    "run_id": "0" * 64, "generation": True, "approval_sha256": None,
                    "results": {"unit": "passed", "security": "failed"}, "required_checks": ["unit"],
-                   "verifier_key_sha256": "d" * 64}
+                   "verifier_key_sha256": "d" * 64, "reviewer_key_sha256": "d" * 64,
+                   "repo": "github.com/other/repo", "previous_head": "0" * 64}
         for field, value in changes.items():
             with self.subTest(field=field):
                 self.apply("verify", 3, self.sign(canonical({**payload, field: value}), "verifier"), ok=False)
@@ -184,7 +222,8 @@ class ControllerTests(unittest.TestCase):
 
     def test_public_keys_must_be_distinct_and_pinned(self):
         self.control("register", "--scope-sha256", SCOPE, "--check", "unit", "--approver-key", self.keys["approver"][1],
-                     "--verifier-key", self.keys["approver"][1], ok=False)
+                     "--verifier-key", self.keys["approver"][1], "--reviewer-key", self.keys["reviewer"][1],
+                     "--repo", "github.com/m3asmi/planning-with-files", ok=False)
         self.register()
         self.keys["approver"][1].write_bytes(self.keys["verifier"][1].read_bytes())
         self.apply("approve", 0, self.sign(self.challenge("approve"), "verifier"), ok=False)
