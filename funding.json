@@ -1,0 +1,58 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.1.0",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Ahmad Othman Adi",
+    "email": "ahmadothmanadi@gmail.com",
+    "description": "I maintain Planning with Files and teach applied AI and software development in Berlin. My work on the project includes reviewing contributions, maintaining the coding-agent integrations and publishing reproducible evaluations.",
+    "webpageUrl": {
+      "url": "https://github.com/OthmanAdi"
+    }
+  },
+  "projects": [
+    {
+      "guid": "planning-with-files",
+      "name": "Planning with Files",
+      "description": "Planning with Files keeps a coding task’s plan, findings and progress in Markdown files in the project. A fresh agent session or a human reviewer can read the handoff and see which checks remain. The public recovery fixture includes a partial task and an independent Python grader. CCteam Creator credits this three-file pattern in its own project.",
+      "webpageUrl": {
+        "url": "https://github.com/OthmanAdi/planning-with-files"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/OthmanAdi/planning-with-files"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "developer-tools",
+        "testing",
+        "documentation"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank-transfer",
+        "type": "bank",
+        "description": "Contact the maintainer to arrange a grant payment and the required documentation privately."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "release-and-recovery",
+        "status": "active",
+        "name": "Recovery testing and release maintenance",
+        "description": "One-time funding for a defined maintenance cycle. Run the existing recovery exercise with one pinned Hermes configuration and publish a redacted receipt for each completed, failed or inconclusive trial. Check the shipped completion helpers on Windows and Linux against an unfinished checklist and a reopened phase. Publish the tested versions, failures and reproduction steps, and review contributor fixes or document unresolved gaps.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      }
+    ]
+  }
+}
