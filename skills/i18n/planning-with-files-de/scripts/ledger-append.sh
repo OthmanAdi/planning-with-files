@@ -48,6 +48,9 @@ resolve_plan_dir() {
     plan_dir=""
     if [ -f "${RESOLVER}" ]; then
         plan_dir="$(sh "${RESOLVER}" 2>/dev/null)"
+        if [ -z "${plan_dir}" ] && [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
+            return 1
+        fi
     fi
     if [ -n "${plan_dir}" ] && [ -d "${plan_dir}" ]; then
         printf "%s\n" "${plan_dir}"
@@ -287,6 +290,149 @@ PLAN_DIR="$(resolve_plan_dir)" || {
 LEDGER_FILE="${PLAN_DIR}/ledger-${AGENT}.jsonl"
 LOCK_FILE="${PLAN_DIR}/.ledger_lock"
 
+# Unix writers use descriptor-relative I/O and a persistent lock inode.
+# The existing portable fallback remains for native Windows/MSYS only.
+case "$(/usr/bin/uname -s 2>/dev/null || /bin/uname -s 2>/dev/null || uname -s 2>/dev/null)" in
+    Linux|Darwin|FreeBSD|OpenBSD|NetBSD)
+        py=""
+        for candidate in "${PWF_TRUSTED_PYTHON:-}" /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
+            case "$candidate" in /*) ;; *) continue ;; esac
+            if [ -f "$candidate" ] && [ -x "$candidate" ]; then py="$candidate"; break; fi
+        done
+        if [ -z "$py" ]; then
+            printf '[ledger] Trusted Python 3 is required for safe Unix writes.\n' >&2
+            exit 1
+        fi
+        "$py" -I -B - "$PLAN_DIR" "${PWF_PLAN_ROOT:-.}" "$AGENT" "$EVENT" "$SUMMARY" "$PHASE" "$FILES_CSV" <<'PWF_LEDGER_PY'
+import datetime
+import fcntl
+import json
+import os
+import stat
+import sys
+import time
+from contextlib import ExitStack
+
+MAX_FILE = 262144
+MAX_FILES = 32
+MAX_ENTRY = 16384
+FLAGS = os.O_NOFOLLOW | os.O_NONBLOCK
+plan, root, agent, event, summary, phase, files = sys.argv[1:]
+
+def clean(value):
+    value = value.encode("utf-8", "surrogateescape").decode("utf-8", "ignore")
+    return "".join(" " if ord(c) < 32 else c for c in value)
+
+def checked(fd, directory, name):
+    info = os.fstat(fd)
+    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or info.st_uid != os.geteuid()
+            or (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino)):
+        raise ValueError("unsafe ledger file")
+    return info
+
+def run(stack):
+    os.umask(0o077)
+    root = os.path.realpath(os.path.abspath(sys.argv[2]))
+    # Resolve the lexical plan path relative to the trusted physical cwd.
+    plan_abs = os.path.abspath(plan)
+    if os.path.isabs(plan):
+        lexical = plan_abs
+    else:
+        lexical = os.path.join(os.path.realpath(os.getcwd()), plan)
+    relative = os.path.relpath(os.path.normpath(lexical), root)
+    if relative == ".." or relative.startswith("../"):
+        raise ValueError("plan outside project")
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    stack.callback(os.close, directory)
+    for part in relative.split(os.sep):
+        if part == ".":
+            continue
+        directory = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                            dir_fd=directory)
+        stack.callback(os.close, directory)
+
+    # Never truncate or unlink the lock; all cooperating writers use one inode.
+    lock = os.open(".ledger_lock", os.O_RDWR | os.O_CREAT | FLAGS, 0o600,
+                   dir_fd=directory)
+    stack.callback(os.close, lock)
+    checked(lock, directory, ".ledger_lock")
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("ledger lock timeout")
+            time.sleep(0.05)
+    checked(lock, directory, ".ledger_lock")
+
+    name = "ledger-" + agent + ".jsonl"
+    names = sorted(n for n in os.listdir(directory)
+                   if n.startswith("ledger-") and n.endswith(".jsonl"))
+    if len(names) + (name not in names) > MAX_FILES:
+        raise ValueError("too many ledgers")
+    tick = 0
+    for item in names:
+        fd = os.open(item, os.O_RDONLY | FLAGS, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = checked(stream.fileno(), directory, item)
+            if info.st_size > MAX_FILE:
+                raise ValueError("ledger too large")
+            data = stream.read(MAX_FILE + 1)
+        if len(data) > MAX_FILE or (data and not data.endswith(b"\n")):
+            raise ValueError("incomplete or oversized ledger")
+        for line in data.splitlines():
+            row = json.loads(line)
+            number = row.get("tick") if isinstance(row, dict) else None
+            if type(number) is not int or not 0 < number < 2**63 - 1:
+                raise ValueError("invalid ledger tick")
+            tick = max(tick, number)
+
+    row = {"tick": tick + 1,
+           "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "agent": agent, "phase": clean(phase), "event": event,
+           "summary": clean(summary), "files": [clean(f) for f in files.split(",") if f]}
+    data = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    if len(data) > MAX_ENTRY:
+        raise ValueError("ledger entry too large")
+    fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | FLAGS, 0o600,
+                 dir_fd=directory)
+    stack.callback(os.close, fd)
+    info = checked(fd, directory, name)
+    if info.st_size + len(data) > MAX_FILE:
+        raise ValueError("ledger capacity reached")
+    # Existing files may have been created with a permissive umask.
+    os.fchmod(fd, 0o600)
+    before = info.st_size
+    try:
+        if os.write(fd, data) != len(data):
+            raise OSError("short ledger write")
+        os.fsync(fd)
+    except OSError:
+        os.ftruncate(fd, before)
+        raise
+    print("[ledger] tick {} -> {} (event={} agent={})".format(
+          tick + 1, os.path.join(plan, name), event, agent))
+
+try:
+    with ExitStack() as stack:
+        run(stack)
+except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
+    print("[ledger] Refused unsafe, unavailable, invalid or oversized ledger state.", file=sys.stderr)
+    sys.exit(1)
+PWF_LEDGER_PY
+        exit $?
+        ;;
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *)
+        printf '[ledger] Unsupported platform for safe ledger writes.\n' >&2
+        exit 1
+        ;;
+esac
+
 TS="$(iso_utc)"
 
 # Build the files JSON array from the comma-separated list.
@@ -332,11 +478,11 @@ if command -v flock >/dev/null 2>&1; then
     # not pick the same tick number. The subshell scopes fd 9 to the lock.
     written_tick="$(
         (
-            flock -w 5 9 || true
+            flock -w 5 9 || exit 1
             append_line
         ) 9>"${LOCK_FILE}" 2>/dev/null
     )"
-    rm -f "${LOCK_FILE}" 2>/dev/null || true
+    # Do not unlink a lock inode while another writer may hold it.
 else
     written_tick="$(append_line)"
 fi
