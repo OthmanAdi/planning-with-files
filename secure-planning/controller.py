@@ -1,7 +1,8 @@
-"""Operator-only lifecycle registry with role-separated Ed25519 receipts (Linux)."""
+"""Operator-only lifecycle registry with role-separated Ed25519 receipts and external checkpoints (Linux)."""
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -20,7 +21,9 @@ SHA = re.compile(r"[0-9a-f]{64}\Z")
 REV = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 RUN_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\Z")
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+MAX_GENERATION = 4095
+REPO = re.compile(r"github\.com/[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}\Z")
 MAX_TTL = 3600
 TERMINAL = {"completed", "cancelled"}
 SIGNED = {"approve": "draft", "verify": "verifying", "complete": "verified"}
@@ -28,10 +31,12 @@ SCHEMA = (
     "CREATE TABLE jobs (id TEXT PRIMARY KEY, scope TEXT NOT NULL, checks TEXT NOT NULL, "
     "state TEXT NOT NULL, generation INTEGER NOT NULL, run_id TEXT NOT NULL, nonce TEXT NOT NULL, "
     "approver_key BLOB NOT NULL, verifier_key BLOB NOT NULL, revision TEXT, approval TEXT, "
-    "evidence TEXT, completion TEXT, ci_run TEXT, artifact TEXT)",
+    "evidence TEXT, completion TEXT, ci_run TEXT, artifact TEXT, repo TEXT NOT NULL, "
+    "reviewer_key BLOB NOT NULL, head TEXT NOT NULL)",
     "CREATE TABLE audit (id TEXT NOT NULL, generation INTEGER NOT NULL, action TEXT NOT NULL, "
     "old_state TEXT, new_state TEXT NOT NULL, revision TEXT, receipt TEXT, "
-    "at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id, generation))",
+    "at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, record BLOB NOT NULL, hash TEXT NOT NULL, "
+    "PRIMARY KEY(id, generation))",
 )
 
 
@@ -129,11 +134,13 @@ def expected_payload(row, action, issued, expires, ci_run=None, artifact=None):
     elif ci_run is not None or artifact is not None:
         raise ValueError("CI fields are only valid for verification")
     return {
-        "format": "pwf-receipt-v2", "action": action, "job_id": row["id"],
+        "format": "pwf-receipt-v3", "action": action, "job_id": row["id"],
+        "repo": row["repo"], "previous_head": row["head"],
         "run_id": row["run_id"], "nonce": row["nonce"], "generation": row["generation"],
         "scope_sha256": row["scope"], "required_checks": checks,
         "approver_key_sha256": digest(row["approver_key"]),
-        "verifier_key_sha256": digest(row["verifier_key"]), "revision": row["revision"],
+        "verifier_key_sha256": digest(row["verifier_key"]),
+        "reviewer_key_sha256": digest(row["reviewer_key"]), "revision": row["revision"],
         "approval_sha256": row["approval"], "evidence_sha256": row["evidence"],
         "issued_at": issued, "expires_at": expires, "ci_run": ci_run,
         "artifact_sha256": artifact,
@@ -175,9 +182,11 @@ def signed_receipt(row, args, directory):
     # Canonical bytes reject duplicate fields, alternative types and extra claims.
     if raw != canonical(expected):
         raise ValueError("receipt does not match current challenge")
-    key = row["verifier_key"] if args.command == "verify" else row["approver_key"]
+    role = {"approve": "approver_key", "verify": "verifier_key", "complete": "reviewer_key"}[args.command]
+    key = row[role]
     verify_signature(key, raw, signature, directory)
-    return data, digest(raw)
+    return data, digest(raw), {"payload": raw.decode("ascii"), "signature": signature.hex(),
+                               "signer_sha256": digest(key)}
 
 
 def transition(row, args, directory):
@@ -186,9 +195,9 @@ def transition(row, args, directory):
     if state in TERMINAL or args.expect != row["generation"]:
         raise ValueError("terminal state or stale generation")
     update = {name: row[name] for name in ("revision", "approval", "evidence", "completion", "ci_run", "artifact")}
-    signed = None
+    signed = authorization = None
     if cmd in SIGNED:
-        data, signed = signed_receipt(row, args, directory)
+        data, signed, authorization = signed_receipt(row, args, directory)
         if cmd == "approve":
             state, update["approval"] = "approved", signed
         elif cmd == "verify":
@@ -212,7 +221,7 @@ def transition(row, args, directory):
         state = "cancelled"
     else:
         raise ValueError("invalid transition")
-    return state, update, signed
+    return state, update, signed, authorization
 
 
 def initialize(db, command):
@@ -221,23 +230,77 @@ def initialize(db, command):
         return
     if (command != "register" or version != 0
             or db.execute("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()):
-        raise ValueError("unsupported registry schema; use a new v2 state directory")
+        raise ValueError("unsupported registry schema; use a new v3 state directory")
     for sql in SCHEMA:
         db.execute(sql)
-    db.execute("PRAGMA user_version=2")
+    db.execute("PRAGMA user_version=3")
 
 
 def public_row(row):
     result = dict(row)
-    for name in ("approver_key", "verifier_key"):
+    for name in ("approver_key", "verifier_key", "reviewer_key"):
         result[name + "_sha256"] = digest(result.pop(name))
     result["checks"] = json.loads(result["checks"])
     return result
 
 
+def audit_state(row):
+    state = public_row(row)
+    state.pop("head")
+    return state
+
+
+def append_audit(db, row, action, previous, old_state, receipt=None, authorization=None):
+    data = canonical({"format": "pwf-audit-v3", "action": action, "previous": previous,
+                      "state": audit_state(row), "receipt_sha256": receipt,
+                      "authorization": authorization})
+    head = digest(data)
+    db.execute("INSERT INTO audit (id,generation,action,old_state,new_state,revision,receipt,record,hash) "
+               "VALUES (?,?,?,?,?,?,?,?,?)",
+               (row["id"], row["generation"], action, old_state, row["state"], row["revision"], receipt, data, head))
+    db.execute("UPDATE jobs SET head=? WHERE id=?", (head, row["id"]))
+
+
+def check_audit(db, row, anchor=None):
+    if not 0 <= row["generation"] <= MAX_GENERATION:
+        raise ValueError("invalid audit generation")
+    previous = None
+    count = 0
+    found = anchor is None
+    last = None
+    for entry in db.execute("SELECT * FROM audit WHERE id=? ORDER BY generation", (row["id"],)):
+        if count > MAX_GENERATION or len(entry["record"]) > 65536:
+            raise ValueError("audit limit exceeded")
+        data = parse_json(entry["record"])
+        state = data["state"]
+        if (entry["generation"] != count or state["generation"] != count or state["id"] != row["id"]
+                or state["run_id"] != row["run_id"] or state["repo"] != row["repo"]
+                or data["format"] != "pwf-audit-v3" or data["previous"] != previous
+                or data["action"] != entry["action"] or state["state"] != entry["new_state"]
+                or entry["old_state"] != (last["state"] if last else None)
+                or state["revision"] != entry["revision"] or data["receipt_sha256"] != entry["receipt"]
+                or canonical(data) != entry["record"] or digest(entry["record"]) != entry["hash"]):
+            raise ValueError("audit chain mismatch")
+        previous = entry["hash"]
+        found |= previous == anchor
+        last = state
+        count += 1
+    if not found or count != row["generation"] + 1 or previous != row["head"] or last != audit_state(row):
+        raise ValueError("external checkpoint missing or inconsistent audit state")
+    return {"id": row["id"], "run_id": row["run_id"], "repo": row["repo"],
+            "generation": row["generation"], "head": row["head"], "entries": count}
+
+
+def checkpoint(row, args):
+    if args.expect != row["generation"] or args.expect_head != row["head"]:
+        raise ValueError("stale generation or external checkpoint")
+    if row["generation"] >= MAX_GENERATION:
+        raise ValueError("transition limit reached")
+
+
 def main() -> int:
-    if sys.platform != "linux":
-        raise ValueError("Linux only")
+    if sys.platform != "linux" or os.geteuid() == 0:
+        raise ValueError("Linux non-root operator required")
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--state-dir", required=True)
@@ -248,15 +311,22 @@ def main() -> int:
     create.add_argument("--check", required=True, action="append")
     create.add_argument("--approver-key", required=True)
     create.add_argument("--verifier-key", required=True)
+    create.add_argument("--reviewer-key", required=True)
+    create.add_argument("--repo", required=True)
     sub.add_parser("status")
+    audit = sub.add_parser("audit")
+    audit.add_argument("--anchor")
     challenge = sub.add_parser("challenge")
     challenge.add_argument("action", choices=SIGNED)
+    challenge.add_argument("--expect", required=True, type=int)
+    challenge.add_argument("--expect-head", required=True)
     challenge.add_argument("--ttl", type=int, default=900)
     challenge.add_argument("--ci-run")
     challenge.add_argument("--artifact-sha256")
     for name in (*SIGNED, "start", "submit", "reject", "block", "resume", "cancel"):
         action = sub.add_parser(name)
         action.add_argument("--expect", required=True, type=int)
+        action.add_argument("--expect-head", required=True)
         if name in SIGNED:
             action.add_argument("--receipt", required=True)
             action.add_argument("--signature", required=True)
@@ -271,10 +341,11 @@ def main() -> int:
         check_private_file(Path(str(database) + suffix))
     if args.command != "register" and not database.is_file():
         raise ValueError("registry not initialized")
-    with sqlite3.connect(database, timeout=3, isolation_level=None) as db:
+    uri = database.as_uri() + ("?mode=rwc" if args.command == "register" else "?mode=rw")
+    with closing(sqlite3.connect(uri, uri=True, timeout=3, isolation_level=None)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("BEGIN" if args.command in {"status", "challenge"} else "BEGIN IMMEDIATE")
+        db.execute("BEGIN" if args.command in {"status", "challenge", "audit"} else "BEGIN IMMEDIATE")
         initialize(db, args.command)
         if args.command == "register":
             if (not SHA.fullmatch(args.scope_sha256) or len(args.check) > 32
@@ -282,16 +353,28 @@ def main() -> int:
                 raise ValueError("invalid scope or checks")
             approver = public_key(args.approver_key, directory)
             verifier = public_key(args.verifier_key, directory)
-            if approver == verifier:
-                raise ValueError("approver and verifier keys must differ")
-            db.execute("INSERT INTO jobs (id,scope,checks,state,generation,run_id,nonce,approver_key,verifier_key) "
-                       "VALUES (?,?,?,'draft',0,?,?,?,?)",
-                       (args.id, args.scope_sha256, json.dumps(sorted(args.check)), token(), token(), approver, verifier))
-            db.execute("INSERT INTO audit (id,generation,action,new_state) VALUES (?,0,'register','draft')", (args.id,))
+            reviewer = public_key(args.reviewer_key, directory)
+            if len({approver, verifier, reviewer}) != 3:
+                raise ValueError("three distinct signer keys required")
+            if not REPO.fullmatch(args.repo) or any(part in (".", "..") for part in args.repo.split("/")):
+                raise ValueError("invalid repository identity")
+            db.execute("INSERT INTO jobs (id,scope,checks,state,generation,run_id,nonce,approver_key,verifier_key,reviewer_key,repo,head) "
+                       "VALUES (?,?,?,'draft',0,?,?,?,?,?,?,'')",
+                       (args.id, args.scope_sha256, json.dumps(sorted(args.check)), token(), token(), approver, verifier, reviewer, args.repo))
+            row = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
+            append_audit(db, row, "register", None, None)
         else:
             row = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
             if row is None:
                 raise ValueError("unknown job")
+            if args.command == "audit":
+                if args.anchor is not None and not SHA.fullmatch(args.anchor):
+                    raise ValueError("invalid audit anchor")
+                print(json.dumps(check_audit(db, row, args.anchor), sort_keys=True))
+                return 0
+            if args.command != "status":
+                checkpoint(row, args)
+                check_audit(db, row, args.expect_head)
             if args.command == "challenge":
                 if not 1 <= args.ttl <= MAX_TTL:
                     raise ValueError("invalid challenge lifetime")
@@ -302,15 +385,19 @@ def main() -> int:
                 sys.stdout.buffer.write(canonical(result))
                 return 0
             if args.command != "status":
-                state, update, signed = transition(row, args, directory)
+                state, update, signed, authorization = transition(row, args, directory)
                 generation = row["generation"] + 1
                 db.execute("UPDATE jobs SET state=?,generation=?,nonce=?,revision=?,approval=?,evidence=?,"
                            "completion=?,ci_run=?,artifact=? WHERE id=?",
                            (state, generation, token(), *update.values(), args.id))
-                db.execute("INSERT INTO audit (id,generation,action,old_state,new_state,revision,receipt) "
-                           "VALUES (?,?,?,?,?,?,?)",
-                           (args.id, generation, args.command, row["state"], state, update["revision"], signed))
-        result = public_row(db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone())
+                new = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
+                append_audit(db, new, args.command, row["head"], row["state"], signed, authorization)
+        final = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
+        check_audit(db, final)
+        result = public_row(final)
+        entry = db.execute("SELECT record FROM audit WHERE id=? AND generation=?", (args.id, final["generation"])).fetchone()
+        event = parse_json(entry["record"])
+        result["previous_head"], result["last_action"] = event["previous"], event["action"]
         db.commit()
     print(json.dumps(result, sort_keys=True))
     return 0
@@ -319,6 +406,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, TypeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("secure-planning controller: refused invalid, unsafe, stale or unavailable state", file=sys.stderr)
         sys.exit(1)
