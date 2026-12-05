@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 BWRAP = "/usr/bin/bwrap"
 ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
@@ -25,6 +26,9 @@ DENY_SYSCALLS = ("socket", "connect", "io_uring_setup", "io_uring_enter",
                  "io_uring_register", "bpf", "ptrace", "perf_event_open",
                  "keyctl", "add_key", "request_key", "unshare", "setns")
 OUTPUT_LIMIT = 65536
+MAX_WORKSPACE_ENTRIES = 100000
+MAX_WORKSPACE_DEPTH = 64
+WORKSPACE_SCAN_SECONDS = 10
 
 
 def directory(value, owner):
@@ -56,6 +60,57 @@ def reject_nested_mounts(root, workspace):
                                   lambda m: escapes.get(m.group(1), m.group(0)), fields[4]))
             if root in mounted.parents or workspace in mounted.parents:
                 raise ValueError("nested host mount refused")
+
+
+def validate_workspace(workspace):
+    """Refuse unsafe preexisting inodes before exposing the workspace to a task.
+
+    This preflight cannot defend against an independent host writer racing
+    the scan or mount. The dedicated execution UID/workspace must be exclusive.
+    Symlinks are not followed; their targets resolve only inside the sandbox.
+    """
+    uid = os.geteuid()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    count = 0
+    deadline = time.monotonic() + WORKSPACE_SCAN_SECONDS
+
+    def inspect(fd, depth, device):
+        nonlocal count
+        info = os.fstat(fd)
+        if (depth > MAX_WORKSPACE_DEPTH or info.st_uid != uid
+                or info.st_dev != device or info.st_mode & 0o6022):
+            raise ValueError("unsafe workspace directory")
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                count += 1
+                if count > MAX_WORKSPACE_ENTRIES or time.monotonic() >= deadline:
+                    raise ValueError("workspace inspection limit exceeded")
+                st = entry.stat(follow_symlinks=False)
+                if st.st_uid != uid or st.st_dev != device:
+                    raise ValueError("foreign workspace inode")
+                if stat.S_ISDIR(st.st_mode):
+                    child = os.open(entry.name, flags, dir_fd=fd)
+                    try:
+                        opened = os.fstat(child)
+                        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino):
+                            raise ValueError("workspace changed during inspection")
+                        inspect(child, depth + 1, device)
+                    finally:
+                        os.close(child)
+                elif stat.S_ISREG(st.st_mode):
+                    if st.st_nlink != 1 or st.st_mode & 0o6022:
+                        raise ValueError("linked or unsafe writable workspace file")
+                elif stat.S_ISLNK(st.st_mode):
+                    if st.st_nlink != 1:
+                        raise ValueError("hardlinked workspace symlink")
+                else:
+                    raise ValueError("special workspace inode refused")
+
+    fd = os.open(workspace, flags)
+    try:
+        inspect(fd, 0, os.fstat(fd).st_dev)
+    finally:
+        os.close(fd)
 
 
 def validate_rootfs(root):
@@ -184,6 +239,7 @@ def main():
         raise ValueError("runtime and workspace must be disjoint")
     validate_rootfs(root)
     reject_nested_mounts(root, workspace)
+    validate_workspace(workspace)
     validate_bwrap()
     command = a.command[1:] if a.command[:1] == ["--"] else a.command
     with tempfile.TemporaryFile(dir="/tmp") as policy, tempfile.TemporaryFile(dir="/tmp") as out, tempfile.TemporaryFile(dir="/tmp") as err:

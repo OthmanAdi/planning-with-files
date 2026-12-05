@@ -128,6 +128,12 @@ class MCPTests(unittest.TestCase):
                            ("workspace", "../escape"), ("workspace", "/"), ("plan_id", "../../other")):
             with self.assertRaises(ValueError):
                 mcp.config_from(mcp.canonical(dict(self.config, **{key: value})))
+        for rootfs, workspace in (("/opt/runtime", "/opt/runtime"),
+                                  ("/opt/runtime", "/opt/runtime/work"),
+                                  ("/opt/runtime/work", "/opt/runtime"),
+                                  ("/opt/runtime/.", "/opt/runtime")):
+            with self.subTest(rootfs=rootfs, workspace=workspace), self.assertRaises(ValueError):
+                mcp.config_from(mcp.canonical(dict(self.config, rootfs=rootfs, workspace=workspace)))
         for raw in (b'{"method":"ping","method":"tools/call"}', b'{"x":NaN}', b'\xff', b'[]'):
             with self.assertRaises(ValueError):
                 mcp.decode(raw)

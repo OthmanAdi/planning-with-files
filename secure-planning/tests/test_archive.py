@@ -41,12 +41,49 @@ class FakeS3:
             return {"VersionId": "version-1", "ContentLength": len(self.raw),
                     "ChecksumSHA256": "wrong" if self.fail == "checksum" else self.sum,
                     "ObjectLockMode": "GOVERNANCE" if self.fail == "mode" else "COMPLIANCE",
+                    "ServerSideEncryption": None if self.fail == "encryption" else "AES256",
                     "ObjectLockRetainUntilDate": (self.until - timedelta(days=1)
                                                   if self.fail == "retention" else self.until).isoformat()}
         if action == "get-object":
             Path(args[-1]).write_bytes(b"wrong" if self.fail == "readback" else self.raw)
-            return {"VersionId": "version-1", "ChecksumSHA256": self.sum}
+            return {"VersionId": "version-1", "ChecksumSHA256": self.sum,
+                    "ServerSideEncryption": None if self.fail == "get-encryption" else "AES256"}
         raise AssertionError(action)
+
+
+class BucketPreflightTests(unittest.TestCase):
+    def test_private_versioned_bucket_required(self):
+        from unittest.mock import Mock
+        from copy import deepcopy
+        flags = ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
+        replies = {
+            "get-object-lock-configuration": {"ObjectLockConfiguration": {"ObjectLockEnabled": "Enabled"}},
+            "get-bucket-versioning": {"Status": "Enabled"},
+            "get-public-access-block": {"PublicAccessBlockConfiguration": dict.fromkeys(flags, True)},
+            "get-bucket-ownership-controls": {"OwnershipControls": {"Rules": [
+                {"ObjectOwnership": "BucketOwnerEnforced"}]}},
+        }
+        obj = object.__new__(archive.S3)
+        obj.call = Mock(side_effect=lambda action, *args: replies[action])
+        obj.preflight()
+        self.assertEqual(obj.call.call_count, 4)
+        for flag in flags:
+            bad = deepcopy(replies)
+            bad["get-public-access-block"]["PublicAccessBlockConfiguration"][flag] = False
+            obj.call = Mock(side_effect=lambda action, *args: bad[action])
+            with self.subTest(flag=flag), self.assertRaises(ValueError):
+                obj.preflight()
+        for action, value in (
+            ("get-object-lock-configuration", {}),
+            ("get-bucket-versioning", {"Status": "Suspended"}),
+            ("get-public-access-block", {}),
+            ("get-bucket-ownership-controls", {"OwnershipControls": {"Rules": [
+                {"ObjectOwnership": "ObjectWriter"}]}}),
+        ):
+            bad = dict(replies, **{action: value})
+            obj.call = Mock(side_effect=lambda command, *args: bad[command])
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                obj.preflight()
 
 
 @unittest.skipUnless(sys.platform == "linux" and os.geteuid() != 0, "non-root Linux")
@@ -165,7 +202,7 @@ class ArchiveTests(unittest.TestCase):
         fake = FakeS3(self.bundle, until)
         archive.store(fake, self.bundle, self.policy, until, self.state, version="version-1")
         self.assertEqual([c[0] for c in fake.calls], ["head-object", "get-object"])
-        for failure in ("preflight", "version", "checksum", "mode", "retention", "readback"):
+        for failure in ("preflight", "version", "checksum", "mode", "retention", "encryption", "get-encryption", "readback"):
             with self.subTest(failure=failure), self.assertRaises(ValueError):
                 archive.store(FakeS3(self.bundle, until, failure), self.bundle, self.policy, until, self.state)
 

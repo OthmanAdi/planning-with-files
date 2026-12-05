@@ -264,6 +264,13 @@ class S3:
              "bucket lacks Object Lock")
         need(self.call("get-bucket-versioning").get("Status") == "Enabled",
              "bucket versioning not enabled")
+        access = self.call("get-public-access-block").get("PublicAccessBlockConfiguration")
+        required = ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")
+        need(isinstance(access, dict) and all(access.get(k) is True for k in required),
+             "all four bucket public-access protections required")
+        ownership = self.call("get-bucket-ownership-controls").get("OwnershipControls")
+        need(isinstance(ownership, dict) and ownership.get("Rules") == [
+            {"ObjectOwnership": "BucketOwnerEnforced"}], "bucket-owner-enforced ownership required")
 
 
 def object_key(p, raw):
@@ -294,11 +301,13 @@ def store(s3, raw, p, until, directory, version=None):
         head = s3.call("head-object", *opts)
         need(head.get("VersionId") == version and head.get("ContentLength") == len(raw)
              and head.get("ChecksumSHA256") == checksum and head.get("ObjectLockMode") == "COMPLIANCE"
+             and head.get("ServerSideEncryption") == "AES256"
              and retention(head.get("ObjectLockRetainUntilDate")) >= until,
-             "version checksum, retention or mode mismatch")
+             "version checksum, encryption, retention or mode mismatch")
         copy = path / "readback"
         got = s3.call("get-object", *opts, str(copy))
         need(got.get("VersionId") == version and got.get("ChecksumSHA256") == checksum
+             and got.get("ServerSideEncryption") == "AES256"
              and copy.stat().st_size == len(raw) and copy.read_bytes() == raw, "version readback mismatch")
     return {"format": "pwf-worm-receipt-v1", "bucket": s3.bucket, "owner": s3.owner,
             "region": s3.region, "key": key, "version_id": version, "sha256": digest(raw),
