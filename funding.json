@@ -15,7 +15,7 @@
     {
       "guid": "planning-with-files",
       "name": "Planning with Files",
-      "description": "Planning with Files keeps a coding task’s plan, findings and progress in Markdown files in the project. A fresh agent session or a human reviewer can read the handoff and see which checks remain. The public recovery fixture includes a partial task and an independent Python grader. CCteam Creator credits this three-file pattern in its own project.",
+      "description": "When a coding session ends halfway through a change, the next developer needs to know what was tested and what still needs checking. Planning with Files keeps those decisions in three readable Markdown files alongside the code. A teammate can open the same files or resume with a different coding agent. A contributor reported a concrete failure: a phase marked complete could still contain an unchecked task. Release v3.29.4 now identifies the first open item.\n\nOn 5 December 2026, Skills.sh listed 50.7K installs of the main skill (https://skills.sh/othmanadi/planning-with-files/planning-with-files). The GitHub repository had 28,370 stars and 2,346 forks. GitHub recorded 5,135 unique repository visitors from 21 November through 4 December 2026 UTC. These measures describe different kinds of reach. For an example of reuse, CCteam Creator credits this project's three-file handoff pattern: https://github.com/jessepwj/CCteam-creator.",
       "webpageUrl": {
         "url": "https://github.com/OthmanAdi/planning-with-files"
       },
@@ -45,7 +45,7 @@
         "guid": "release-and-recovery",
         "status": "active",
         "name": "Recovery testing and release maintenance",
-        "description": "One-time funding for a defined maintenance cycle. Run the existing recovery exercise with one pinned Hermes configuration and publish a redacted receipt for each completed, failed or inconclusive trial. Check the shipped completion helpers on Windows and Linux against an unfinished checklist and a reopened phase. Publish the tested versions, failures and reproduction steps, and review contributor fixes or document unresolved gaps.",
+        "description": "I am requesting US$10,000 once for a maintenance cycle focused on dependable handoffs. I will run the project's six-trial recovery protocol on one pinned Hermes configuration and publish the settings, independent grader results and any failed or inconclusive runs (https://github.com/OthmanAdi/planning-with-files/issues/371). I will also check the released Windows and Linux completion helpers against two real failure cases: an unchecked task in a completed phase and a phase reopened after completion. Contributors will get reproducible cases, a versioned compatibility report and public fixes or issue records for remaining gaps. The results will be open to anyone who uses or builds on the skill.",
         "amount": 10000,
         "currency": "USD",
         "frequency": "one-time",
