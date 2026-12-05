@@ -1,5 +1,7 @@
 # Secure planning profile (experimental)
 
+V6 adds [independent audit export and S3 Object Lock retention](V6.md). V7 adds [manifest-pinned installation and fixed-scope MCP integration](V7.md). V8 adds [adversarial regression coverage and deployment security review](SECURITY_REVIEW.md). External infrastructure and independent review remain required.
+
 V5 adds an independent GitHub Actions evidence verifier and Ed25519 signing CLI. See [V5 setup, policy and evidence boundaries](V5.md). No signing keys belong in CI.
 
 V4 adds an authenticated local witness and an offline command runner. See [V4 setup and limitations](V4.md). This document describes the underlying V3 registry and its manual protocol; prefer the V4 online entry point for routine mutations.
@@ -199,9 +201,14 @@ checkpoint. The witness tests cover enrollment, pending reservations, monotonic
 successors, stale checkpoints and unsafe database paths. These use disposable
 local keys and synthetic test data.
 
-## Deferred work
+## Residual deployment requirements
 
-Automated authenticated witness transport, independent CI signing service,
-externally immutable audit storage, actual OS sandbox/network enforcement,
-reviewed installer, secret scanning, fuzzing and end-to-end deployment remain
-pending. No production-readiness claim is made.
+Provision the separate UIDs and approved rootfs, a reviewed release manifest
+and host tool policy, an independently controlled CI verifier and protected
+verification branches, and a separately administered S3 Object Lock bucket.
+Run the live smoke tests described in V5–V7. The archive path can verify S3
+COMPLIANCE retention, but no bucket or credentials are provisioned by this
+repository. The MCP adapter is not a restriction on other host tools. HSM/KMS,
+aggregate cgroup/disk quotas, broader host/architecture coverage, independent
+penetration testing and an operational audit remain outside the validated
+profile. See [security review](SECURITY_REVIEW.md).

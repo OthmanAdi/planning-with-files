@@ -142,10 +142,29 @@ def locked(directory: int):
         os.close(fd)
 
 
+# Conservative high-confidence hints, not a complete DLP system. Do not log
+# matched values. The sandbox can still write arbitrary workspace files.
+SECRET_HINTS = tuple(re.compile(x, re.I) for x in (
+    rb"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----",
+    rb"\bgh[pousr]_[A-Za-z0-9]{30,}\b",
+    rb"\bgithub_pat_[A-Za-z0-9_]{40,}\b",
+    rb"\bxox[baprs]-[A-Za-z0-9-]{20,}\b",
+    rb"\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b",
+    rb"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    rb"\bhttps?://[^/\s:@]+:[^/\s@]+@",
+))
+
+
+def reject_secret_hints(data: bytes) -> None:
+    if any(pattern.search(data) for pattern in SECRET_HINTS):
+        raise ValueError("possible credential; redact before saving planning notes")
+
+
 def replace_file(directory: int, name: str, expected: str, data: bytes) -> str:
     if name not in FILES or not DIGEST.fullmatch(expected) or len(data) > MAX_BYTES:
         raise ValueError("invalid write request")
     data.decode("utf-8", "strict")
+    reject_secret_hints(data)
     with locked(directory):
         if digest(read_file(directory, name)) != expected:
             raise ValueError("stale expected digest")
