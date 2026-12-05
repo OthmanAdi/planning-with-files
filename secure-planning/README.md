@@ -1,149 +1,203 @@
-# Secure planning profile v2 (experimental)
+# Secure planning profile v3 (experimental)
 
-Linux, Python 3.10+, and the trusted system OpenSSL 3 executable at
-`/usr/bin/openssl`. The optional profile is separate from the upstream plugin.
-It has no automatic hooks, transcript replay, or network requests. The agent
-tool uses only Python's standard library; the controller invokes OpenSSL to
-verify Ed25519 signatures. Preserve upstream MIT attribution.
+Linux, Python 3.10+, and trusted system OpenSSL 3 at `/usr/bin/openssl`.
+This optional profile is separate from the upstream plugin. It has no automatic
+hooks, transcript replay or network requests. Preserve upstream MIT attribution.
 
 ## Trust boundaries
 
 - Agent: three untrusted Markdown files, explicit plan ID, private files,
   descriptor-relative I/O, bounded reads, compare-and-swap writes.
-- Operator: private SQLite state outside the workspace, owned by a separate
-  trusted UID. Keep the executable and its ancestors under administrative
-  control. Do not expose the operator directory or identity to the agent.
-- Approver: private Ed25519 key for approving scope and final completion.
-- Verifier: different private Ed25519 key for signing independently verified CI
-  results. Keep both keys outside the operator registry and agent environment.
-  Authenticate the public keys out of band before enrollment. Never put signing
-  keys in PR workflows, the repo, agent tool output, or planning files.
-- Enforcement: OS sandbox, network permissions and CI are external. A receipt
-  signature authenticates the enrolled signer, not the truth of a test claim.
-  The verifier must independently inspect the exact tested revision, required
-  checks, CI run reference, artifact digest, and scope before signing.
+- Controller operator: non-root UID, private SQLite state outside the workspace,
+  trusted executable and ancestors. Never expose this UID or state to the agent.
+- Three independent signers: scope approver, CI verifier, final reviewer. Each
+  has its own Ed25519 private key on a trusted machine. Enroll authenticated
+  public keys out of band; never place private keys in the repository, PR CI,
+  planning files, agent environment, controller or witness state.
+- Witness: a separate trusted UID or machine with private, independently backed
+  up state. It tracks the latest checkpoint and one pending reservation per job.
+  Controller responses and witness checkpoints must travel via an authenticated
+  operator-controlled channel.
+- External enforcement: OS sandbox, network permissions and independent CI
+  remain mandatory. A signature authenticates a signer, not the truth of a claim.
 
-The controller refuses unsigned receipts, unexpected fields, incorrect keys,
-invalid transitions, stale generations, expired signatures, and cross-job or
-cross-attempt replay against intact registry state. A nonce is rotated after
-each successful mutation. A restored database can restore old nonces; rollback
-resistance requires an independent monotonic witness and is not implemented.
-Audit rows record receipt digests, not immutable external evidence. Retain
-signed payloads and signatures outside the registry for independent audit.
-Same-UID adversaries, root, compromised signers and prompt injection require
-independent controls. Do not activate upstream hooks alongside this profile.
+The controller signs no receipts itself. Each receipt binds repository identity,
+scope digest, required checks, job/run identity, generation, nonce, previous
+audit head, key fingerprints and expiry. Verification also binds the tested
+revision, CI reference and artifact digest. Completion requires the distinct
+reviewer's signature. Accepted signed payloads and signatures are retained in
+transactional audit records. Audit records are hash-linked, with a bounded
+maximum generation. An external checkpoint is required for every mutation and
+challenge, and stale generations/heads are refused.
+
+**Limits:** the witness is operator-mediated, not a network service or automatic
+authorization broker. The controller compares the supplied expected head; it
+does not query or authenticate the witness directly. Never substitute the local
+controller status for a fresh independent witness reservation. Rollback of both
+registries, a compromised operator or signer, or bypass of this procedure is
+not prevented. Audit chaining detects inconsistency and rollback relative to a
+retained external anchor; it is not immutable external storage. Same-UID
+adversaries, root, and prompt injection require independent controls. Do not
+activate upstream hooks alongside this profile.
 
 ## Agent setup
 
-After reviewing a pinned commit, install only the skill directory into a
-supported agent skill location, or an administrator-owned read-only location.
-Select the skill explicitly and provide the installed script path, workspace
-and plan ID. Example:
+Install only the reviewed, pinned skill directory into a supported skill location
+or an administrator-owned read-only location. Select the skill explicitly and
+supply the installed script path, workspace and plan ID.
 
     /usr/bin/python3 -I -B /opt/secure-planning/skill/scripts/secure_plan.py \
         --workspace /srv/work/odoo --plan-id migration-01 init
 
-Use status for hashes/sizes, and read task_plan.md to read explicitly. Update:
+Use status for hashes/sizes and read task_plan.md for an explicit read. Update:
 
     /usr/bin/python3 -I -B /opt/secure-planning/skill/scripts/secure_plan.py \
         --workspace /srv/work/odoo --plan-id migration-01 \
         write task_plan.md --expect "$LAST_OBSERVED_SHA256" < new-plan.md
 
-Only the three Markdown filenames are accepted. Directories must be 0700
-and files 0600. Existing upstream plans with incompatible permissions or
-missing readiness markers are refused. Do not silently adopt a partial plan.
+Only the three Markdown filenames are accepted. Directories must be 0700 and
+files 0600. Incompatible or partially initialized upstream plans are refused.
 
-## Operator workflow
+## Migration and enrollment
 
-**Breaking change from v1:** unsigned approvals and evidence are no longer
-accepted. Existing v1 registries are refused; archive them securely and create
-a new v2 directory. Re-register and re-approve each active job. Do not convert
-unsigned history into signed history automatically.
+Breaking change: v1 and v2 databases are refused. Archive them securely, start
+fresh v3 controller and witness directories, re-register and re-approve active
+jobs. Do not convert previous unsigned or two-role history into three-role history.
 
-Run the controller as the operator, not as the agent:
+On the separate controller operator account:
 
     umask 077
-    state="$HOME/.local/state/secure-planning-v2"
+    state="$HOME/.local/state/secure-planning-v3"
     install -d -m 0700 "$state"
-    control=/opt/secure-planning/controller.py
     pwf() {
-        /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 "$@"
+        /usr/bin/python3 -I -B /opt/secure-planning/controller.py --state-dir "$state" --id migration-01 "$@"
     }
 
-Each signer generates an Ed25519 key on its own trusted machine, ideally using
-a protected key store. Example for a file-based key on that machine:
+Each signer generates its own key on its trusted machine, ideally in a protected
+key store:
 
     umask 077
     /usr/bin/openssl genpkey -algorithm ED25519 -out signer.pem
     /usr/bin/openssl pkey -in signer.pem -pubout -outform DER -out signer.der
 
-Only the authenticated public DER keys are imported by the operator as
-`$state/approver.der` and `$state/verifier.der`. Private keys stay with signers.
-The public keys are pinned in the database per job. They must differ.
+Only authenticated public DER keys are imported into the controller directory.
+Review the exact approved-scope document and enroll the three distinct keys:
 
     scope=$(sha256sum approved-scope.json | cut -d' ' -f1)
-    pwf register --scope-sha256 "$scope" --check unit --check security \
-        --approver-key "$state/approver.der" --verifier-key "$state/verifier.der"
+    pwf register --repo github.com/example/project --scope-sha256 "$scope" \
+        --check unit --check security --approver-key "$state/approver.der" \
+        --verifier-key "$state/verifier.der" --reviewer-key "$state/reviewer.der" > registered.json
 
-Review the actual scope document and key fingerprints. Generate the canonical
-approval payload (default expiry 900 seconds; maximum 3600 seconds):
+On the independent witness account, create a separate private directory and
+define this helper:
 
-    pwf challenge approve > "$state/approval.json"
+    umask 077
+    witness_state="$HOME/.local/state/secure-planning-witness"
+    install -d -m 0700 "$witness_state"
+    witness() {
+        /usr/bin/python3 -I -B /opt/secure-planning/checkpoint.py --state-dir "$witness_state" \
+            --repo github.com/example/project --id migration-01 "$@"
+    }
 
-Send the payload to the approver through a trusted channel. The approver reviews
-it against the actual scope, then signs the exact bytes on their trusted machine:
+Transfer registered.json over an authenticated channel and enroll exactly once:
 
-    /usr/bin/openssl pkeyutl -sign -inkey signer.pem -rawin \
-        -in approval.json -out approval.sig
+    witness enroll < registered.json
 
-Import the resulting detached signature under the private state directory:
+## Reserved transition protocol
 
-    pwf approve --expect 0 --receipt "$state/approval.json" \
-        --signature "$state/approval.sig"
-    pwf start --expect 1
-    pwf submit --expect 2 --revision "$TESTED_COMMIT"
+Repeat this sequence for **every** mutation (approve, start, submit, verify,
+complete, reject, block, resume, cancel):
 
-Run CI independently, using an immutable revision and an independently
-controlled workflow. Compute the digest of the reviewed CI evidence artifact,
-then prepare a verification payload:
+1. Obtain the current independent witness state with witness get.
+2. Reserve the exact action against that witness head:
 
-    pwf challenge verify --ci-run "$CI_RUN_REFERENCE" \
-        --artifact-sha256 "$CI_ARTIFACT_SHA256" > "$state/evidence.json"
+       witness reserve --action approve --expect-head "$WITNESS_HEAD"
 
-The payload contains expected `passed` claims, not measured test results.
-The verifier must verify every required check and artifact independently
-before signing the exact evidence.json bytes using its distinct private key.
-Do not blindly sign generated challenges. Import evidence.sig and run:
+   Retain the returned generation and head. A second reservation is refused
+   until the pending one is committed. Do not use an old response.
+3. On the controller, compare the expected generation/head with the fresh
+   reservation. For signed actions, generate the challenge against that pair.
 
-    pwf verify --expect 3 --receipt "$state/evidence.json" \
-        --signature "$state/evidence.sig"
-    pwf challenge complete > "$state/completion.json"
+       pwf challenge approve --expect "$GEN" --expect-head "$HEAD" > "$state/approval.json"
 
-The approver reviews the verified revision and evidence digest, signs
-completion.json, and returns completion.sig:
+   The approver reviews the actual scope, identity and key fingerprints before
+   signing the exact challenge bytes on their trusted machine:
 
-    pwf complete --expect 4 --receipt "$state/completion.json" \
-        --signature "$state/completion.sig"
+       /usr/bin/openssl pkeyutl -sign -inkey signer.pem -rawin -in approval.json -out approval.sig
 
-Use status for the current generation. Every mutation requires --expect.
-The controller also supports reject, block, resume, and cancel. Rejection
-invalidates the previous submission and verification nonce. Completed and
-cancelled jobs are terminal. Changing scope or keys requires a new job ID.
+   Transfer the detached signature through the trusted channel and apply:
+
+       pwf approve --expect "$GEN" --expect-head "$HEAD" \
+           --receipt "$state/approval.json" --signature "$state/approval.sig" > approved.json
+
+4. Transfer the authenticated controller response to the witness and commit it:
+
+       witness commit < approved.json
+
+   The witness requires the exact reserved action, identical run identity,
+   contiguous next generation, and matching previous head. Only then does
+   it release the reservation.
+
+For unsigned transitions use the same reserve/commit procedure; no receipt is
+needed, but the expected generation/head are mandatory:
+
+    pwf start --expect "$GEN" --expect-head "$HEAD"
+    pwf submit --expect "$GEN" --expect-head "$HEAD" --revision "$TESTED_COMMIT"
+
+Use a fresh reservation for each command. For verify, after independent CI,
+generate a challenge that binds the actual reviewed artifact:
+
+    pwf challenge verify --expect "$GEN" --expect-head "$HEAD" \
+        --ci-run "$CI_RUN_REFERENCE" --artifact-sha256 "$CI_ARTIFACT_SHA256" > "$state/evidence.json"
+
+The payload contains expected passed claims, not measured results. The verifier
+must independently inspect the exact tested revision, workflow, run, all
+required checks and artifact digest before signing. Apply verify with its
+receipt and signature, then commit the witness transition.
+
+For complete, reserve a new transition, generate the completion challenge and
+obtain the distinct reviewer's signature after reviewing the evidence:
+
+    pwf challenge complete --expect "$GEN" --expect-head "$HEAD" > "$state/completion.json"
+    pwf complete --expect "$GEN" --expect-head "$HEAD" \
+        --receipt "$state/completion.json" --signature "$state/completion.sig"
+
+Commit the resulting controller response to the witness.
+
+If interrupted while a reservation is pending, stop. Do not reset, enroll again,
+replay a mutation or restore a checkpoint automatically. Reconcile the
+authenticated controller response, retained audit records and external witness
+history under independent human supervision. A valid committed successor can be
+submitted to the pending witness; otherwise leave the reservation blocked until
+the discrepancy has been independently investigated. No automatic abort is
+provided.
+
+Check the local chain against a retained independent anchor:
+
+    pwf audit --anchor "$WITNESS_HEAD"
+
+A successful audit shows that the anchor occurs in the verified local hash chain.
+For a new mutation use the current reserved head, not an older valid anchor.
+Completed and cancelled jobs are terminal. Changing scope, repository or keys
+requires a new job ID and enrollment.
 
 ## Validation
 
+Run the tests as a non-root Linux user:
+
+    test "$(id -u)" -ne 0
     /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -v
 
-The v2 controller has 13 adversarial tests covering the signed lifecycle,
-distinct roles, key pinning, missing or invalid signatures, tampered claims,
-expiry, replay, concurrent consumption, legacy databases, and unsafe paths.
-The six existing data-plane tests remain. The tests use disposable local
-keys; they never use production credentials. Full upstream regression and
-host integration tests remain necessary.
+The controller suite covers role separation, key pinning, signed lifecycle,
+invalid signatures and claims, expiry, replay, concurrent consumption, unsafe
+paths, old schema rejection, audit tampering and rollback against a retained
+checkpoint. The witness tests cover enrollment, pending reservations, monotonic
+successors, stale checkpoints and unsafe database paths. These use disposable
+local keys and synthetic test data.
 
 ## Deferred work
 
-Independent monotonic rollback witness, externally immutable audit storage,
-trusted CI signing service integration, system-level sandbox and network
-policy enforcement, a reviewed installer, secret scanning, fuzzing, and
-end-to-end host integration. No claim of production readiness is made.
+Automated authenticated witness transport, independent CI signing service,
+externally immutable audit storage, actual OS sandbox/network enforcement,
+reviewed installer, secret scanning, fuzzing and end-to-end deployment remain
+pending. No production-readiness claim is made.
