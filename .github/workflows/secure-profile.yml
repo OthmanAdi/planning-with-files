@@ -2,7 +2,7 @@ name: Secure planning Linux
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, security/signed-control-plane]
   push:
     branches: [master, "security/**"]
   workflow_dispatch:
@@ -24,9 +24,34 @@ jobs:
           persist-credentials: false
       - name: Check system runtime
         run: |
+          test "$(id -u)" -ne 0
           /usr/bin/python3 --version
           /usr/bin/openssl version
       - name: Test signed controller and planning profile
         run: /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -v
       - name: Test fork filesystem hardening
         run: /usr/bin/python3 -I -B -m unittest discover -s tests -p test_fork_hardening.py -v
+
+  online-witness-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test real distinct Linux UIDs and authenticated witness
+        run: sudo env PWF_ONLINE_INTEGRATION=1 /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -p test_online_integration.py -v
+
+  offline-sandbox-integration:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install distribution sandbox runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap libseccomp2 gcc libc6-dev
+      - name: Test real namespace and syscall isolation
+        run: sudo env PWF_SANDBOX_INTEGRATION=1 /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -p test_sandbox_integration.py -v
