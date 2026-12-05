@@ -108,6 +108,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[NginxL](https://github.com/NginxL)**, [PR #401](https://github.com/OthmanAdi/planning-with-files/pull/401)
+  - Verified how the injector frames plan content and corrected the skill guide’s description of delimiters and attestation.
+
 - **[Lê Trung Hiển](https://github.com/hienlt0610)**, [issue #399](https://github.com/OthmanAdi/planning-with-files/issues/399)
   - Reported that a phase could be marked complete while its verification steps remained unchecked.
 
@@ -553,6 +556,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 121 (120 community contributors plus the maintainer)
+**Total Contributors:** 122 (121 community contributors plus the maintainer)
 
-*Last updated: 2026-12-03*
+*Last updated: 2026-12-05*
