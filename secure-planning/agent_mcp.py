@@ -72,7 +72,9 @@ def config_from(raw):
         p = Path(c[k])
         need(p.is_absolute() and p.anchor == "/" and len(p.parts) >= 2 and ".." not in p.parts,
              "absolute fixed path required")
-    need(c["rootfs"] != c["workspace"], "disjoint paths required")
+    runtime, workspace = Path(c["rootfs"]), Path(c["workspace"])
+    need(runtime != workspace and runtime not in workspace.parents
+         and workspace not in runtime.parents, "disjoint paths required")
     return c
 
 

@@ -126,6 +126,44 @@ class SandboxIntegration(unittest.TestCase):
         self.assertNotEqual(self.run_sandbox("probe").returncode, 0)
         self.assertFalse((self.workspace / "probe.out").exists())
 
+    def test_workspace_preflight_refuses_unsafe_inodes(self):
+        import socket
+        # A provisioned hardlink is an existing alias to a host inode: a
+        # mount namespace does not sever that alias. Only synthetic fixtures.
+        self.canary.chmod(0o600)
+        os.chown(self.canary, self.user.pw_uid, self.user.pw_gid)
+        entry = self.workspace / "unsafe"
+        os.link(self.canary, entry)
+        self.assertNotEqual(self.run_sandbox("/bin/probe").returncode, 0)
+        entry.unlink()
+        os.mkfifo(entry, 0o600)
+        os.chown(entry, self.user.pw_uid, self.user.pw_gid)
+        self.assertNotEqual(self.run_sandbox("/bin/probe").returncode, 0)
+        entry.unlink()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(entry))
+            os.chown(entry, self.user.pw_uid, self.user.pw_gid)
+            self.assertNotEqual(self.run_sandbox("/bin/probe").returncode, 0)
+        entry.unlink()
+        entry.mkdir(mode=0o777)
+        os.chown(entry, self.user.pw_uid, self.user.pw_gid)
+        entry.chmod(0o777)
+        self.assertNotEqual(self.run_sandbox("/bin/probe").returncode, 0)
+        entry.rmdir()
+        entry.write_text("foreign fixture")
+        self.assertNotEqual(self.run_sandbox("/bin/probe").returncode, 0)
+        entry.unlink()
+        self.assertFalse((self.workspace / "probe.out").exists())
+        self.assertEqual(self.canary.read_text(), "host-only")
+
+        # Ordinary owned files and symbolic links remain usable; the scan
+        # never follows a symlink, and it resolves inside the isolated root.
+        entry.symlink_to(self.canary)
+        os.chown(entry, self.user.pw_uid, self.user.pw_gid, follow_symlinks=False)
+        result = self.run_sandbox("/bin/probe", "/work/unsafe")
+        self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+        self.assertEqual(self.canary.read_text(), "host-only")
+
     def test_output_bounded_and_timeout_kills_work(self):
         p = self.run_sandbox("/bin/probe", "large")
         self.assertEqual(p.returncode, 0, (p.stdout, p.stderr))
