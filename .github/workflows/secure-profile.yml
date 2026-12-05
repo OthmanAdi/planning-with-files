@@ -29,6 +29,8 @@ jobs:
           /usr/bin/openssl version
       - name: Test signed controller and planning profile
         run: /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -v
+      - name: Test independent CI evidence verifier
+        run: /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -p test_ci_evidence.py -v
       - name: Test fork filesystem hardening
         run: /usr/bin/python3 -I -B -m unittest discover -s tests -p test_fork_hardening.py -v
 

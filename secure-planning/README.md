@@ -1,5 +1,7 @@
 # Secure planning profile (experimental)
 
+V5 adds an independent GitHub Actions evidence verifier and Ed25519 signing CLI. See [V5 setup, policy and evidence boundaries](V5.md). No signing keys belong in CI.
+
 V4 adds an authenticated local witness and an offline command runner. See [V4 setup and limitations](V4.md). This document describes the underlying V3 registry and its manual protocol; prefer the V4 online entry point for routine mutations.
 
 Linux, Python 3.10+, and trusted system OpenSSL 3 at `/usr/bin/openssl`.
