@@ -10,12 +10,12 @@ plugin remains a separate, larger trust surface.
 | Threat | Implementation | Residual exposure / gate |
 |---|---|---|
 | Malicious repository instructions | No upstream hooks or replay in secure profile; notes/results marked untrusted | Models can still follow injected instructions; enforce tool policy outside the model |
-| Path traversal, symlinks, hardlinks, special files | Descriptor-relative bounded I/O, ownership and mode validation; pinned paths | Same-UID malicious processes and kernel attacks are outside this protection |
+| Path traversal, symlinks, hardlinks, special files | Descriptor-relative bounded I/O, ownership and mode validation; pinned paths and workspace inode preflight | Same-UID malicious processes and kernel attacks are outside this protection |
 | Lost updates and concurrent writers | Locking, CAS hashes, SQLite transactions, witness reservations | Crashes after reservation require explicit reconciliation |
 | Forged approval or completion | Distinct Ed25519 approver/verifier/reviewer; pinned keys, scoped receipts | Compromised signer, weak approval procedure, or malicious trusted operator |
 | Replay and controller rollback | Nonce/generation, audit chain, live UID-authenticated witness | Simultaneous rollback/compromise of witness and controller; trusted operator can use low-level CLI |
 | Forged CI metadata | Independent TLS GitHub API lookup, immutable revision/attempt, reviewed pins, job/step checks | Malicious test harness, runner, workflow semantics; live test and branch protection required |
-| Audit alteration/deletion | Independently checked chain and receipts, content-addressed S3 COMPLIANCE version readback | Real WORM deployment, independent receipts and backup/retention governance required |
+| Audit alteration/deletion | Independently checked chain and receipts, content-addressed S3 COMPLIANCE version readback; private-bucket and AES256 checks | Real WORM deployment, independent receipts and backup/retention governance required |
 | Host command or credential exposure | Rootless offline Bubblewrap, namespaces, seccomp, no inherited env/fds, bounded output | Not a complete kernel sandbox or aggregate resource quota; host-native tools are not confined by MCP |
 | Secret persistence in notes | High-confidence credential hints refused before CAS writes | Heuristic, not DLP; encoded or novel secrets may evade checks; sandbox code can write notes directly |
 | Supply-chain substitution | Root-owned immutable release dirs, independently pinned SHA-256 allowlist, atomic no-overwrite install | Trusted bootstrap/manifest provenance and trusted distro packages are operator responsibilities |
@@ -38,7 +38,8 @@ credential isolation, repository scanning, incident response and revocation.
   files, invalid digests and argument-boundary regressions. This is bounded
   mutation/property testing, not coverage-guided fuzzing or a fuzzing campaign.
 - Ephemeral root test harness: distinct non-root controller/witness identities,
-  actual namespaces and seccomp, plus real root-owned release install and
+  actual namespaces and seccomp, hardlink/FIFO/socket/foreign-inode refusal,
+  plus real root-owned release install and
   non-root MCP plan and sandbox invocation, secret-hint refusal, no overwrite.
 - Upstream test matrix continues independently. A green workflow is not a
   production approval. CI must not receive production signing keys or cloud
