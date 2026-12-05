@@ -1,116 +1,149 @@
-# Secure planning profile (experimental)
+# Secure planning profile v2 (experimental)
 
-This opt-in profile targets Linux and Python 3.10+. It is separate from the
-upstream plugin so installations do not silently acquire new executable hooks.
-It uses only the Python standard library and does not run subprocesses or make
-network requests. Preserve the upstream MIT license and attribution.
+Linux, Python 3.10+, and the trusted system OpenSSL 3 executable at
+`/usr/bin/openssl`. The optional profile is separate from the upstream plugin.
+It has no automatic hooks, transcript replay, or network requests. The agent
+tool uses only Python's standard library; the controller invokes OpenSSL to
+verify Ed25519 signatures. Preserve upstream MIT attribution.
 
-## Trust boundary
+## Trust boundaries
 
-- **Agent data plane:** the three Markdown files, including every instruction-like
-  string, are untrusted. The tool uses explicit plan IDs, private files,
-  descriptor-relative I/O, bounded UTF-8 reads, stable locks, and compare-and-swap
-  replacement. Status returns hashes and byte counts only; read is deliberate.
-- **Operator control plane:** a transactional SQLite lifecycle registry holds the
-  approved scope digest, check IDs, submitted revision, evidence digest and audit
-  transitions. Keep it outside the workspace with mode 0700 under a distinct
-  trusted UID. Keep its executable and all ancestor directories under trusted
-  administrative control. Never mount the control directory into an agent
-  sandbox or give the agent the operator's UID/credentials.
-- **External enforcement:** use an OS sandbox and CI controlled independently of
-  the workspace. The registry does not enforce filesystem/network scope, launch
-  tests, authenticate CI, sign evidence, or authorize deployment. It verifies
-  state transitions and the shape and binding of an operator-imported receipt.
-  The operator must independently verify receipt provenance and the exact
-  tested commit. Never import an agent-authored receipt as trusted evidence.
-- Advisory locks protect cooperating writers, not a malicious process running
-  with the same UID; neither hashes nor JSON framing eliminate prompt injection.
-  Back up trusted state securely. Audit rows are transactional, not tamper-proof
-  against the trusted operator. Root and compromised operator accounts are out
-  of scope. Do not install or run the upstream hooks for this profile.
+- Agent: three untrusted Markdown files, explicit plan ID, private files,
+  descriptor-relative I/O, bounded reads, compare-and-swap writes.
+- Operator: private SQLite state outside the workspace, owned by a separate
+  trusted UID. Keep the executable and its ancestors under administrative
+  control. Do not expose the operator directory or identity to the agent.
+- Approver: private Ed25519 key for approving scope and final completion.
+- Verifier: different private Ed25519 key for signing independently verified CI
+  results. Keep both keys outside the operator registry and agent environment.
+  Authenticate the public keys out of band before enrollment. Never put signing
+  keys in PR workflows, the repo, agent tool output, or planning files.
+- Enforcement: OS sandbox, network permissions and CI are external. A receipt
+  signature authenticates the enrolled signer, not the truth of a test claim.
+  The verifier must independently inspect the exact tested revision, required
+  checks, CI run reference, artifact digest, and scope before signing.
+
+The controller refuses unsigned receipts, unexpected fields, incorrect keys,
+invalid transitions, stale generations, expired signatures, and cross-job or
+cross-attempt replay against intact registry state. A nonce is rotated after
+each successful mutation. A restored database can restore old nonces; rollback
+resistance requires an independent monotonic witness and is not implemented.
+Audit rows record receipt digests, not immutable external evidence. Retain
+signed payloads and signatures outside the registry for independent audit.
+Same-UID adversaries, root, compromised signers and prompt injection require
+independent controls. Do not activate upstream hooks alongside this profile.
 
 ## Agent setup
 
-After independent review of a pinned commit, install the **skill** directory
-to your agent's supported skills directory, or a read-only administrator-owned
-location for the agent. Do not let an agent modify its installed skill.
-For Codex CLI or Claude Code, select the skill explicitly and provide the
-installed script path, workspace, and plan ID. Example (replace paths):
+After reviewing a pinned commit, install only the skill directory into a
+supported agent skill location, or an administrator-owned read-only location.
+Select the skill explicitly and provide the installed script path, workspace
+and plan ID. Example:
 
     /usr/bin/python3 -I -B /opt/secure-planning/skill/scripts/secure_plan.py \
         --workspace /srv/work/odoo --plan-id migration-01 init
 
-Use status to inspect hashes and sizes; use read task_plan.md to read explicitly.
-To update, prepare the new contents in a sandbox file and run:
+Use status for hashes/sizes, and read task_plan.md to read explicitly. Update:
 
     /usr/bin/python3 -I -B /opt/secure-planning/skill/scripts/secure_plan.py \
         --workspace /srv/work/odoo --plan-id migration-01 \
         write task_plan.md --expect "$LAST_OBSERVED_SHA256" < new-plan.md
 
-Only the three Markdown filenames are accepted. Each plan is private (0700),
-its files are 0600, and existing upstream planning directories with different
-permissions or missing readiness markers are refused. Use a fresh workspace
-or a reviewed migration; do not silently chmod or adopt an old plan. A partial
-initialization without its readiness marker requires operator inspection.
+Only the three Markdown filenames are accepted. Directories must be 0700
+and files 0600. Existing upstream plans with incompatible permissions or
+missing readiness markers are refused. Do not silently adopt a partial plan.
 
-## Operator workflow (separate trusted account)
+## Operator workflow
 
-Install controller.py into an operator-controlled location outside the agent's
-writable paths. Create a private state directory on a local filesystem:
+**Breaking change from v1:** unsigned approvals and evidence are no longer
+accepted. Existing v1 registries are refused; archive them securely and create
+a new v2 directory. Re-register and re-approve each active job. Do not convert
+unsigned history into signed history automatically.
 
-    install -d -m 0700 "$HOME/.local/state/secure-planning"
+Run the controller as the operator, not as the agent:
 
-The operator reviews a separate scope document (allowed actions and acceptance
-criteria), records its SHA-256, and specifies the required CI checks. The digest
-identifies a scope; the sandbox must actually enforce it. For example:
-
-    state="$HOME/.local/state/secure-planning"
+    umask 077
+    state="$HOME/.local/state/secure-planning-v2"
+    install -d -m 0700 "$state"
     control=/opt/secure-planning/controller.py
+    pwf() {
+        /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 "$@"
+    }
+
+Each signer generates an Ed25519 key on its own trusted machine, ideally using
+a protected key store. Example for a file-based key on that machine:
+
+    umask 077
+    /usr/bin/openssl genpkey -algorithm ED25519 -out signer.pem
+    /usr/bin/openssl pkey -in signer.pem -pubout -outform DER -out signer.der
+
+Only the authenticated public DER keys are imported by the operator as
+`$state/approver.der` and `$state/verifier.der`. Private keys stay with signers.
+The public keys are pinned in the database per job. They must differ.
+
     scope=$(sha256sum approved-scope.json | cut -d' ' -f1)
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 register --scope-sha256 "$scope" --check unit --check security
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 approve --expect 0 --scope-sha256 "$scope"
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 start --expect 1
+    pwf register --scope-sha256 "$scope" --check unit --check security \
+        --approver-key "$state/approver.der" --verifier-key "$state/verifier.der"
 
-After work is submitted, the operator records the exact immutable commit:
+Review the actual scope document and key fingerprints. Generate the canonical
+approval payload (default expiry 900 seconds; maximum 3600 seconds):
 
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 submit --expect 2 --revision "$TESTED_COMMIT"
+    pwf challenge approve > "$state/approval.json"
 
-From independently controlled CI, obtain the results for this exact scope and
-revision. Import the reviewed receipt as an operator-owned regular file inside
-the private state directory (not a link). Its schema is:
+Send the payload to the approver through a trusted channel. The approver reviews
+it against the actual scope, then signs the exact bytes on their trusted machine:
 
-    {"scope_sha256":"<64 lowercase hex>","revision":"<40 or 64 lowercase hex>","checks":{"unit":"passed","security":"passed"}}
+    /usr/bin/openssl pkeyutl -sign -inkey signer.pem -rawin \
+        -in approval.json -out approval.sig
 
-This is a schema illustration, not evidence. The operator verifies provenance
-before running verify. A missing check, failed check, changed scope/revision,
-duplicate JSON key, or stale generation is rejected.
+Import the resulting detached signature under the private state directory:
 
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 verify --expect 3 --receipt "$state/evidence.json"
+    pwf approve --expect 0 --receipt "$state/approval.json" \
+        --signature "$state/approval.sig"
+    pwf start --expect 1
+    pwf submit --expect 2 --revision "$TESTED_COMMIT"
 
-After independent review of the revision and evidence, complete with the same
-revision and evidence digest returned by verify:
+Run CI independently, using an immutable revision and an independently
+controlled workflow. Compute the digest of the reviewed CI evidence artifact,
+then prepare a verification payload:
 
-    /usr/bin/python3 -I -B "$control" --state-dir "$state" --id migration-01 complete --expect 4 --revision "$TESTED_COMMIT" --evidence-sha256 "$REVIEWED_EVIDENCE_SHA256"
+    pwf challenge verify --ci-run "$CI_RUN_REFERENCE" \
+        --artifact-sha256 "$CI_ARTIFACT_SHA256" > "$state/evidence.json"
 
-The controller also supports status, reject, block, resume, and cancel. Every
-mutation after register requires the last generation via --expect. Completed and
-cancelled jobs are terminal. A rejected verification returns to executing and
-clears the submitted revision/evidence. Use a new ID to approve a changed scope.
+The payload contains expected `passed` claims, not measured test results.
+The verifier must verify every required check and artifact independently
+before signing the exact evidence.json bytes using its distinct private key.
+Do not blindly sign generated challenges. Import evidence.sig and run:
 
-## Tests
+    pwf verify --expect 3 --receipt "$state/evidence.json" \
+        --signature "$state/evidence.sig"
+    pwf challenge complete > "$state/completion.json"
 
-    python3 -I -B -m unittest discover -s secure-planning/tests -v
+The approver reviews the verified revision and evidence digest, signs
+completion.json, and returns completion.sig:
 
-The eight profile tests were run locally under Python 3.13.5 on Linux, both as
-the container's root and as the unprivileged test account; both runs passed.
-The exact Python and test blobs were checked against their Git blob hashes.
-This is not a two-UID sandbox integration test, a penetration test, or a review
-of the full upstream distribution. The fork's upstream regression tests and
-host integration still require CI.
+    pwf complete --expect 4 --receipt "$state/completion.json" \
+        --signature "$state/completion.sig"
+
+Use status for the current generation. Every mutation requires --expect.
+The controller also supports reject, block, resume, and cancel. Rejection
+invalidates the previous submission and verification nonce. Completed and
+cancelled jobs are terminal. Changing scope or keys requires a new job ID.
+
+## Validation
+
+    /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -v
+
+The v2 controller has 13 adversarial tests covering the signed lifecycle,
+distinct roles, key pinning, missing or invalid signatures, tampered claims,
+expiry, replay, concurrent consumption, legacy databases, and unsafe paths.
+The six existing data-plane tests remain. The tests use disposable local
+keys; they never use production credentials. Full upstream regression and
+host integration tests remain necessary.
 
 ## Deferred work
 
-A trusted sandbox launcher, CI receipt signatures/provenance, separate reviewer
-identities, external immutable audit storage, automated secret scanning,
-fuzzing, and an end-to-end least-privilege Codex/Claude deployment are not
-implemented. No claim of production readiness is made.
+Independent monotonic rollback witness, externally immutable audit storage,
+trusted CI signing service integration, system-level sandbox and network
+policy enforcement, a reviewed installer, secret scanning, fuzzing, and
+end-to-end host integration. No claim of production readiness is made.
