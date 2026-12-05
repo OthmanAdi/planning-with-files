@@ -10,6 +10,7 @@ import ctypes
 import errno
 import json
 import os
+import platform
 from pathlib import Path
 import resource
 import stat
@@ -22,7 +23,7 @@ ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 MOUNTPOINTS = ("work", "proc", "dev", "tmp", "run", "home", "root", "var/tmp")
 DENY_SYSCALLS = ("socket", "connect", "io_uring_setup", "io_uring_enter",
                  "io_uring_register", "bpf", "ptrace", "perf_event_open",
-                 "keyctl", "add_key", "request_key")
+                 "keyctl", "add_key", "request_key", "unshare", "setns")
 OUTPUT_LIMIT = 65536
 
 
@@ -75,7 +76,16 @@ def validate_bwrap():
         raise ValueError("trusted non-setuid bubblewrap required")
 
 
+class ArgCompare(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+
+
 def compile_filter(fd):
+    # Linux x86-64 and AArch64 native clone take flags in argument zero.
+    # Do not guess the ABI on other architectures.
+    if platform.machine() not in ("x86_64", "aarch64"):
+        raise ValueError("unsupported sandbox syscall ABI")
     lib = ctypes.CDLL("libseccomp.so.2")
     lib.seccomp_init.argtypes = [ctypes.c_uint32]
     lib.seccomp_init.restype = ctypes.c_void_p
@@ -84,6 +94,9 @@ def compile_filter(fd):
     lib.seccomp_syscall_resolve_name.restype = ctypes.c_int
     lib.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
     lib.seccomp_rule_add.restype = ctypes.c_int
+    lib.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                          ctypes.c_uint, ctypes.POINTER(ArgCompare)]
+    lib.seccomp_rule_add_array.restype = ctypes.c_int
     lib.seccomp_export_bpf.argtypes = [ctypes.c_void_p, ctypes.c_int]
     lib.seccomp_export_bpf.restype = ctypes.c_int
     ctx = lib.seccomp_init(0x7fff0000)  # SCMP_ACT_ALLOW
@@ -94,6 +107,20 @@ def compile_filter(fd):
             nr = lib.seccomp_syscall_resolve_name(name.encode("ascii"))
             if nr == -1 or lib.seccomp_rule_add(ctx, 0x00050000 | errno.EPERM, nr, 0):
                 raise OSError("cannot install required syscall rule")
+        # Prevent nested namespace creation even on Bubblewrap releases
+        # predating --disable-userns. clone3 has an indirect flags pointer:
+        # reject the whole syscall with ENOSYS for normal libc clone fallback.
+        clone3 = lib.seccomp_syscall_resolve_name(b"clone3")
+        clone = lib.seccomp_syscall_resolve_name(b"clone")
+        if clone3 == -1 or clone == -1 or lib.seccomp_rule_add(ctx, 0x00050000 | errno.ENOSYS, clone3, 0):
+            raise OSError("cannot prohibit clone3")
+        # CLONE_NEWNS, NEWCGROUP, NEWUTS, NEWIPC, NEWUSER, NEWPID, NEWNET.
+        for flag in (0x00020000, 0x02000000, 0x04000000, 0x08000000,
+                     0x10000000, 0x20000000, 0x40000000):
+            cmp = ArgCompare(0, 7, flag, flag)  # SCMP_CMP_MASKED_EQ
+            if lib.seccomp_rule_add_array(ctx, 0x00050000 | errno.EPERM,
+                                          clone, 1, ctypes.byref(cmp)):
+                raise OSError("cannot prohibit nested namespace creation")
         if lib.seccomp_export_bpf(ctx, fd):
             raise OSError("cannot export seccomp filter")
         os.lseek(fd, 0, os.SEEK_SET)
@@ -106,7 +133,7 @@ def make_command(root, workspace, fd, command):
         raise ValueError("absolute sandbox executable required")
     return [
         BWRAP, "--unshare-all", "--unshare-user", "--unshare-net",
-        "--disable-userns", "--cap-drop", "ALL", "--die-with-parent", "--new-session",
+        "--cap-drop", "ALL", "--die-with-parent", "--new-session",
         "--clearenv", "--hostname", "pwf-offline", "--ro-bind", str(root), "/",
         "--bind", str(workspace), "/work", "--proc", "/proc", "--dev", "/dev",
         "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/home",

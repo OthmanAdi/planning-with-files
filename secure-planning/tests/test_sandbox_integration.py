@@ -12,11 +12,16 @@ import unittest
 
 LAUNCHER = Path(__file__).resolve().parents[1] / "offline_sandbox.py"
 PROBE = r"""
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -35,6 +40,15 @@ int main(int argc, char **argv) {
     if (getuid() == 0 || getenv("PWF_TEST_SECRET") != NULL) return 11;
     if (socket(AF_INET, SOCK_STREAM, 0) != -1 || errno != EPERM) return 12;
     if (socket(AF_UNIX, SOCK_STREAM, 0) != -1 || errno != EPERM) return 13;
+    if (unshare(CLONE_NEWUSER) != -1 || errno != EPERM) return 19;
+    if (setns(-1, 0) != -1 || errno != EPERM) return 20;
+    if (syscall(SYS_clone3, NULL, 0) != -1 || errno != ENOSYS) return 21;
+    if (syscall(SYS_clone, CLONE_NEWUSER | SIGCHLD, NULL, NULL, NULL, 0) != -1 || errno != EPERM) return 22;
+    pid_t child = fork();
+    if (child < 0) return 23;
+    if (child == 0) _exit(0);
+    int status;
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status)) return 24;
     fd = open("/host-canary", O_RDONLY);
     if (fd >= 0 || errno != ENOENT) return 14;
     if (argc > 1) {
