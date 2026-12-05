@@ -2,7 +2,7 @@ name: Secure planning Linux
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, security/signed-control-plane]
   push:
     branches: [master, "security/**"]
   workflow_dispatch:
@@ -24,6 +24,7 @@ jobs:
           persist-credentials: false
       - name: Check system runtime
         run: |
+          test "$(id -u)" -ne 0
           /usr/bin/python3 --version
           /usr/bin/openssl version
       - name: Test signed controller and planning profile
