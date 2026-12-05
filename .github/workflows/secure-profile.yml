@@ -1,0 +1,32 @@
+name: Secure planning Linux
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master, "security/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secure-planning-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secure-profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check system runtime
+        run: |
+          /usr/bin/python3 --version
+          /usr/bin/openssl version
+      - name: Test signed controller and planning profile
+        run: /usr/bin/python3 -I -B -m unittest discover -s secure-planning/tests -v
+      - name: Test fork filesystem hardening
+        run: /usr/bin/python3 -I -B -m unittest discover -s tests -p test_fork_hardening.py -v
