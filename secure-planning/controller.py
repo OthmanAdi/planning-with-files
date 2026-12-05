@@ -291,6 +291,25 @@ def check_audit(db, row, anchor=None):
             "generation": row["generation"], "head": row["head"], "entries": count}
 
 
+def export_audit(db, row, anchor):
+    """Return an exact snapshot, bound to an independently supplied current head."""
+    if not SHA.fullmatch(anchor) or anchor != row["head"]:
+        raise ValueError("export requires the exact current external checkpoint")
+    check_audit(db, row, anchor)
+    records = []
+    size = 0
+    for entry in db.execute("SELECT record FROM audit WHERE id=? ORDER BY generation", (row["id"],)):
+        size += len(entry["record"])
+        if size > 24 * 1024 * 1024:
+            raise ValueError("audit export exceeds size limit")
+        records.append(parse_json(entry["record"]))
+    result = {"format": "pwf-audit-export-v1", "head": anchor,
+              "keys": {role: row[role + "_key"].hex()
+                       for role in ("approver", "verifier", "reviewer")},
+              "records": records}
+    return canonical(result)
+
+
 def checkpoint(row, args):
     if args.expect != row["generation"] or args.expect_head != row["head"]:
         raise ValueError("stale generation or external checkpoint")
@@ -316,6 +335,8 @@ def main() -> int:
     sub.add_parser("status")
     audit = sub.add_parser("audit")
     audit.add_argument("--anchor")
+    export = sub.add_parser("export")
+    export.add_argument("--anchor", required=True)
     challenge = sub.add_parser("challenge")
     challenge.add_argument("action", choices=SIGNED)
     challenge.add_argument("--expect", required=True, type=int)
@@ -345,7 +366,7 @@ def main() -> int:
     with closing(sqlite3.connect(uri, uri=True, timeout=3, isolation_level=None)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
-        db.execute("BEGIN" if args.command in {"status", "challenge", "audit"} else "BEGIN IMMEDIATE")
+        db.execute("BEGIN" if args.command in {"status", "challenge", "audit", "export"} else "BEGIN IMMEDIATE")
         initialize(db, args.command)
         if args.command == "register":
             if (not SHA.fullmatch(args.scope_sha256) or len(args.check) > 32
@@ -371,6 +392,9 @@ def main() -> int:
                 if args.anchor is not None and not SHA.fullmatch(args.anchor):
                     raise ValueError("invalid audit anchor")
                 print(json.dumps(check_audit(db, row, args.anchor), sort_keys=True))
+                return 0
+            if args.command == "export":
+                sys.stdout.buffer.write(export_audit(db, row, args.anchor))
                 return 0
             if args.command != "status":
                 checkpoint(row, args)
