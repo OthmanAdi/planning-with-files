@@ -45,7 +45,7 @@
         "guid": "release-and-recovery",
         "status": "active",
         "name": "Recovery testing and release maintenance",
-        "description": "I am requesting US$10,000 once for a maintenance cycle focused on dependable handoffs. I will run the project's six-trial recovery protocol on one pinned Hermes configuration and publish the settings, independent grader results and any failed or inconclusive runs (https://github.com/OthmanAdi/planning-with-files/issues/371). I will also check the released Windows and Linux completion helpers against two real failure cases: an unchecked task in a completed phase and a phase reopened after completion. Contributors will get reproducible cases, a versioned compatibility report and public fixes or issue records for remaining gaps. The results will be open to anyone who uses or builds on the skill.",
+        "description": "Fund a focused maintenance cycle for Planning with Files. I’ll publish six reproducible recovery trials on a pinned Hermes configuration, including failed runs and grader results. I’ll also check the released Windows and Linux helpers against two reported problems: an unchecked task in a completed phase and a phase reopened after completion. Contributors will get a versioned test report, steps to reproduce failures and public fixes or issue records.",
         "amount": 10000,
         "currency": "USD",
         "frequency": "one-time",
