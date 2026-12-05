@@ -1,4 +1,6 @@
-# Secure planning profile v3 (experimental)
+# Secure planning profile (experimental)
+
+V4 adds an authenticated local witness and an offline command runner. See [V4 setup and limitations](V4.md). This document describes the underlying V3 registry and its manual protocol; prefer the V4 online entry point for routine mutations.
 
 Linux, Python 3.10+, and trusted system OpenSSL 3 at `/usr/bin/openssl`.
 This optional profile is separate from the upstream plugin. It has no automatic
