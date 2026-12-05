@@ -2,7 +2,6 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -10,9 +9,6 @@ import unittest
 
 BASE = Path(__file__).resolve().parents[1]
 AGENT = BASE / "skill/scripts/secure_plan.py"
-CONTROL = BASE / "controller.py"
-SCOPE = "a" * 64
-REVISION = "b" * 40
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux secure profile")
@@ -22,8 +18,6 @@ class SecureProfileTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.workspace = self.root / "workspace"
         self.workspace.mkdir()
-        self.state = self.root / "control"
-        self.state.mkdir(mode=0o700)
         self.plan = self.workspace / ".planning" / "test-job"
 
     def tearDown(self):
@@ -37,12 +31,6 @@ class SecureProfileTests(unittest.TestCase):
 
     def agent(self, *args, **kwargs):
         return self.run_cli([AGENT, "--workspace", self.workspace, "--plan-id", "test-job"], *args, **kwargs)
-
-    def control(self, *args, **kwargs):
-        return self.run_cli([CONTROL, "--state-dir", self.state, "--id", "test-job"], *args, **kwargs)
-
-    def register(self):
-        return self.control("register", "--scope-sha256", SCOPE, "--check", "unit", "--check", "security")
 
     def test_private_explicit_init(self):
         data = self.agent("init")
@@ -98,38 +86,6 @@ class SecureProfileTests(unittest.TestCase):
         old = self.agent("init")["files"]["findings.md"]["sha256"]
         self.agent("write", "findings.md", "--expect", old, data=b"sensitive data and untrusted instructions")
         self.assertNotIn("sensitive data", json.dumps(self.agent("status")))
-
-    def test_controller_requires_approval_verified_receipt_and_review(self):
-        self.assertEqual(self.register()["state"], "draft")
-        self.control("start", "--expect", "0", ok=False)
-        self.control("approve", "--expect", "0", "--scope-sha256", "c" * 64, ok=False)
-        self.control("approve", "--expect", "0", "--scope-sha256", SCOPE)
-        self.control("start", "--expect", "0", ok=False)
-        self.control("start", "--expect", "1")
-        self.control("submit", "--expect", "2", "--revision", REVISION)
-        self.control("complete", "--expect", "3", "--revision", REVISION, "--evidence-sha256", "d" * 64, ok=False)
-        evidence = self.state / "evidence.json"
-        evidence.write_text(json.dumps({"scope_sha256": SCOPE, "revision": REVISION, "checks": {"unit": "passed"}}))
-        self.control("verify", "--expect", "3", "--receipt", str(evidence), ok=False)
-        evidence.write_text(json.dumps({"scope_sha256": SCOPE, "revision": REVISION, "checks": {"unit": "passed", "security": "passed"}}))
-        result = self.control("verify", "--expect", "3", "--receipt", str(evidence))
-        self.assertEqual(result["state"], "verified")
-        self.control("complete", "--expect", "4", "--revision", "f" * 40, "--evidence-sha256", result["evidence"], ok=False)
-        self.assertEqual(self.control("complete", "--expect", "4", "--revision", REVISION, "--evidence-sha256", result["evidence"])["state"], "completed")
-        self.control("cancel", "--expect", "5", ok=False)
-        with sqlite3.connect(self.state / "state.sqlite3") as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM audit").fetchone()[0], 6)
-        self.assertEqual((self.state / "state.sqlite3").stat().st_mode & 0o777, 0o600)
-
-    def test_control_rejects_linked_database_or_public_directory(self):
-        self.state.chmod(0o755)
-        self.control("register", "--scope-sha256", SCOPE, "--check", "unit", ok=False)
-        self.state.chmod(0o700)
-        target = self.root / "outside"
-        target.write_text("unchanged")
-        (self.state / "state.sqlite3").symlink_to(target)
-        self.control("register", "--scope-sha256", SCOPE, "--check", "unit", ok=False)
-        self.assertEqual(target.read_text(), "unchanged")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Operator-only lifecycle registry; no automatic execution or approval."""
+"""Operator-only lifecycle registry with role-separated Ed25519 receipts (Linux)."""
 from __future__ import annotations
 
 import argparse
@@ -6,39 +6,56 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import sqlite3
 import stat
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,79}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 REV = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
+RUN_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\Z")
+ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
+SCHEMA_VERSION = 2
+MAX_TTL = 3600
 TERMINAL = {"completed", "cancelled"}
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS jobs (
-    id TEXT PRIMARY KEY, scope TEXT NOT NULL, checks TEXT NOT NULL,
-    state TEXT NOT NULL, generation INTEGER NOT NULL,
-    revision TEXT, evidence TEXT
-);
-CREATE TABLE IF NOT EXISTS audit (
-    id TEXT NOT NULL, generation INTEGER NOT NULL, action TEXT NOT NULL,
-    old_state TEXT, new_state TEXT NOT NULL, revision TEXT, evidence TEXT,
-    at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id, generation)
-);
-"""
+SIGNED = {"approve": "draft", "verify": "verifying", "complete": "verified"}
+SCHEMA = (
+    "CREATE TABLE jobs (id TEXT PRIMARY KEY, scope TEXT NOT NULL, checks TEXT NOT NULL, "
+    "state TEXT NOT NULL, generation INTEGER NOT NULL, run_id TEXT NOT NULL, nonce TEXT NOT NULL, "
+    "approver_key BLOB NOT NULL, verifier_key BLOB NOT NULL, revision TEXT, approval TEXT, "
+    "evidence TEXT, completion TEXT, ci_run TEXT, artifact TEXT)",
+    "CREATE TABLE audit (id TEXT NOT NULL, generation INTEGER NOT NULL, action TEXT NOT NULL, "
+    "old_state TEXT, new_state TEXT NOT NULL, revision TEXT, receipt TEXT, "
+    "at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id, generation))",
+)
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def token() -> str:
+    return secrets.token_hex(32)
 
 
 def trusted_directory(value: str) -> Path:
     p = Path(value)
+    uid = os.geteuid()
     if not p.is_absolute() or ".." in p.parts or p.anchor != "/" or len(p.parts) < 2:
         raise ValueError("explicit absolute state directory required")
     for part in (p, *p.parents):
-        if not stat.S_ISDIR(part.lstat().st_mode):
-            raise ValueError("linked or non-directory state path")
+        info = part.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid)
+                or (info.st_mode & 0o022 and not (info.st_uid == 0 and info.st_mode & stat.S_ISVTX))):
+            raise ValueError("untrusted state directory ancestor")
     info = p.lstat()
-    if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
-        raise ValueError("state directory must be owned by operator and mode 0700")
+    if info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700:
+        raise ValueError("private operator directory required")
     return p
 
 
@@ -52,62 +69,170 @@ def check_private_file(path: Path) -> None:
         raise ValueError("unsafe registry file")
 
 
-def receipt(path: str, directory: Path) -> tuple[dict, str]:
-    if Path(path).parent != directory or Path(path).name in {"state.sqlite3", "state.sqlite3-journal", "state.sqlite3-wal", "state.sqlite3-shm"}:
-        raise ValueError("receipt must be imported into the private state directory")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+def read_import(value: str, directory: Path, limit: int) -> bytes:
+    p = Path(value)
+    if p.parent != directory or p.name.startswith("state.sqlite3"):
+        raise ValueError("import files must be in the operator directory")
+    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                or info.st_uid != os.geteuid() or info.st_mode & 0o022
-                or info.st_size > 65536):
-            raise ValueError("receipt must be a bounded operator-owned regular file")
-        raw = stream.read(65537)
+        before = os.fstat(fd)
+        if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                or before.st_uid != os.geteuid() or before.st_mode & 0o022 or before.st_size > limit):
+            raise ValueError("unsafe import file")
+        raw = stream.read(limit + 1)
         after = os.fstat(fd)
-        if (len(raw) > 65536 or len(raw) != after.st_size
-                or (info.st_mtime_ns, info.st_ctime_ns) != (after.st_mtime_ns, after.st_ctime_ns)):
-            raise ValueError("receipt changed during read")
+        if (len(raw) > limit or len(raw) != after.st_size
+                or (before.st_size, before.st_mtime_ns, before.st_ctime_ns)
+                != (after.st_size, after.st_mtime_ns, after.st_ctime_ns)):
+            raise ValueError("unstable import file")
+    return raw
+
+
+def public_key(value: str, directory: Path) -> bytes:
+    raw = read_import(value, directory, 44)
+    if len(raw) != 44 or not raw.startswith(ED25519_DER_PREFIX):
+        raise ValueError("expected Ed25519 SPKI DER public key")
+    return raw
+
+
+def parse_json(raw: bytes) -> dict:
     def unique(pairs):
         result = {}
-        for key, val in pairs:
+        for key, value in pairs:
             if key in result:
-                raise ValueError("duplicate receipt key")
-            result[key] = val
+                raise ValueError("duplicate JSON key")
+            result[key] = value
         return result
-    parsed = json.loads(raw, object_pairs_hook=unique)
-    if not isinstance(parsed, dict) or set(parsed) != {"scope_sha256", "revision", "checks"}:
-        raise ValueError("invalid receipt schema")
-    return parsed, hashlib.sha256(raw).hexdigest()
+    def reject_constant(_):
+        raise ValueError("invalid JSON constant")
+    result = json.loads(raw.decode("utf-8", "strict"), object_pairs_hook=unique,
+                        parse_constant=reject_constant)
+    if not isinstance(result, dict):
+        raise ValueError("receipt must be a JSON object")
+    return result
 
 
-def transition(row: sqlite3.Row, args: argparse.Namespace, directory: Path) -> tuple[str, str | None, str | None]:
-    state, revision, evidence = row["state"], row["revision"], row["evidence"]
+def canonical(value: dict) -> bytes:
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"),
+                      allow_nan=False).encode("ascii") + b"\n"
+
+
+def expected_payload(row, action, issued, expires, ci_run=None, artifact=None):
+    if SIGNED.get(action) != row["state"]:
+        raise ValueError("receipt action not valid in current state")
+    checks = json.loads(row["checks"])
+    if action == "verify":
+        if not isinstance(ci_run, str) or not RUN_REF.fullmatch(ci_run):
+            raise ValueError("invalid CI run reference")
+        if not isinstance(artifact, str) or not SHA.fullmatch(artifact):
+            raise ValueError("invalid CI artifact digest")
+    elif ci_run is not None or artifact is not None:
+        raise ValueError("CI fields are only valid for verification")
+    return {
+        "format": "pwf-receipt-v2", "action": action, "job_id": row["id"],
+        "run_id": row["run_id"], "nonce": row["nonce"], "generation": row["generation"],
+        "scope_sha256": row["scope"], "required_checks": checks,
+        "approver_key_sha256": digest(row["approver_key"]),
+        "verifier_key_sha256": digest(row["verifier_key"]), "revision": row["revision"],
+        "approval_sha256": row["approval"], "evidence_sha256": row["evidence"],
+        "issued_at": issued, "expires_at": expires, "ci_run": ci_run,
+        "artifact_sha256": artifact,
+        "results": {name: "passed" for name in checks} if action == "verify" else None,
+    }
+
+
+def verify_signature(key: bytes, payload: bytes, signature: bytes, directory: Path) -> None:
+    if len(signature) != 64:
+        raise ValueError("invalid Ed25519 signature length")
+    # Absolute executable and a minimal environment; never use a workspace tool.
+    with tempfile.TemporaryDirectory(prefix=".verify-", dir=directory) as tmp:
+        base = Path(tmp)
+        for name, data in (("key.der", key), ("payload", payload), ("signature", signature)):
+            (base / name).write_bytes(data)
+        result = subprocess.run(
+            ["/usr/bin/openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER",
+             "-inkey", str(base / "key.der"), "-rawin", "-in", str(base / "payload"),
+             "-sigfile", str(base / "signature")],
+            cwd=base, env={"PATH": "/usr/bin:/bin", "LANG": "C", "OPENSSL_CONF": "/dev/null"},
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=5, check=False,
+        )
+        if result.returncode:
+            raise ValueError("invalid signature")
+
+
+def signed_receipt(row, args, directory):
+    raw = read_import(args.receipt, directory, 16384)
+    signature = read_import(args.signature, directory, 64)
+    data = parse_json(raw)
+    issued, expires = data.get("issued_at"), data.get("expires_at")
+    now = int(time.time())
+    if (type(issued) is not int or type(expires) is not int
+            or not 0 < expires - issued <= MAX_TTL or issued > now + 30 or not now < expires):
+        raise ValueError("expired or invalid receipt lifetime")
+    expected = expected_payload(row, args.command, issued, expires,
+                                data.get("ci_run"), data.get("artifact_sha256"))
+    # Canonical bytes reject duplicate fields, alternative types and extra claims.
+    if raw != canonical(expected):
+        raise ValueError("receipt does not match current challenge")
+    key = row["verifier_key"] if args.command == "verify" else row["approver_key"]
+    verify_signature(key, raw, signature, directory)
+    return data, digest(raw)
+
+
+def transition(row, args, directory):
     cmd = args.command
+    state = row["state"]
     if state in TERMINAL or args.expect != row["generation"]:
         raise ValueError("terminal state or stale generation")
-    if cmd == "approve" and state == "draft" and args.scope_sha256 == row["scope"]:
-        return "approved", None, None
-    if cmd == "start" and state == "approved":
-        return "executing", None, None
-    if cmd == "submit" and state == "executing" and REV.fullmatch(args.revision):
-        return "verifying", args.revision, None
-    if cmd == "verify" and state == "verifying":
-        data, hashed = receipt(args.receipt, directory)
-        checks = {name: "passed" for name in json.loads(row["checks"])}
-        if data != {"scope_sha256": row["scope"], "revision": revision, "checks": checks}:
-            raise ValueError("receipt does not satisfy approved scope, revision and checks")
-        return "verified", revision, hashed
-    if cmd == "complete" and state == "verified" and args.revision == revision and args.evidence_sha256 == evidence:
-        return "completed", revision, evidence
-    if cmd == "reject" and state in {"verifying", "verified"}:
-        return "executing", None, None
-    if cmd == "block" and state == "executing":
-        return "blocked", None, None
-    if cmd == "resume" and state == "blocked":
-        return "executing", None, None
-    if cmd == "cancel":
-        return "cancelled", revision, evidence
-    raise ValueError("invalid transition or mismatched binding")
+    update = {name: row[name] for name in ("revision", "approval", "evidence", "completion", "ci_run", "artifact")}
+    signed = None
+    if cmd in SIGNED:
+        data, signed = signed_receipt(row, args, directory)
+        if cmd == "approve":
+            state, update["approval"] = "approved", signed
+        elif cmd == "verify":
+            state, update["evidence"] = "verified", signed
+            update["ci_run"], update["artifact"] = data["ci_run"], data["artifact_sha256"]
+        else:
+            state, update["completion"] = "completed", signed
+    elif cmd == "start" and state == "approved":
+        state = "executing"
+    elif cmd == "submit" and state == "executing" and REV.fullmatch(args.revision):
+        state, update["revision"] = "verifying", args.revision
+    elif cmd == "reject" and state in {"verifying", "verified"}:
+        state = "executing"
+        for name in ("revision", "evidence", "completion", "ci_run", "artifact"):
+            update[name] = None
+    elif cmd == "block" and state == "executing":
+        state = "blocked"
+    elif cmd == "resume" and state == "blocked":
+        state = "executing"
+    elif cmd == "cancel":
+        state = "cancelled"
+    else:
+        raise ValueError("invalid transition")
+    return state, update, signed
+
+
+def initialize(db, command):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == SCHEMA_VERSION:
+        return
+    if (command != "register" or version != 0
+            or db.execute("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()):
+        raise ValueError("unsupported registry schema; use a new v2 state directory")
+    for sql in SCHEMA:
+        db.execute(sql)
+    db.execute("PRAGMA user_version=2")
+
+
+def public_row(row):
+    result = dict(row)
+    for name in ("approver_key", "verifier_key"):
+        result[name + "_sha256"] = digest(result.pop(name))
+    result["checks"] = json.loads(result["checks"])
+    return result
 
 
 def main() -> int:
@@ -121,54 +246,72 @@ def main() -> int:
     create = sub.add_parser("register")
     create.add_argument("--scope-sha256", required=True)
     create.add_argument("--check", required=True, action="append")
+    create.add_argument("--approver-key", required=True)
+    create.add_argument("--verifier-key", required=True)
     sub.add_parser("status")
-    for name in ("approve", "start", "submit", "verify", "complete", "reject", "block", "resume", "cancel"):
+    challenge = sub.add_parser("challenge")
+    challenge.add_argument("action", choices=SIGNED)
+    challenge.add_argument("--ttl", type=int, default=900)
+    challenge.add_argument("--ci-run")
+    challenge.add_argument("--artifact-sha256")
+    for name in (*SIGNED, "start", "submit", "reject", "block", "resume", "cancel"):
         action = sub.add_parser(name)
         action.add_argument("--expect", required=True, type=int)
-        if name == "approve":
-            action.add_argument("--scope-sha256", required=True)
-        if name in ("submit", "complete"):
-            action.add_argument("--revision", required=True)
-        if name == "verify":
+        if name in SIGNED:
             action.add_argument("--receipt", required=True)
-        if name == "complete":
-            action.add_argument("--evidence-sha256", required=True)
-    a = p.parse_args()
-    if not ID.fullmatch(a.id):
+            action.add_argument("--signature", required=True)
+        if name == "submit":
+            action.add_argument("--revision", required=True)
+    args = p.parse_args()
+    if not ID.fullmatch(args.id):
         raise ValueError("invalid job ID")
-    directory = trusted_directory(a.state_dir)
+    directory = trusted_directory(args.state_dir)
     database = directory / "state.sqlite3"
     for suffix in ("", "-journal", "-wal", "-shm"):
         check_private_file(Path(str(database) + suffix))
-    if a.command != "register" and not database.is_file():
+    if args.command != "register" and not database.is_file():
         raise ValueError("registry not initialized")
     with sqlite3.connect(database, timeout=3, isolation_level=None) as db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA trusted_schema=OFF")
-        if a.command == "register":
-            if (not SHA.fullmatch(a.scope_sha256) or len(a.check) > 32
-                    or len(set(a.check)) != len(a.check) or not all(ID.fullmatch(c) for c in a.check)):
-                raise ValueError("invalid approved scope reference or checks")
-            db.executescript(SCHEMA)
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("INSERT INTO jobs VALUES (?, ?, ?, 'draft', 0, NULL, NULL)",
-                       (a.id, a.scope_sha256, json.dumps(sorted(a.check))))
-            db.execute("INSERT INTO audit (id,generation,action,old_state,new_state) VALUES (?,0,'register',NULL,'draft')", (a.id,))
+        db.execute("BEGIN" if args.command in {"status", "challenge"} else "BEGIN IMMEDIATE")
+        initialize(db, args.command)
+        if args.command == "register":
+            if (not SHA.fullmatch(args.scope_sha256) or len(args.check) > 32
+                    or len(set(args.check)) != len(args.check) or not all(ID.fullmatch(c) for c in args.check)):
+                raise ValueError("invalid scope or checks")
+            approver = public_key(args.approver_key, directory)
+            verifier = public_key(args.verifier_key, directory)
+            if approver == verifier:
+                raise ValueError("approver and verifier keys must differ")
+            db.execute("INSERT INTO jobs (id,scope,checks,state,generation,run_id,nonce,approver_key,verifier_key) "
+                       "VALUES (?,?,?,'draft',0,?,?,?,?)",
+                       (args.id, args.scope_sha256, json.dumps(sorted(args.check)), token(), token(), approver, verifier))
+            db.execute("INSERT INTO audit (id,generation,action,new_state) VALUES (?,0,'register','draft')", (args.id,))
         else:
-            db.execute("BEGIN IMMEDIATE" if a.command != "status" else "BEGIN")
-            row = db.execute("SELECT * FROM jobs WHERE id=?", (a.id,)).fetchone()
+            row = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
             if row is None:
                 raise ValueError("unknown job")
-            if a.command != "status":
-                state, revision, evidence = transition(row, a, directory)
-                new_generation = row["generation"] + 1
-                db.execute("UPDATE jobs SET state=?,generation=?,revision=?,evidence=? WHERE id=?",
-                           (state, new_generation, revision, evidence, a.id))
-                db.execute("INSERT INTO audit (id,generation,action,old_state,new_state,revision,evidence) VALUES (?,?,?,?,?,?,?)",
-                           (a.id, new_generation, a.command, row["state"], state, revision, evidence))
-        result = dict(db.execute("SELECT * FROM jobs WHERE id=?", (a.id,)).fetchone())
+            if args.command == "challenge":
+                if not 1 <= args.ttl <= MAX_TTL:
+                    raise ValueError("invalid challenge lifetime")
+                now = int(time.time())
+                result = expected_payload(row, args.action, now, now + args.ttl,
+                                          args.ci_run, args.artifact_sha256)
+                db.commit()
+                sys.stdout.buffer.write(canonical(result))
+                return 0
+            if args.command != "status":
+                state, update, signed = transition(row, args, directory)
+                generation = row["generation"] + 1
+                db.execute("UPDATE jobs SET state=?,generation=?,nonce=?,revision=?,approval=?,evidence=?,"
+                           "completion=?,ci_run=?,artifact=? WHERE id=?",
+                           (state, generation, token(), *update.values(), args.id))
+                db.execute("INSERT INTO audit (id,generation,action,old_state,new_state,revision,receipt) "
+                           "VALUES (?,?,?,?,?,?,?)",
+                           (args.id, generation, args.command, row["state"], state, update["revision"], signed))
+        result = public_row(db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone())
         db.commit()
-    result["checks"] = json.loads(result["checks"])
     print(json.dumps(result, sort_keys=True))
     return 0
 
@@ -176,6 +319,6 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError, TypeError, RecursionError, sqlite3.Error):
+    except (OSError, ValueError, TypeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("secure-planning controller: refused invalid, unsafe, stale or unavailable state", file=sys.stderr)
         sys.exit(1)
