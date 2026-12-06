@@ -157,7 +157,7 @@ gen_nonce() {
 }
 
 # Apply v3 opt-in mode side effects to a plan directory.
-#   $1 = cwd-relative plan dir; dotfiles live directly inside it.
+#   $1 = plan dir; dotfiles live directly inside it.
 #   $2 = plan file path (task_plan.md) used for auto-attestation resolution.
 #   $3 = staging project root for named-plan attestation.
 # No-op when MODE is empty (legacy path stays byte-equivalent to v2.43.0).
@@ -206,7 +206,7 @@ apply_v3_mode() {
                 if [ -f "$candidate" ] && [ -x "$candidate" ]; then py="$candidate"; break; fi
             done
             [ -n "$py" ] || { printf '[planning-with-files] Trusted Python 3 required.\n' >&2; exit 1; }
-            "$py" -I -B - "$_mode_dir" "$MODE" <<'PWF_MODE_PY'
+            "$py" -I -B - "$_mode_dir" "$MODE" "${3:-.}" <<'PWF_MODE_PY'
 import errno
 import os
 import secrets
@@ -215,9 +215,8 @@ import sys
 from contextlib import ExitStack
 
 def run(stack):
-    directory, mode = sys.argv[1:]
-    root = os.path.realpath(os.getcwd())
-    relative = os.path.relpath(os.path.abspath(directory), root)
+    directory, mode, root = sys.argv[1:]
+    relative = os.path.relpath(directory, root)
     if relative == ".." or relative.startswith("../"):
         raise ValueError("outside project")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -321,7 +320,7 @@ PWF_MODE_PY
     fi
 
     if [ "$SLUG_MODE" -eq 1 ]; then
-        if _attest_output="$(CDPATH= cd -- "$3" && PWF_PLAN_ROOT="$PWD" PLAN_ID="${PLAN_ID}" sh "${_attest}" 2>&1)"; then
+        if _attest_output="$(PWF_PLAN_ROOT="$3" PLAN_ID="${PLAN_ID}" sh "${_attest}" 2>&1)"; then
             ATTESTATION_OK=1
             ATTESTATION_REASON=""
             return 0
@@ -541,6 +540,54 @@ create_files_in() (
     fi
 )
 
+publish_named_plan() (
+    set -e  # Bash clears errexit in command substitutions by default.
+    # cd retains the kernel's directory reference across child commands. Check
+    # the physical directory after entering it, including contained symlink
+    # targets. All destination writes and cleanup below are relative to it.
+    physical_project="$(pwd -P)"
+    CDPATH= cd -P -- "$PLAN_ROOT"
+    physical_plans="$(pwd -P)"
+    case "$physical_plans" in
+        "$physical_project"|"${physical_project%/}"/*) ;;
+        *) echo "Error: planning directory is outside the project." >&2; exit 1 ;;
+    esac
+    check_pointer() {
+        if [ -L .active_plan ] || { [ -e .active_plan ] && [ ! -f .active_plan ]; }; then
+            echo "Error: active plan pointer is not a safe file inside the project." >&2
+            exit 1
+        fi
+    }
+    check_pointer
+    # Put the fully prepared plan on the destination filesystem. A same-device
+    # rename makes its contents appear together, including on mounted volumes.
+    transport="$(mktemp -d .init.XXXXXXXX)"
+    trap 'rm -rf -- "$transport"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cp -R "$staged_plan" "$transport/ready"
+    counter=2
+    while ! mkdir "$PLAN_ID" 2>/dev/null; do
+        if [ ! -d "$PLAN_ID" ]; then
+            echo "Error: could not reserve named plan ${PLAN_ID}." >&2
+            exit 1
+        fi
+        PLAN_ID="${BASE_ID}-${counter}"
+        counter=$((counter + 1))
+    done
+    # mkdir reserves this exact name without overwriting an existing plan.
+    # POSIX mv into the parent replaces our empty reservation by rename and
+    # refuses a nonempty directory. No GNU/BSD-specific mv option is needed.
+    if ! mv "$transport/ready" "$transport/$PLAN_ID" || ! mv "$transport/$PLAN_ID" .; then
+        rmdir "$PLAN_ID" 2>/dev/null || true
+        echo "Error: could not publish named plan ${PLAN_ID}." >&2
+        exit 1
+    fi
+    check_pointer
+    printf '%s\n' "$PLAN_ID" > "$transport/.active_plan"
+    mv -f "$transport/.active_plan" .
+    printf '%s\n' "$PLAN_ID"
+)
+
 if [ "$SLUG_MODE" -eq 1 ]; then
     SLUG="$(slugify "$PROJECT_NAME")"
     if [ -z "$SLUG" ]; then
@@ -563,15 +610,10 @@ if [ "$SLUG_MODE" -eq 1 ]; then
     if ! sh "${PLAN_SELECTOR}" --verify-root; then
         exit 1
     fi
-    counter=2
-    while [ -d "${PLAN_ROOT}/${PLAN_ID}" ]; do
-        PLAN_ID="${BASE_ID}-${counter}"
-        counter=$((counter + 1))
-    done
-    PLAN_DIR="${PLAN_ROOT}/${PLAN_ID}"
-    # The resolver scans direct children for task_plan.md. Prepare the complete
-    # directory under a hidden root, including the requested mode and digest.
-    stage_root="$(mktemp -d .planning/.init.XXXXXXXX)"
+    # Prepare in the operating system's private temporary directory while
+    # retaining the original cwd for tools resolved through a relative PATH.
+    # In particular, .planning is never traversed for this staging or cleanup.
+    stage_root="$(mktemp -d /tmp/pwf-init.XXXXXXXX)"
     trap 'rm -rf -- "$stage_root"' EXIT
     trap 'exit 1' HUP INT TERM
     staged_plan="$stage_root/.planning/$PLAN_ID"
@@ -581,29 +623,18 @@ if [ "$SLUG_MODE" -eq 1 ]; then
     create_files_in "$staged_plan" >/dev/null
     inherit_root_mode
     apply_v3_mode "$staged_plan" "$staged_plan/task_plan.md" "$stage_root"
-    # Give mv the parent destination, so a racing directory can never receive
-    # the staging directory as a child. Some mv versions skip -n with status 0.
-    if ! mv -n "$staged_plan" "$PLAN_ROOT/" || [ -d "$staged_plan" ]; then
-        echo "Error: could not publish named plan ${PLAN_ID}; retry initialization." >&2
-        exit 1
-    fi
+    PLAN_ID="$(publish_named_plan)"
+    PLAN_DIR="$PLAN_ROOT/$PLAN_ID"
     echo "PLAN_ID=$PLAN_ID"
     for filename in task_plan.md findings.md progress.md; do
         echo "Created $PLAN_DIR/$filename"
     done
-    # Reuse the selector's contained, atomic pointer replacement. Direct shell
-    # redirection would truncate a pre-existing hardlink and could overwrite a
-    # different file that shares the same inode.
-    if ! sh "${PLAN_SELECTOR}" "${PLAN_ID}" >/dev/null; then
-        echo "Error: could not safely update ${PLAN_ROOT}/.active_plan." >&2
-        exit 1
-    fi
     echo ""
     echo "Active plan recorded: ${PLAN_ROOT}/.active_plan"
     echo "Pin this terminal to the plan for parallel sessions:"
     echo "  export PLAN_ID=$PLAN_ID"
     if [ -n "$MODE" ]; then
-        print_v3_mode_status "${PLAN_DIR}"
+        print_v3_mode_status "$staged_plan"
     fi
 else
     PROJECT_NAME="${PROJECT_NAME:-project}"
