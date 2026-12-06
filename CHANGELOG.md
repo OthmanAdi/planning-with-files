@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.29.5] - 2026-12-05
+
+### Fixed
+
+- Corrected the skill guide’s description of how the injector frames plan content and verifies the saved digest. The Stop gate checks phase and progress state (#401).
+
+### Thanks
+
+- @NginxL traced the framing and hashing behavior and corrected the outdated documentation (PR #401).
+
 ## [3.29.4] - 2026-12-03
 
 ### Fixed

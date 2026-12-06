@@ -1,0 +1,58 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.0.json",
+  "version": "v1.1.0",
+  "entity": {
+    "type": "individual",
+    "role": "maintainer",
+    "name": "Ahmad Othman Adi",
+    "email": "ahmadothmanadi@gmail.com",
+    "description": "I maintain Planning with Files and teach applied AI and software development in Berlin. My work on the project includes reviewing contributions, maintaining the coding-agent integrations and publishing reproducible evaluations.",
+    "webpageUrl": {
+      "url": "https://github.com/OthmanAdi"
+    }
+  },
+  "projects": [
+    {
+      "guid": "planning-with-files",
+      "name": "Planning with Files",
+      "description": "When a coding session ends halfway through a change, the next developer needs to know what was tested and what still needs checking. Planning with Files keeps those decisions in three readable Markdown files alongside the code. A teammate can open the same files or resume with a different coding agent. A contributor reported a concrete failure: a phase marked complete could still contain an unchecked task. Release v3.29.4 now identifies the first open item.\n\nOn 5 December 2026, Skills.sh listed 50.7K installs of the main skill (https://skills.sh/othmanadi/planning-with-files/planning-with-files). The GitHub repository had 28,370 stars and 2,346 forks. GitHub recorded 5,135 unique repository visitors from 21 November through 4 December 2026 UTC. These measures describe different kinds of reach. For an example of reuse, CCteam Creator credits this project's three-file handoff pattern: https://github.com/jessepwj/CCteam-creator.",
+      "webpageUrl": {
+        "url": "https://github.com/OthmanAdi/planning-with-files"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/OthmanAdi/planning-with-files"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "developer-tools",
+        "testing",
+        "documentation"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank-transfer",
+        "type": "bank",
+        "description": "Contact the maintainer to arrange a grant payment and the required documentation privately."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "release-and-recovery",
+        "status": "active",
+        "name": "Recovery testing and release maintenance",
+        "description": "Fund a focused maintenance cycle for Planning with Files. I’ll publish six reproducible recovery trials on a pinned Hermes configuration, including failed runs and grader results. I’ll also check the released Windows and Linux helpers against two reported problems: an unchecked task in a completed phase and a phase reopened after completion. Contributors will get a versioned test report, steps to reproduce failures and public fixes or issue records.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      }
+    ]
+  }
+}
