@@ -1,0 +1,28 @@
+# Tessl Skill Review & Optimize â€” runs on PRs that change any SKILL.md.
+# Posts scores and AI-suggested improvements as a single PR comment.
+# Maintainers can comment /apply-optimize to commit the suggestions automatically.
+# Docs: https://github.com/tesslio/skill-review-and-optimize
+name: Tessl Skill Review & Optimize
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "**/SKILL.md"
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: tesslio/skill-review-and-optimize@90e919d50ecb2dd11e07d69ef1440e7b2716189b
+        with:
+          optimize: true
+          tessl-token: ${{ secrets.TESSL_API_TOKEN }}
+          # Optional quality gate (off by default):
+          # fail-threshold: 70
