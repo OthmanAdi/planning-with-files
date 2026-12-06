@@ -9,7 +9,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master, security/signed-control-plane]
+    branches: [master]
   workflow_dispatch:
 
 permissions:

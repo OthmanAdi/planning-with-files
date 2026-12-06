@@ -2,9 +2,9 @@ name: Secure planning Linux
 
 on:
   pull_request:
-    branches: [master, security/signed-control-plane]
+    branches: [master]
   push:
-    branches: [master, "security/**"]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
