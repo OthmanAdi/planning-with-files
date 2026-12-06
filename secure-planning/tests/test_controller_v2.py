@@ -287,6 +287,15 @@ class ControllerTests(unittest.TestCase):
         self.control("status", ok=False)
         self.assertEqual(dbfile.read_bytes(), original)
 
+    def test_unversioned_user_table_with_sqlite_prefix_is_preserved(self):
+        dbfile = self.state / "state.sqlite3"
+        with sqlite3.connect(dbfile) as db:
+            db.execute("CREATE TABLE sqliteCache (id INTEGER)")
+        dbfile.chmod(0o600)
+        original = dbfile.read_bytes()
+        self.register(ok=False)
+        self.assertEqual(dbfile.read_bytes(), original)
+
     def test_rejects_links_permissions_and_untrusted_ancestors(self):
         self.state.chmod(0o755)
         self.register(ok=False)

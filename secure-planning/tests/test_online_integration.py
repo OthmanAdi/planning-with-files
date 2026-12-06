@@ -153,10 +153,17 @@ class OnlineIntegration(unittest.TestCase):
             client.settimeout(5)
             client.connect(str(self.endpoint))
             # Root harness is not the enrolled controller UID.
-            client.shutdown(socket.SHUT_WR)
+            request = json.dumps({"op": "get", "repo": REPO, "id": "job"}).encode("ascii")
+            try:
+                client.sendall(request)
+                client.shutdown(socket.SHUT_WR)
+            except BrokenPipeError:
+                # The witness can send its denial before we finish the write.
+                pass
             with client.makefile("rb") as stream:
-                reply = stream.read(1025)
+                reply = stream.readline(1025)
             self.assertLessEqual(len(reply), 1024)
+            self.assertTrue(reply.endswith(b"\n"))
             self.assertEqual(json.loads(reply), {"ok": False})
         self.online("approve", *self.sign(self.online("challenge", "approve", raw=True), "approver"))
         self.online("start")
@@ -167,6 +174,17 @@ class OnlineIntegration(unittest.TestCase):
         result = self.online("complete", *self.sign(self.online("challenge", "complete", raw=True), "reviewer"))
         self.assertEqual(result["state"], "completed")
         self.assertEqual(self.witness_state()["head"], result["head"])
+        self.assertIsNone(self.witness_state()["pending"])
+        self.online("cancel", ok=False)
+        self.assertEqual(self.online("status")["head"], result["head"])
+        self.assertIsNone(self.witness_state()["pending"])
+
+    def test_second_cancel_preserves_witness_checkpoint(self):
+        self.register()
+        cancelled = self.online("cancel")
+        self.assertEqual(cancelled["state"], "cancelled")
+        self.online("cancel", ok=False)
+        self.assertEqual(self.online("status")["head"], cancelled["head"])
         self.assertIsNone(self.witness_state()["pending"])
 
     def test_controller_rollback_refused(self):

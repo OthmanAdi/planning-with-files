@@ -5,8 +5,10 @@ import json
 import os
 from pathlib import Path
 import random
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
 
@@ -147,7 +149,9 @@ class MCPTests(unittest.TestCase):
                 mcp.decode(raw)
         self.assertIn("error", self.session.handle({"jsonrpc": "2.0", "id": True, "method": "ping"}))
 
-    def test_seeded_malformed_requests_never_execute(self):
+    @patch.object(mcp.subprocess, "run")
+    def test_seeded_malformed_requests_never_execute(self, run):
+        self.session = mcp.Session(self.config)
         self.ready()
         rng = random.Random(20261205)
         for i in range(500):
@@ -155,11 +159,19 @@ class MCPTests(unittest.TestCase):
             data = {"jsonrpc": "2.0", "id": i, "method": "tools/call",
                     "params": {"name": "offline_exec", "arguments": {"argv": rng.choice(
                         [None, True, [], ["/bin/echo", i], ["relative"], ["/bin/echo", "\x00"]])}}}
-            before = len(self.calls)
             result = self.session.handle(data)
             self.assertTrue(result["result"]["isError"])
-            # invoke reaches only build_call, which refuses before subprocess.
-            self.assertEqual(len(self.calls), before + 1)
+        run.assert_not_called()
+
+        def return_status(argv, *, stdout, **kwargs):
+            stdout.write(b'{"kind":"untrusted-data-metadata"}')
+            return subprocess.CompletedProcess(argv, 0)
+
+        run.side_effect = return_status
+        result = self.call("tools/call", {"name": "plan_status"})
+        self.assertFalse(result["result"]["isError"])
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][-1], "status")
 
 
 if __name__ == "__main__":
