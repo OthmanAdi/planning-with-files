@@ -1,4 +1,4 @@
-# Tessl Skill Review & Optimize â€” runs on PRs that change any SKILL.md.
+# Tessl Skill Review & Optimize, runs on PRs that change any SKILL.md.
 # Posts scores and AI-suggested improvements as a single PR comment.
 # Maintainers can comment /apply-optimize to commit the suggestions automatically.
 # Docs: https://github.com/tesslio/skill-review-and-optimize

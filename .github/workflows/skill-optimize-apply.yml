@@ -1,4 +1,4 @@
-# Apply Skill Optimization â€” triggered when a maintainer comments /apply-optimize on a PR.
+# Apply Skill Optimization, triggered when a maintainer comments /apply-optimize on a PR.
 # Commits the AI-suggested SKILL.md improvements from the review step directly to the branch.
 # Docs: https://github.com/tesslio/skill-review-and-optimize
 name: Apply Skill Optimization
