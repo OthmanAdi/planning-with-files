@@ -548,7 +548,13 @@ publish_named_plan() (
     physical_project="$(pwd -P)"
     remaining="${PATH:-}:"
     PATH=/usr/bin:/bin
-    while [ -n "$remaining" ]; do
+    have_publication_tools() {
+        for utility in mktemp cp mkdir mv rmdir rm; do
+            command -v "$utility" >/dev/null 2>&1 || return 1
+        done
+        return 0
+    }
+    while [ -n "$remaining" ] && ! have_publication_tools; do
         entry="${remaining%%:*}"
         remaining="${remaining#*:}"
         case "$entry" in /*) ;; *) continue ;; esac
@@ -579,12 +585,10 @@ publish_named_plan() (
         fi
     }
     check_pointer
-    # Put the fully prepared plan on the destination filesystem. A same-device
-    # rename makes its contents appear together, including on mounted volumes.
-    transport="$(mktemp -d .init.XXXXXXXX)"
-    trap 'rm -rf -- "$transport"' EXIT
+    reserved=""
+    pointer_stage="$(mktemp -d .init.XXXXXXXX)"
+    trap 'rm -rf -- "$pointer_stage"; if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi' EXIT
     trap 'exit 1' HUP INT TERM
-    cp -R "$staged_plan" "$transport/ready"
     counter=2
     while ! mkdir "$PLAN_ID" 2>/dev/null; do
         if [ ! -d "$PLAN_ID" ]; then
@@ -594,17 +598,41 @@ publish_named_plan() (
         PLAN_ID="${BASE_ID}-${counter}"
         counter=$((counter + 1))
     done
-    # mkdir reserves this exact name without overwriting an existing plan.
-    # POSIX mv into the parent replaces our empty reservation by rename and
-    # refuses a nonempty directory. No GNU/BSD-specific mv option is needed.
-    if ! mv "$transport/ready" "$transport/$PLAN_ID" || ! mv "$transport/$PLAN_ID" .; then
-        rmdir "$PLAN_ID" 2>/dev/null || true
-        echo "Error: could not publish named plan ${PLAN_ID}." >&2
-        exit 1
-    fi
+    # Keep the exclusive directory in place. Replacing an empty reservation
+    # can briefly free its name and let another initializer claim the same ID.
+    reserved="$PLAN_ID"
+    (
+        CDPATH= cd -P -- "$PLAN_ID"
+        [ "$(pwd -P)" = "${physical_plans%/}/$PLAN_ID" ] || exit 1
+        pending="$(mktemp -d .init.XXXXXXXX)"
+        published=""
+        cleanup_files() {
+            if [ ! -f task_plan.md ]; then
+                for file in $published; do rm -f -- "$file"; done
+            fi
+            rm -rf -- "$pending"
+        }
+        trap cleanup_files EXIT
+        trap 'exit 1' HUP INT TERM
+        # The source can be on a different filesystem. Copy privately first,
+        # then publish local files by rename. The resolver discovers the plan
+        # only when the complete task_plan.md arrives last.
+        cp -R "$staged_plan" "$pending/ready"
+        for file in findings.md progress.md .mode .nonce .stop_blocks .attestation task_plan.md; do
+            source_file="$pending/ready/$file"
+            [ -f "$source_file" ] || continue
+            if ! mv -i "$source_file" . </dev/null || [ -e "$source_file" ]; then
+                echo "Error: could not publish $file in named plan ${PLAN_ID}." >&2
+                exit 1
+            fi
+            published="$published $file"
+        done
+        [ -f task_plan.md ] || exit 1
+    )
+    reserved=""
     check_pointer
-    printf '%s\n' "$PLAN_ID" > "$transport/.active_plan"
-    mv -f "$transport/.active_plan" .
+    printf '%s\n' "$PLAN_ID" > "$pointer_stage/.active_plan"
+    mv -f "$pointer_stage/.active_plan" .
     printf '%s\n' "$PLAN_ID"
 )
 
