@@ -452,6 +452,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.30.0** | Hardens Unix planning-file writes and adds an experimental, opt-in Linux profile with signed approvals, isolated commands, and audit export (PR #402). |
 | **v3.29.5** | Corrects the skill guide’s explanation of plan framing, snapshot verification and the Stop gate (PR #401). |
 | **v3.29.4** | Unchecked tasks keep their phase open. Updates the Pi, OpenCode and DeepSeek dependencies (#399, #400). |
 | **v3.29.3** | The Stop gate recognizes solo progress log updates and team ledger entries. Completing a phase renews the gate budget (PRs #396, #397). |

@@ -4,13 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.30.0] - 2026-12-06
+
+### Added
+
+- Added an experimental, opt-in Linux planning profile with isolated command execution, signed approvals, an independent witness, and audit export ([#402](https://github.com/OthmanAdi/planning-with-files/pull/402)).
+
 ### Security
 
-- Hardened Unix plan initialization, snapshot handling, and ledger writes. Added an opt-in Linux profile for isolated commands, signed approvals, and audit export (#402).
+- Hardened Unix plan initialization, snapshot handling, and ledger writes. Named plans are selected after their files and mode are ready. Failed ledger appends report the error and release a new ledger slot when rollback succeeds.
+- Restricted the Tessl apply command to users with repository write access and open feature branches in the same repository.
 
 ### Thanks
 
-- @m3asmi contributed the filesystem fixes, the experimental Linux profile, and its tests (PR #402).
+- @m3asmi contributed the filesystem hardening, the experimental Linux profile, and its tests ([PR #402](https://github.com/OthmanAdi/planning-with-files/pull/402)).
 
 ## [3.29.5] - 2026-12-05
 
