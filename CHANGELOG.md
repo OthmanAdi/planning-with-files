@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security
+
+- Hardened Unix plan initialization, snapshot handling, and ledger writes. Added an opt-in Linux profile for isolated commands, signed approvals, and audit export (#402).
+
+### Thanks
+
+- @m3asmi contributed the filesystem fixes, the experimental Linux profile, and its tests (PR #402).
+
 ## [3.29.5] - 2026-12-05
 
 ### Fixed
