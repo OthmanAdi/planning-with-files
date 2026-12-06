@@ -98,30 +98,43 @@ class InitPublicationTests(unittest.TestCase):
         self.assertTrue((plan / ".attestation").is_file())
         self.assertEqual([str(project.resolve())], hash_log.read_text().splitlines())
 
-    def test_concurrent_publication_uses_system_tools_and_distinct_ids(self):
+    def test_publication_path_keeps_external_profiles_and_excludes_project_entries(self):
+        project = self.root / "project"
+        local_tools = project / "tools"
+        local_tools.mkdir(parents=True)
+        alias = self.root / "linked-tools"
+        alias.symlink_to(local_tools, target_is_directory=True)
+        profile = self.root / "external profile"
+        profile.mkdir()
+        entries = [str(profile), str(local_tools), str(alias), "tools", "", os.environ["PATH"]]
+        result = subprocess.run(
+            [shutil.which("sh"), "-x", str(INIT), "Path check"], cwd=project,
+            env={**self.env, "PATH": ":".join(entries)}, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        # Inspect the publisher's final PATH assignment. This works even on
+        # hosts that already supply every required utility in their system bin.
+        assignments = []
+        for line in result.stderr.splitlines():
+            statement = line.lstrip("+ ").strip("'")
+            if statement.startswith("PATH="):
+                assignments.append(statement[len("PATH="):].strip("'"))
+        self.assertTrue(assignments)
+        chosen = assignments[-1].split(":")
+        self.assertIn(str(profile.resolve()), chosen)
+        for excluded in (str(local_tools), str(alias), "tools", ""):
+            self.assertNotIn(excluded, chosen)
+
+    def test_concurrent_named_plans_keep_distinct_ids(self):
         from concurrent.futures import ThreadPoolExecutor
 
         project = self.root / "project"
         project.mkdir()
-        tools = self.root / "tools"
-        tools.mkdir()
-        log = self.root / "mv-calls"
-        shim = tools / "mv"
-        shim.write_text(
-            '#!/bin/sh\nprintf "called\\n" >> "$PWF_TEST_LOG"\n'
-            'exec "$PWF_TEST_MV" "$@"\n'
-        )
-        shim.chmod(0o700)
-        if not os.access(shim, os.X_OK):
-            self.skipTest("fixture directory is mounted noexec")
-        env = dict(PATH=str(tools) + ":" + os.environ["PATH"], PWF_TEST_MV=shutil.which("mv"),
-                   PWF_TEST_LOG=str(log))
         with ThreadPoolExecutor(max_workers=4) as executor:
-            runs = [executor.submit(self.run_init, "Same", cwd=project, **env) for _ in range(4)]
+            runs = [executor.submit(self.run_init, "Same", cwd=project) for _ in range(4)]
             for run in runs:
                 result = run.result()
                 self.assertEqual(0, result.returncode, result.stderr)
-        self.assertFalse(log.exists(), "publication looked up mv through the caller's PATH")
         planning = project / ".planning"
         plans = sorted(planning.glob("*/task_plan.md"))
         self.assertEqual(4, len(plans))

@@ -542,13 +542,30 @@ create_files_in() (
 
 publish_named_plan() (
     set -e  # Bash clears errexit in command substitutions by default.
-    # Changing cwd must not redirect a relative PATH entry into a plan.
+    # Keep system tools first and allow absolute external tool profiles (e.g.
+    # Nix). Relative entries change meaning after cd; project directories and
+    # symlinks into them must never supply publication or cleanup utilities.
+    physical_project="$(pwd -P)"
+    remaining="${PATH:-}:"
     PATH=/usr/bin:/bin
+    while [ -n "$remaining" ]; do
+        entry="${remaining%%:*}"
+        remaining="${remaining#*:}"
+        case "$entry" in /*) ;; *) continue ;; esac
+        case ":$PATH:" in *":$entry:"*) continue ;; esac
+        physical_entry="$(CDPATH= cd -P -- "$entry" 2>/dev/null && pwd -P)" || continue
+        case "$physical_entry" in
+            ""|*:*|"$physical_project"|"${physical_project%/}"/*) continue ;;
+        esac
+        case ":$PATH:" in
+            *":$physical_entry:"*) ;;
+            *) PATH="$PATH:$physical_entry" ;;
+        esac
+    done
     export PATH
     # cd retains the kernel's directory reference across child commands. Check
     # the physical directory after entering it, including contained symlink
     # targets. All destination writes and cleanup below are relative to it.
-    physical_project="$(pwd -P)"
     CDPATH= cd -P -- "$PLAN_ROOT"
     physical_plans="$(pwd -P)"
     case "$physical_plans" in
