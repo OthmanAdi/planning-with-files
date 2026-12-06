@@ -590,13 +590,19 @@ publish_named_plan() (
     trap 'rm -rf -- "$pointer_stage"; if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi' EXIT
     trap 'exit 1' HUP INT TERM
     counter=2
+    retry_missing=1
     while ! mkdir "$PLAN_ID" 2>/dev/null; do
-        if [ ! -d "$PLAN_ID" ]; then
+        if [ -d "$PLAN_ID" ]; then
+            PLAN_ID="${BASE_ID}-${counter}"
+            counter=$((counter + 1))
+            retry_missing=1
+        elif [ "$retry_missing" -eq 1 ] && [ ! -e "$PLAN_ID" ] && [ ! -L "$PLAN_ID" ]; then
+            # A concurrent initializer may have released its failed reservation.
+            retry_missing=0
+        else
             echo "Error: could not reserve named plan ${PLAN_ID}." >&2
             exit 1
         fi
-        PLAN_ID="${BASE_ID}-${counter}"
-        counter=$((counter + 1))
     done
     # Keep the exclusive directory in place. Replacing an empty reservation
     # can briefly free its name and let another initializer claim the same ID.
