@@ -405,8 +405,13 @@ def run(stack):
         raise ValueError("ledger entry too large")
     if len(data) > remaining:
         raise SystemExit("[ledger] Plan capacity reached (8 MiB). See the legacy ledger rollover in docs/legacy-ledger-rollover.md.")
-    fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | FLAGS, 0o600,
-                 dir_fd=directory)
+    # Under the plan lock, an absent name must be created exclusively. A
+    # changed directory entry makes the scan stale; let the caller retry.
+    created = name not in names
+    flags = os.O_WRONLY | os.O_APPEND | FLAGS
+    if created:
+        flags |= os.O_CREAT | os.O_EXCL
+    fd = os.open(name, flags, 0o600, dir_fd=directory)
     stack.callback(os.close, fd)
     info = checked(fd, directory, name)
     if info.st_size + len(data) > MAX_FILE:
@@ -415,14 +420,18 @@ def run(stack):
         raise SystemExit("[ledger] Agent ledger capacity reached (256 KiB). "
                          "Keep this ledger and retry with an unused --agent name.")
     # Existing files may have been created with a permissive umask.
-    os.fchmod(fd, 0o600)
+    if not created:
+        os.fchmod(fd, 0o600)
     before = info.st_size
     try:
         if os.write(fd, data) != len(data):
             raise OSError("short ledger write")
         os.fsync(fd)
     except OSError:
+        checked(fd, directory, name)
         os.ftruncate(fd, before)
+        if created and before == 0 and checked(fd, directory, name).st_size == 0:
+            os.unlink(name, dir_fd=directory)
         raise
     return "[ledger] tick {} -> {} (event={} agent={})\n".format(
         tick + 1, os.path.join(plan, name), event, agent)

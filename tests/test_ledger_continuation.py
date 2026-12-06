@@ -76,6 +76,37 @@ def test_history_above_combined_budget_directs_operator_to_rollover(tmp_path):
 
 
 @unix
+@pytest.mark.parametrize(("original", "next_tick"), [(None, 32), (b"", 31), (b'{"tick":100}\n', 101)])
+def test_fsync_failure_restores_ledger_and_free_slot(tmp_path, original, next_tick):
+    ledger = tmp_path / "ledger-main.jsonl"
+    if original is not None:
+        ledger.write_bytes(original)
+    # Use 31 slots, including the target if it already exists.
+    for number in range(31 - int(original is not None)):
+        (tmp_path / f"ledger-{number}.jsonl").write_text(json.dumps({"tick": number + 1}) + "\n")
+
+    # Run the shipped helper in an isolated interpreter with a failing sync.
+    helper = SCRIPT.read_text().split("<<'PWF_LEDGER_PY'\n", 1)[1].split("\nPWF_LEDGER_PY", 1)[0]
+    driver = ("import sys\nfrom unittest.mock import patch\n"
+              "with patch('os.fsync', side_effect=OSError('simulated sync failure')):\n"
+              "    exec(sys.stdin.read())")
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", driver, ".", str(tmp_path), "main", "note", "entry", "", ""],
+        cwd=tmp_path, env={**os.environ, "PWF_PLAN_ROOT": ""}, input=helper, text=True,
+        capture_output=True, timeout=15,
+    )
+    assert result.returncode != 0
+    assert "Refused" in result.stderr
+    if original is None:
+        assert not ledger.exists()
+    else:
+        assert ledger.read_bytes() == original
+    assert append(tmp_path, "--agent", "next").returncode == 0
+    row = json.loads((tmp_path / "ledger-next.jsonl").read_text())
+    assert row["tick"] == next_tick
+
+
+@unix
 def test_status_pipe_failure_does_not_invalidate_commit(tmp_path):
     read_fd, write_fd = os.pipe()
     os.close(read_fd)
