@@ -284,7 +284,7 @@ SUMMARY="$(printf '%s' "${SUMMARY}" | cut -c1-200)"
 SUMMARY="$(utf8_trim_incomplete "${SUMMARY}")"
 
 PLAN_DIR="$(resolve_plan_dir)" || {
-    printf "[ledger-append] An explicit PLAN_ID or PWF_PLAN_ROOT did not resolve to a plan directory; nothing was written and no other plan was substituted.\n" >&2
+    printf "[ledger-append] Plan selection was ambiguous or the selected plan could not be found. Set PLAN_ID or PWF_PLAN_ROOT to select a valid plan. Nothing was written.\n" >&2
     exit 1
 }
 LEDGER_FILE="${PLAN_DIR}/ledger-${AGENT}.jsonl"
