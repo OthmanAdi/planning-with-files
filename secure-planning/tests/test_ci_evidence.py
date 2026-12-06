@@ -147,6 +147,22 @@ class EvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.collect(now=NOW + 7200)
 
+    def test_optional_workflow_references_across_responses(self):
+        expected = self.collect()
+        exact = self.responses[self.prefix + "/attempts/1"]
+        del exact["referenced_workflows"]
+        self.assertEqual(self.collect(), expected)
+        exact["referenced_workflows"] = None
+        self.assertEqual(self.collect(), expected)
+        del self.responses[self.prefix]["referenced_workflows"]
+        with self.assertRaisesRegex(ValueError, "no response reported workflow references"):
+            self.collect()
+
+    def test_run_expires_during_collection(self):
+        with patch.object(ci.time, "time", side_effect=[NOW, NOW, NOW + 7200]):
+            with self.assertRaisesRegex(ValueError, "CI run expired"):
+                ci.collect(FakeAPI(self.responses), self.policy, RUN_ID, ATTEMPT)
+
     def test_latest_attempt_changed_while_collecting(self):
         class RacingAPI(FakeAPI):
             def get(self, suffix):

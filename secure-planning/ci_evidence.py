@@ -179,7 +179,7 @@ def run_summary(run, p, run_id, attempt, now):
                 and repository["id"] == p["repository_id"]
                 and isinstance(repository.get("full_name"), str)
                 and "github.com/" + repository["full_name"].lower() == p["repo"], "CI repository mismatch")
-    require(run.get("referenced_workflows") == [], "reusable or unreported workflows not supported")
+    require(run.get("referenced_workflows") in (None, []), "reusable workflows not supported")
     started = timestamp(run.get("run_started_at"))
     updated = timestamp(run.get("updated_at"))
     require(started <= updated <= now + 30 and now - updated <= p["max_run_age_seconds"],
@@ -288,16 +288,26 @@ def job_results(response, p, run_id, attempt, run):
 
 def collect(api, p, run_id, attempt, now=None):
     require(number(run_id) and number(attempt), "invalid run or attempt")
-    now = time.time() if now is None else now
+    references_reported = False
+
+    def read_run(endpoint):
+        nonlocal references_reported
+        response = api.get(endpoint)
+        summary = run_summary(response, p, run_id, attempt, time.time() if now is None else now)
+        if response.get("referenced_workflows") == []:
+            references_reported = True
+        return summary
+
     prefix = f"/actions/runs/{run_id}"
-    latest = run_summary(api.get(prefix), p, run_id, attempt, now)
+    latest = read_run(prefix)
     base = prefix + f"/attempts/{attempt}"
-    exact = run_summary(api.get(base), p, run_id, attempt, now)
+    exact = read_run(base)
     require(latest == exact, "attempt changed or inconsistent metadata")
     files = source_pins(api, p)
     checks = job_results(api.get(base + "/jobs?per_page=100&page=1"), p, run_id, attempt, exact)
-    require(latest == run_summary(api.get(prefix), p, run_id, attempt, now),
+    require(latest == read_run(prefix),
             "run changed during evidence collection")
+    require(references_reported, "no response reported workflow references for this attempt")
     return canonical({"format": "pwf-ci-evidence-v1", "policy_sha256": sha(canonical(p)),
                       "repo": p["repo"], "ci_run": ci_ref(p, run_id, attempt),
                       "run": exact, "files": files, "checks": checks})

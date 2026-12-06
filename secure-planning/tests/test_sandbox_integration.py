@@ -24,6 +24,7 @@ PROBE = r"""
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
     int fd;
@@ -55,8 +56,8 @@ int main(int argc, char **argv) {
         fd = open(argv[1], O_RDONLY);
         if (fd >= 0) return 15;
     }
-    fd = open("/bin/not-writable", O_CREAT|O_WRONLY, 0600);
-    if (fd >= 0) return 16;
+    struct statvfs bin_mount;
+    if (statvfs("/bin", &bin_mount) != 0 || !(bin_mount.f_flag & ST_RDONLY)) return 16;
     fd = open("/work/probe.out", O_CREAT|O_WRONLY|O_TRUNC, 0600);
     if (fd < 0) return 17;
     if (write(fd, "ok\n", 3) != 3) return 18;
@@ -124,6 +125,9 @@ class SandboxIntegration(unittest.TestCase):
         self.assertNotEqual(self.run_sandbox("/bin/probe", rootfs=self.workspace).returncode, 0)
         self.assertNotEqual(self.run_sandbox("/bin/probe", rootfs="/").returncode, 0)
         self.assertNotEqual(self.run_sandbox("probe").returncode, 0)
+        marker = self.workspace / "host-fallback"
+        self.assertNotEqual(self.run_sandbox("/usr/bin/touch", marker, workspace=link).returncode, 0)
+        self.assertFalse(marker.exists())
         self.assertFalse((self.workspace / "probe.out").exists())
 
     def test_workspace_preflight_refuses_unsafe_inodes(self):

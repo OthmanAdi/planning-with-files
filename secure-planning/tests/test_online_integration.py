@@ -56,26 +56,46 @@ class OnlineIntegration(unittest.TestCase):
             os.chown(public, self.operator.pw_uid, self.operator.pw_gid)
             public.chmod(0o600)
             self.keys[role] = (private, public)
+        self.start_server()
+
+    def start_server(self):
         self.server = subprocess.Popen(
             self.command("online.py", "serve", "--socket", self.endpoint,
                          "--state-dir", self.witness_dir, "--controller-uid", self.operator.pw_uid),
             **self.as_user(self.witness), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE)
-        self.addCleanup(self.stop_server)
+        self.addCleanup(self.stop_server, self.server)
         deadline = time.monotonic() + 5
-        while not self.endpoint.exists() and time.monotonic() < deadline:
+        while time.monotonic() < deadline:
             self.assertIsNone(self.server.poll(), "witness failed to start")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(.2)
+                try:
+                    probe.connect(str(self.endpoint))
+                except (FileNotFoundError, ConnectionRefusedError):
+                    pass
+                else:
+                    break
             time.sleep(.02)
-        self.assertTrue(self.endpoint.exists())
+        else:
+            self.fail("witness did not listen within five seconds")
 
-    def stop_server(self):
-        if self.server.poll() is None:
-            self.server.terminate()
+    def stop_server(self, server=None):
+        server = self.server if server is None else server
+        if server.poll() is None:
+            server.terminate()
         try:
-            self.server.communicate(timeout=5)
+            server.communicate(timeout=5)
         except subprocess.TimeoutExpired:
-            self.server.kill()
-            self.server.communicate()
+            server.kill()
+            server.communicate()
+
+    def test_normal_stop_allows_restart(self):
+        self.stop_server()
+        self.assertEqual(self.server.returncode, 0)
+        self.assertFalse(self.endpoint.exists())
+        self.start_server()
+        self.register()
 
     def command(self, script, *args):
         return [sys.executable, "-I", "-B", str(self.bin / script), *map(str, args)]
@@ -127,18 +147,17 @@ class OnlineIntegration(unittest.TestCase):
 
     def test_signed_lifecycle_and_peer_checks(self):
         self.register()
+        self.assertEqual(self.online("status")["state"], "draft")
         self.online("status", witness_uid=12345, ok=False)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
             client.settimeout(5)
             client.connect(str(self.endpoint))
             # Root harness is not the enrolled controller UID.
-            try:
-                client.sendall(b'{"op":"get","repo":"github.com/example/project","id":"job"}')
-                client.shutdown(socket.SHUT_WR)
-                reply = client.recv(1024)
-            except (BrokenPipeError, ConnectionResetError):
-                reply = b""
-            self.assertNotIn(b'"ok":true', reply)
+            client.shutdown(socket.SHUT_WR)
+            with client.makefile("rb") as stream:
+                reply = stream.read(1025)
+            self.assertLessEqual(len(reply), 1024)
+            self.assertEqual(json.loads(reply), {"ok": False})
         self.online("approve", *self.sign(self.online("challenge", "approve", raw=True), "approver"))
         self.online("start")
         self.online("submit", "--revision", "b" * 40)
@@ -150,7 +169,7 @@ class OnlineIntegration(unittest.TestCase):
         self.assertEqual(self.witness_state()["head"], result["head"])
         self.assertIsNone(self.witness_state()["pending"])
 
-    def test_rollback_and_unavailable_witness_refused(self):
+    def test_controller_rollback_refused(self):
         self.register()
         db = self.control_dir / "state.sqlite3"
         old = db.read_bytes()
@@ -161,6 +180,10 @@ class OnlineIntegration(unittest.TestCase):
         self.online("challenge", "approve", ok=False)
         self.online("start", ok=False)
         self.assertEqual(self.local("status")["generation"], 0)
+
+    def test_unavailable_witness_refused(self):
+        state = self.register()
+        self.assertEqual(self.online("status")["head"], state["head"])
         self.stop_server()
         self.online("status", ok=False)
 

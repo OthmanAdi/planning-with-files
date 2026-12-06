@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
 import hashlib
 import json
@@ -91,6 +92,32 @@ def new_file(directory: int, name: str, data: bytes) -> None:
         raise
 
 
+def initialize_plan(planning: int, plan_id: str) -> None:
+    # renameat2 with RENAME_NOREPLACE publishes the completed directory without
+    # replacing even an empty directory belonging to an existing plan.
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        raise OSError("Linux renameat2 is required for plan initialization")
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    staging = ".init-" + secrets.token_hex(16)
+    with ExitStack() as opened, ExitStack() as cleanup:
+        os.mkdir(staging, 0o700, dir_fd=planning)
+        cleanup.callback(os.rmdir, staging, dir_fd=planning)
+        fd = os.open(staging, DIR_FLAGS, dir_fd=planning)
+        opened.callback(os.close, fd)
+        private_dir(fd)
+        for name, data in (*TEMPLATES.items(), (".lock", b""), (".ready", b"secure-planning-v1\n")):
+            new_file(fd, name, data)
+            cleanup.callback(os.unlink, name, dir_fd=fd)
+        os.fsync(fd)
+        if rename(planning, os.fsencode(staging), planning, os.fsencode(plan_id), 1):
+            err = ctypes.get_errno()
+            raise OSError(err, os.strerror(err))
+        cleanup.pop_all()
+        os.fsync(planning)
+
+
 @contextmanager
 def plan_directory(workspace: str, plan_id: str, create: bool = False):
     if not ID.fullmatch(plan_id):
@@ -102,21 +129,16 @@ def plan_directory(workspace: str, plan_id: str, create: bool = False):
                 os.mkdir(".planning", 0o700, dir_fd=root)
             except FileExistsError:
                 pass
+            else:
+                os.fsync(root)
         planning = os.open(".planning", DIR_FLAGS, dir_fd=root)
         stack.callback(os.close, planning)
         private_dir(planning)
         if create:
-            os.mkdir(plan_id, 0o700, dir_fd=planning)
+            initialize_plan(planning, plan_id)
         plan = os.open(plan_id, DIR_FLAGS, dir_fd=planning)
         stack.callback(os.close, plan)
         private_dir(plan)
-        if create:
-            for name, data in TEMPLATES.items():
-                new_file(plan, name, data)
-            new_file(plan, ".lock", b"")
-            new_file(plan, ".ready", b"secure-planning-v1\n")
-            os.fsync(plan)
-            os.fsync(planning)
         if read_file(plan, ".ready") != b"secure-planning-v1\n":
             raise ValueError("uninitialized or unsupported plan")
         yield plan

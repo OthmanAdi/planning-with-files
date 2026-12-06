@@ -48,7 +48,13 @@ class ForkHardeningTests(unittest.TestCase):
         self.assertIsNone(module.safe_snapshot(str(path), str(self.project), 1024))
         path.unlink()
         os.mkfifo(path)
-        self.assertIsNone(module.safe_snapshot(str(path), str(self.project), 1024))
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import runpy, sys; snapshot = runpy.run_path(sys.argv[1])['safe_snapshot']; "
+             "sys.exit(0 if snapshot(sys.argv[2], sys.argv[3], 1024) is None else 1)",
+             str(SCRIPTS / "inject-plan.py"), str(path), str(self.project)],
+            cwd=self.project, env=self.env, check=True, timeout=5,
+        )
         self.assertEqual(self.outside.read_bytes(), b"unchanged")
 
     def test_init_refuses_dangling_symlink(self):
