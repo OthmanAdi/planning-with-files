@@ -42,10 +42,12 @@ def test_root_alias(tmp_path, pinned):
 
 
 @unix
-def test_full_ledger_continues_under_new_agent_name(tmp_path):
-    # 1,024 well-formed 256-byte rows fill the current agent's 256 KiB budget.
+@pytest.mark.parametrize("row_count", [1024, 1500])
+def test_full_ledger_continues_under_new_agent_name(tmp_path, row_count):
+    # An older ledger can exceed today's per-agent limit. Put the highest
+    # tick first to verify that all historical rows contribute.
     rows = []
-    for tick in range(1, 1025):
+    for tick in range(row_count, 0, -1):
         row = json.dumps({"tick": tick, "event": "note", "summary": "done"})
         rows.append(row.ljust(255) + "\n")
     full = "".join(rows).encode("ascii")
@@ -58,8 +60,36 @@ def test_full_ledger_continues_under_new_agent_name(tmp_path):
 
     result = append(tmp_path, "--agent", "main-part2")
     assert result.returncode == 0, result.stderr
-    assert json.loads((tmp_path / "ledger-main-part2.jsonl").read_text())["tick"] == 1025
-    assert sum(len(f.read_bytes().splitlines()) for f in tmp_path.glob("ledger-*.jsonl")) == 1025
+    assert json.loads((tmp_path / "ledger-main-part2.jsonl").read_text())["tick"] == row_count + 1
+    assert sum(len(f.read_bytes().splitlines()) for f in tmp_path.glob("ledger-*.jsonl")) == row_count + 1
+
+
+@unix
+def test_history_above_combined_budget_directs_operator_to_rollover(tmp_path):
+    path = tmp_path / "ledger-main.jsonl"
+    row = b'{"tick":1}'.ljust(255) + b"\n"
+    path.write_bytes(row * (32 * 1024 + 1))
+    result = append(tmp_path, "--agent", "main-part2")
+    assert result.returncode != 0
+    assert "legacy ledger rollover" in result.stderr
+    assert not (tmp_path / "ledger-main-part2.jsonl").exists()
+
+
+@unix
+def test_status_pipe_failure_does_not_invalidate_commit(tmp_path):
+    read_fd, write_fd = os.pipe()
+    os.close(read_fd)
+    try:
+        # No reader exists before the writer starts. Its status line will fail.
+        result = subprocess.run(
+            ["sh", str(SCRIPT), "note", "entry"], cwd=tmp_path, stdout=write_fd,
+            stderr=subprocess.PIPE, timeout=15,
+            env={**os.environ, "PWF_PLAN_ROOT": "", "PLAN_ID": "", "PWF_TRUSTED_PYTHON": sys.executable},
+        )
+    finally:
+        os.close(write_fd)
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / "ledger-main.jsonl").read_text())["tick"] == 1
 
 
 @unix

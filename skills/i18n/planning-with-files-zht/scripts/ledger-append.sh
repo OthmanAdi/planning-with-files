@@ -370,17 +370,23 @@ def run(stack):
     names = sorted(n for n in os.listdir(directory)
                    if n.startswith("ledger-") and n.endswith(".jsonl"))
     if len(names) + (name not in names) > MAX_FILES:
-        raise SystemExit("[ledger] Plan capacity reached (32 ledgers). Record further work in a new plan.")
+        raise SystemExit("[ledger] Plan capacity reached (32 ledgers). See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
+    # Older writers had no file-size limit. Share the existing total scan budget
+    # across their files so a large retained ledger does not block a continuation.
+    remaining = MAX_FILE * MAX_FILES
     tick = 0
     for item in names:
         fd = os.open(item, os.O_RDONLY | FLAGS, dir_fd=directory)
         with os.fdopen(fd, "rb") as stream:
             info = checked(stream.fileno(), directory, item)
-            if info.st_size > MAX_FILE:
-                raise ValueError("ledger too large")
-            data = stream.read(MAX_FILE + 1)
-        if len(data) > MAX_FILE or (data and not data.endswith(b"\n")):
-            raise ValueError("incomplete or oversized ledger")
+            if info.st_size > remaining:
+                raise SystemExit("[ledger] Plan history exceeds 8 MiB. See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
+            data = stream.read(info.st_size)
+            if len(data) != info.st_size or stream.read(1):
+                raise ValueError("ledger changed during read")
+            remaining -= len(data)
+        if data and not data.endswith(b"\n"):
+            raise ValueError("incomplete ledger")
         for line in data.splitlines():
             row = json.loads(line)
             number = row.get("tick") if isinstance(row, dict) else None
@@ -397,6 +403,8 @@ def run(stack):
     data = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
     if len(data) > MAX_ENTRY:
         raise ValueError("ledger entry too large")
+    if len(data) > remaining:
+        raise SystemExit("[ledger] Plan capacity reached (8 MiB). See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
     fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | FLAGS, 0o600,
                  dir_fd=directory)
     stack.callback(os.close, fd)
@@ -414,8 +422,14 @@ def run(stack):
     except OSError:
         os.ftruncate(fd, before)
         raise
-    print("[ledger] tick {} -> {} (event={} agent={})".format(
-          tick + 1, os.path.join(plan, name), event, agent))
+    # The append has committed. A broken or closed status pipe must not invite
+    # the caller to retry. Bypass buffering so shutdown cannot fail a later flush.
+    status = "[ledger] tick {} -> {} (event={} agent={})\n".format(
+        tick + 1, os.path.join(plan, name), event, agent)
+    try:
+        os.write(1, os.fsencode(status))
+    except OSError:
+        pass
 
 try:
     with ExitStack() as stack:

@@ -42,7 +42,48 @@ In v3 modes the machine record of the run is an append-only JSONL file, `.planni
 
 On Linux, macOS, and BSD, the ledger writer uses Python 3 for file locking and writes. It checks `/usr/bin/python3`, `/usr/local/bin/python3`, and `/opt/homebrew/bin/python3`. If Python is installed elsewhere, set `PWF_TRUSTED_PYTHON` in the environment that launches the agent to the absolute path of a trusted Python 3 executable. The writer checks that setting first.
 
-Each Unix agent ledger holds up to 256 KiB. When an append reports that the agent ledger is full, leave the file in place and retry the same event with an unused name such as `--agent main-part2`. Use that name for subsequent events. Both files contribute to the plan's tick sequence and the gate's line count. The summary lists the continuation under its new name. A plan can hold up to 32 ledgers. Once it has 32 and the active ledger is full, start a new plan for the remaining work.
+The Unix writer caps new appends at 256 KiB per agent ledger. When a ledger fills, keep it and retry with an unused name such as `--agent main-part2`. Use that name for subsequent events. The writer also reads older ledgers larger than 256 KiB when the plan fits its combined scan budget of 32 files and 8 MiB. Both the original and the continuation contribute to the plan's tick sequence and the gate's line count.
+
+### Legacy ledger rollover
+
+If the plan exceeds the combined budget, stop its workers and initialize a fresh named plan for the remaining work. Keep the old plan and its ledgers as the history. Before the new workers start, run the following once with the two plan directory paths. It scans the old history offline one row at a time and creates a small carry-forward record at the highest recorded tick. The next append starts at that tick plus one. The new plan has its own completion gate.
+
+```sh
+python3 -I - /path/to/old/plan /path/to/new/plan <<'PY'
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sys
+
+old, new = map(Path, sys.argv[1:])
+if not old.is_dir() or not new.is_dir() or old.samefile(new):
+    sys.exit("Supply two different, existing plan directories.")
+if any(new.glob("ledger-*.jsonl")):
+    sys.exit("The destination must have no ledger entries yet.")
+highest = 0
+for path in old.glob("ledger-*.jsonl"):
+    if path.is_symlink() or not path.is_file():
+        sys.exit(f"Expected a regular ledger file: {path}")
+    with path.open("rb") as source:
+        for line in source:
+            row = json.loads(line)
+            tick = row["tick"]
+            if type(tick) is not int or not 0 < tick < 2**63 - 1:
+                sys.exit(f"Invalid tick in {path}")
+            highest = max(highest, tick)
+if not 0 < highest < 2**63 - 2:
+    sys.exit("History is empty or has exhausted the tick range.")
+row = dict(tick=highest, ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           event="note", agent="rollover", phase="", files=[],
+           summary="Continued from the archived plan")
+os.umask(0o077)
+with (new / "ledger-rollover.jsonl").open("x", encoding="utf-8") as target:
+    target.write(json.dumps(row) + "\n")
+    target.flush()
+    os.fsync(target.fileno())
+PY
+```
 
 ## Attestation for unattended loops
 
