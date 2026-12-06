@@ -370,7 +370,7 @@ def run(stack):
     names = sorted(n for n in os.listdir(directory)
                    if n.startswith("ledger-") and n.endswith(".jsonl"))
     if len(names) + (name not in names) > MAX_FILES:
-        raise SystemExit("[ledger] Plan capacity reached (32 ledgers). See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
+        raise SystemExit("[ledger] Plan capacity reached (32 ledgers). See the legacy ledger rollover in docs/legacy-ledger-rollover.md.")
     # Older writers had no file-size limit. Share the existing total scan budget
     # across their files so a large retained ledger does not block a continuation.
     remaining = MAX_FILE * MAX_FILES
@@ -380,7 +380,7 @@ def run(stack):
         with os.fdopen(fd, "rb") as stream:
             info = checked(stream.fileno(), directory, item)
             if info.st_size > remaining:
-                raise SystemExit("[ledger] Plan history exceeds 8 MiB. See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
+                raise SystemExit("[ledger] Plan history exceeds 8 MiB. See the legacy ledger rollover in docs/legacy-ledger-rollover.md.")
             data = stream.read(info.st_size)
             if len(data) != info.st_size or stream.read(1):
                 raise ValueError("ledger changed during read")
@@ -404,14 +404,16 @@ def run(stack):
     if len(data) > MAX_ENTRY:
         raise ValueError("ledger entry too large")
     if len(data) > remaining:
-        raise SystemExit("[ledger] Plan capacity reached (8 MiB). See the legacy ledger rollover in docs/long-running-agent-tasks.md.")
+        raise SystemExit("[ledger] Plan capacity reached (8 MiB). See the legacy ledger rollover in docs/legacy-ledger-rollover.md.")
     fd = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT | FLAGS, 0o600,
                  dir_fd=directory)
     stack.callback(os.close, fd)
     info = checked(fd, directory, name)
     if info.st_size + len(data) > MAX_FILE:
+        if info.st_size > MAX_FILE or len(names) == MAX_FILES:
+            raise SystemExit("[ledger] Agent ledger capacity reached (256 KiB). See the legacy ledger rollover in docs/legacy-ledger-rollover.md.")
         raise SystemExit("[ledger] Agent ledger capacity reached (256 KiB). "
-                         "Keep this ledger and retry with an unused --agent name if the plan has fewer than 32 ledgers.")
+                         "Keep this ledger and retry with an unused --agent name.")
     # Existing files may have been created with a permissive umask.
     os.fchmod(fd, 0o600)
     before = info.st_size
@@ -422,21 +424,22 @@ def run(stack):
     except OSError:
         os.ftruncate(fd, before)
         raise
-    # The append has committed. A broken or closed status pipe must not invite
-    # the caller to retry. Bypass buffering so shutdown cannot fail a later flush.
-    status = "[ledger] tick {} -> {} (event={} agent={})\n".format(
+    return "[ledger] tick {} -> {} (event={} agent={})\n".format(
         tick + 1, os.path.join(plan, name), event, agent)
-    try:
-        os.write(1, os.fsencode(status))
-    except OSError:
-        pass
 
 try:
     with ExitStack() as stack:
-        run(stack)
+        status = run(stack)
 except (OSError, ValueError, TypeError, UnicodeError, RecursionError):
     print("[ledger] Refused unsafe, unavailable, invalid or oversized ledger state.", file=sys.stderr)
     sys.exit(1)
+
+# Release the lock before writing to a pipe that might block. The row is
+# already committed, so a failed status write must not trigger a retry.
+try:
+    os.write(1, os.fsencode(status))
+except OSError:
+    pass
 PWF_LEDGER_PY
         exit $?
         ;;
