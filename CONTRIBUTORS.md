@@ -12,6 +12,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Major Contributions
 
+- **[Rachid (@m3asmi)](https://github.com/m3asmi)** ([PR #402](https://github.com/OthmanAdi/planning-with-files/pull/402))
+  - Hardened Unix planning-file writes and contributed the experimental Linux planning profile, including its installer, witness service, and audit tools.
+
 - **[@kaichen](https://github.com/kaichen)** - [PR #9](https://github.com/OthmanAdi/planning-with-files/pull/9)
   - Converted the repository to Claude Code plugin structure
   - Enabled marketplace installation
@@ -556,6 +559,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 122 (121 community contributors plus the maintainer)
+**Total Contributors:** 123 (122 community contributors plus the maintainer)
 
-*Last updated: 2026-12-05*
+*Last updated: 2026-12-06*
