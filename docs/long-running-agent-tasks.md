@@ -40,6 +40,10 @@ The counter and the stall detector are deterministic; `stop_hook_active` and hos
 
 In v3 modes the machine record of the run is an append-only JSONL file, `.planning/<id>/ledger-<agent>.jsonl`, one JSON object per line. What reaches the model each turn is a fixed-shape summary from `ledger-summary.sh`: tick count, phases complete/total, the in-progress phase heading, and the last event type per agent. No free text from disk enters context and the block carries no timestamps, so it is KV-cache stable by construction. The gate's stall detector compares completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines rather than file mtimes.
 
+On Linux, macOS, and BSD, the ledger writer uses Python 3 for file locking and writes. It checks `/usr/bin/python3`, `/usr/local/bin/python3`, and `/opt/homebrew/bin/python3`. If Python is installed elsewhere, set `PWF_TRUSTED_PYTHON` in the environment that launches the agent to the absolute path of a trusted Python 3 executable. The writer checks that setting first.
+
+Each Unix agent ledger holds up to 256 KiB. When an append reports that the agent ledger is full, leave the file in place and retry the same event with an unused name such as `--agent main-part2`. Use that name for subsequent events. Both files contribute to the plan's tick sequence and the gate's line count. The summary lists the continuation under its new name. A plan can hold up to 32 ledgers. Once it has 32 and the active ledger is full, start a new plan for the remaining work.
+
 ## Attestation for unattended loops
 
 An unattended loop amplifies any single prompt injection on every tick, so v3 modes attest the plan at init: `attest-plan.sh` locks `task_plan.md` with a SHA-256, hooks re-hash on every fire, and a tampered plan body is refused at injection. Autonomous and gated mode go further and refuse to inject an unattested plan at all. Editing the plan mid-run requires an explicit re-attest. Details: the Security Boundary section of the skill and [docs/attestation-locking.md](attestation-locking.md).
