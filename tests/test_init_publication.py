@@ -98,26 +98,31 @@ class InitPublicationTests(unittest.TestCase):
         self.assertTrue((plan / ".attestation").is_file())
         self.assertEqual([str(project.resolve())], hash_log.read_text().splitlines())
 
-    def test_concurrent_named_plans_keep_distinct_ids_without_mv_n(self):
+    def test_concurrent_publication_uses_system_tools_and_distinct_ids(self):
         from concurrent.futures import ThreadPoolExecutor
 
+        project = self.root / "project"
+        project.mkdir()
         tools = self.root / "tools"
         tools.mkdir()
+        log = self.root / "mv-calls"
         shim = tools / "mv"
         shim.write_text(
-            '#!/bin/sh\nfor arg do [ "$arg" != -n ] || exit 64; done\n'
+            '#!/bin/sh\nprintf "called\\n" >> "$PWF_TEST_LOG"\n'
             'exec "$PWF_TEST_MV" "$@"\n'
         )
         shim.chmod(0o700)
         if not os.access(shim, os.X_OK):
             self.skipTest("fixture directory is mounted noexec")
-        env = dict(PATH=str(tools) + ":" + os.environ["PATH"], PWF_TEST_MV=shutil.which("mv"))
+        env = dict(PATH=str(tools) + ":" + os.environ["PATH"], PWF_TEST_MV=shutil.which("mv"),
+                   PWF_TEST_LOG=str(log))
         with ThreadPoolExecutor(max_workers=4) as executor:
-            runs = [executor.submit(self.run_init, "Same", **env) for _ in range(4)]
+            runs = [executor.submit(self.run_init, "Same", cwd=project, **env) for _ in range(4)]
             for run in runs:
                 result = run.result()
                 self.assertEqual(0, result.returncode, result.stderr)
-        planning = self.root / ".planning"
+        self.assertFalse(log.exists(), "publication looked up mv through the caller's PATH")
+        planning = project / ".planning"
         plans = sorted(planning.glob("*/task_plan.md"))
         self.assertEqual(4, len(plans))
         base = plans[0].parent.name.split("-same")[0] + "-same"

@@ -542,6 +542,9 @@ create_files_in() (
 
 publish_named_plan() (
     set -e  # Bash clears errexit in command substitutions by default.
+    # Changing cwd must not redirect a relative PATH entry into a plan.
+    PATH=/usr/bin:/bin
+    export PATH
     # cd retains the kernel's directory reference across child commands. Check
     # the physical directory after entering it, including contained symlink
     # targets. All destination writes and cleanup below are relative to it.
