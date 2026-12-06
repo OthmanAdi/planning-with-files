@@ -1,0 +1,87 @@
+"""Regression coverage for the run-ledger writer across supported shell platforms."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ledger-append.sh"
+unix = pytest.mark.skipif(os.name != "posix", reason="Unix ledger writer")
+
+
+def append(cwd, *options, **settings):
+    env = os.environ.copy()
+    for name in ("PWF_PLAN_ROOT", "PLAN_ID"):
+        env.pop(name, None)
+    env.update(PWF_TRUSTED_PYTHON=sys.executable)
+    env.update(settings)
+    return subprocess.run(
+        ["sh", str(SCRIPT), "note", "entry", *options],
+        cwd=cwd, env=env, text=True, capture_output=True, timeout=15,
+    )
+
+
+@unix
+@pytest.mark.parametrize("pinned", [False, True])
+def test_root_alias(tmp_path, pinned):
+    project = tmp_path / "project"
+    plan = project / ".planning" / "alpha"
+    plan.mkdir(parents=True)
+    alias = tmp_path / "alias"
+    alias.symlink_to(project, target_is_directory=True)
+    if pinned:
+        result = append(tmp_path, PLAN_ID="alpha", PWF_PLAN_ROOT=str(alias))
+    else:
+        result = append(alias, PLAN_ID="alpha", PWD=str(alias))
+    assert result.returncode == 0, result.stderr
+    assert json.loads((plan / "ledger-main.jsonl").read_text())["tick"] == 1
+
+
+@unix
+def test_full_ledger_continues_under_new_agent_name(tmp_path):
+    # 1,024 well-formed 256-byte rows fill the current agent's 256 KiB budget.
+    rows = []
+    for tick in range(1, 1025):
+        row = json.dumps({"tick": tick, "event": "note", "summary": "done"})
+        rows.append(row.ljust(255) + "\n")
+    full = "".join(rows).encode("ascii")
+    ledger = tmp_path / "ledger-main.jsonl"
+    ledger.write_bytes(full)
+    result = append(tmp_path)
+    assert result.returncode != 0
+    assert "Agent ledger capacity reached" in result.stderr
+    assert ledger.read_bytes() == full
+
+    result = append(tmp_path, "--agent", "main-part2")
+    assert result.returncode == 0, result.stderr
+    assert json.loads((tmp_path / "ledger-main-part2.jsonl").read_text())["tick"] == 1025
+    assert sum(len(f.read_bytes().splitlines()) for f in tmp_path.glob("ledger-*.jsonl")) == 1025
+
+
+@unix
+def test_last_tick_cannot_poison_subsequent_reads(tmp_path):
+    ledger = tmp_path / "ledger-main.jsonl"
+    ledger.write_text(json.dumps({"tick": 2**63 - 3}) + "\n")
+    assert append(tmp_path).returncode == 0
+    intact = ledger.read_bytes()
+    assert json.loads(intact.splitlines()[-1])["tick"] == 2**63 - 2
+    result = append(tmp_path)
+    assert result.returncode != 0
+    assert "tick limit" in result.stderr
+    assert ledger.read_bytes() == intact
+
+
+@pytest.mark.skipif(os.name != "nt" or not shutil.which("sh"), reason="Git Bash ledger fallback")
+def test_flock_timeout_fails_without_acknowledging_an_entry(tmp_path):
+    commands = tmp_path / "bin"
+    commands.mkdir()
+    (commands / "flock").write_bytes(b"#!/bin/sh\nexit 1\n")
+    result = append(tmp_path, PATH=str(commands) + os.pathsep + os.environ["PATH"])
+    assert result.returncode != 0
+    assert "Could not lock" in result.stderr
+    assert "tick" not in result.stdout
+    assert not (tmp_path / "ledger-main.jsonl").exists()
