@@ -67,6 +67,64 @@ class InitPublicationTests(unittest.TestCase):
                 self.assertEqual("autonomous gate", (plan / ".mode").read_text().strip())
                 self.assertTrue((plan / (".attestation" if named else ".plan-attestation")).is_file())
 
+    def test_contained_planning_link_and_project_relative_hash_tool(self):
+        project = self.root / "project"
+        tools = project / "tools"
+        tools.mkdir(parents=True)
+        store = project / "plan-store"
+        store.mkdir()
+        (project / ".planning").symlink_to(store, target_is_directory=True)
+        hash_program = shutil.which("sha256sum") or shutil.which("shasum")
+        if not hash_program:
+            self.skipTest("requires a SHA-256 tool")
+        shim = tools / "sha256sum"
+        shim.write_text(
+            '#!/bin/sh\npwd -P >> "$PWF_TEST_HASH_LOG"\n'
+            'exec "$PWF_TEST_HASH_TOOL" ${PWF_TEST_HASH_ARGS:-} "$@"\n'
+        )
+        shim.chmod(0o700)
+        if not os.access(shim, os.X_OK):
+            self.skipTest("fixture directory is mounted noexec")
+        hash_log = self.root / "hash-cwd"
+        result = self.run_init(
+            "--gated", "Linked store", cwd=project, PATH="tools:" + os.environ["PATH"],
+            PWF_TEST_HASH_TOOL=hash_program, PWF_TEST_HASH_LOG=str(hash_log),
+            PWF_TEST_HASH_ARGS="-a 256" if Path(hash_program).name == "shasum" else "",
+            PWF_TRUSTED_PYTHON=sys.executable,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        plan = store / (store / ".active_plan").read_text().strip()
+        self.assertEqual("autonomous gate", (plan / ".mode").read_text().strip())
+        self.assertTrue((plan / ".attestation").is_file())
+        self.assertEqual([str(project.resolve())], hash_log.read_text().splitlines())
+
+    def test_concurrent_named_plans_keep_distinct_ids_without_mv_n(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        tools = self.root / "tools"
+        tools.mkdir()
+        shim = tools / "mv"
+        shim.write_text(
+            '#!/bin/sh\nfor arg do [ "$arg" != -n ] || exit 64; done\n'
+            'exec "$PWF_TEST_MV" "$@"\n'
+        )
+        shim.chmod(0o700)
+        if not os.access(shim, os.X_OK):
+            self.skipTest("fixture directory is mounted noexec")
+        env = dict(PATH=str(tools) + ":" + os.environ["PATH"], PWF_TEST_MV=shutil.which("mv"))
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            runs = [executor.submit(self.run_init, "Same", **env) for _ in range(4)]
+            for run in runs:
+                result = run.result()
+                self.assertEqual(0, result.returncode, result.stderr)
+        planning = self.root / ".planning"
+        plans = sorted(planning.glob("*/task_plan.md"))
+        self.assertEqual(4, len(plans))
+        base = plans[0].parent.name.split("-same")[0] + "-same"
+        ids = {file.parent.name for file in plans}
+        self.assertEqual({base, base + "-2", base + "-3", base + "-4"}, ids)
+        self.assertIn((planning / ".active_plan").read_text().strip(), ids)
+
     @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can read the template")
     def test_unreadable_template_can_be_retried_without_empty_plan(self):
         scripts = self.root / "scripts"
