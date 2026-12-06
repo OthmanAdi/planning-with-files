@@ -7,8 +7,12 @@ V5 adds an independent GitHub Actions evidence verifier and Ed25519 signing CLI.
 V4 adds an authenticated local witness and an offline command runner. See [V4 setup and limitations](V4.md). This document describes the underlying V3 registry and its manual protocol; prefer the V4 online entry point for routine mutations.
 
 Linux, Python 3.10+, and trusted system OpenSSL 3 at `/usr/bin/openssl`.
-This optional profile is separate from the upstream plugin. It has no automatic
-hooks, transcript replay or network requests. Preserve upstream MIT attribution.
+Creating plans requires libc and a filesystem supporting Linux
+`renameat2(RENAME_NOREPLACE)` so an initialized plan can be published atomically.
+This optional profile runs separately from the upstream plugin and has no
+automatic hooks or transcript replay. The planning tools and offline runner
+work locally. CI verification contacts GitHub and archive uploads contact S3.
+Preserve upstream MIT attribution.
 
 ## Trust boundaries
 

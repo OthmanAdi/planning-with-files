@@ -1,4 +1,6 @@
 import concurrent.futures
+import errno
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -6,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 BASE = Path(__file__).resolve().parents[1]
 AGENT = BASE / "skill/scripts/secure_plan.py"
@@ -39,6 +42,39 @@ class SecureProfileTests(unittest.TestCase):
         self.assertEqual((self.plan / "task_plan.md").stat().st_mode & 0o777, 0o600)
         self.agent("init", ok=False)
         self.run_cli([AGENT, "--workspace", self.workspace, "--plan-id", "../other"], "init", ok=False)
+
+    def test_failed_template_write_allows_retry(self):
+        spec = importlib.util.spec_from_file_location("secure_plan", AGENT)
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        write = agent.new_file
+
+        def write_with_full_disk(directory, name, data):
+            if name == "progress.md":
+                raise OSError(errno.ENOSPC, "disk full")
+            write(directory, name, data)
+
+        with patch.object(agent, "new_file", side_effect=write_with_full_disk):
+            with self.assertRaises(OSError):
+                with agent.plan_directory(str(self.workspace), "test-job", create=True):
+                    self.fail("incomplete plan was opened")
+        self.assertEqual(list(self.plan.parent.iterdir()), [])
+        self.agent("init")
+
+    def test_init_preserves_existing_empty_directory(self):
+        self.plan.parent.mkdir(mode=0o700)
+        self.plan.mkdir(mode=0o700)
+        existing = self.plan.stat()
+        self.agent("init", ok=False)
+        self.assertEqual(self.plan.stat().st_ino, existing.st_ino)
+        self.assertEqual(list(self.plan.iterdir()), [])
+
+    def test_mountinfo_path_spelling(self):
+        spec = importlib.util.spec_from_file_location("offline_sandbox", BASE / "offline_sandbox.py")
+        sandbox = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sandbox)
+        line = "24 1 0:20 / /one\u2003two\\040three rw - tmpfs tmpfs rw\n"
+        self.assertEqual(sandbox.mountpoint_from_line(line), Path("/one\u2003two three"))
 
     def test_symlink_and_hardlink_refusal(self):
         self.agent("init")

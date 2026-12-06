@@ -104,6 +104,14 @@ class MCPTests(unittest.TestCase):
                              "params": {"name": "offline_exec", "arguments": {"argv": ["/bin/echo"]}}})
         self.assertEqual(len(self.calls), 1)
 
+    def test_optional_call_arguments_and_metadata(self):
+        self.ready()
+        for params in ({"name": "plan_status"}, {"name": "plan_status", "_meta": {"progressToken": 12}}):
+            self.assertFalse(self.call("tools/call", params)["result"]["isError"])
+            self.assertEqual(self.calls[-1], ("plan_status", {}))
+        self.assertTrue(self.call("tools/call", {"name": "plan_read"})["result"]["isError"])
+        self.assertTrue(self.call("tools/call", {"name": "plan_status", "_meta": None})["result"]["isError"])
+
     def test_arguments_cannot_change_authority(self):
         self.ready()
         attacks = [

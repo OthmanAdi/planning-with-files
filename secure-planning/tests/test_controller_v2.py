@@ -1,6 +1,9 @@
 """Adversarial lifecycle tests; all key material is ephemeral and local."""
 import concurrent.futures
+from contextlib import redirect_stdout
 import hashlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 CONTROL = Path(__file__).resolve().parents[1] / "controller.py"
 SCOPE = "a" * 64
@@ -89,6 +93,50 @@ class ControllerTests(unittest.TestCase):
         self.approved()
         self.control("start", "--expect", 1)
         return self.control("submit", "--expect", 2, "--revision", REVISION)
+
+    def controller_module(self):
+        spec = importlib.util.spec_from_file_location("controller", CONTROL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_receipt_must_still_be_current_at_commit(self):
+        initial = self.register()
+        raw = self.challenge("approve")
+        receipt, signature = self.sign(raw, "approver")
+        expires = json.loads(raw)["expires_at"]
+        argv = self.command("approve", "--receipt", receipt, "--signature", signature)
+        module = self.controller_module()
+        for times in ([expires - 1, expires], [expires - 1, expires - 1, expires]):
+            with patch.object(sys, "argv", argv[3:]), patch.object(module.time, "time", side_effect=times):
+                with self.assertRaisesRegex(ValueError, "receipt expired"):
+                    module.main()
+            self.assertEqual(self.control("status")["head"], initial["head"])
+
+    def test_capacity_reserves_a_final_exportable_record(self):
+        initial = self.approved()
+        module = self.controller_module()
+        database = self.state / "state.sqlite3"
+        with sqlite3.connect(database) as db:
+            used = db.execute("SELECT SUM(length(record)) FROM audit").fetchone()[0]
+        limit = used + 2 * module.MAX_RECORD_BYTES
+        with patch.object(module, "MAX_EXPORT_RECORD_BYTES", limit):
+            output = io.StringIO()
+            with patch.object(sys, "argv", self.command("start")[3:]), redirect_stdout(output):
+                module.main()
+            result = json.loads(output.getvalue())
+            self.assertGreater(result["generation"], initial["generation"])
+            self.assertTrue(result["terminal_only"])
+            with patch.object(sys, "argv", self.command("block")[3:]):
+                with self.assertRaisesRegex(ValueError, "reserved"):
+                    module.main()
+            with patch.object(sys, "argv", self.command("cancel")[3:]), redirect_stdout(io.StringIO()):
+                module.main()
+            with sqlite3.connect(database) as db:
+                db.row_factory = sqlite3.Row
+                row = db.execute("SELECT * FROM jobs").fetchone()
+                exported = json.loads(module.export_audit(db, row, row["head"]))
+            self.assertEqual(exported["records"][-1]["state"]["state"], "cancelled")
 
     def test_end_to_end_signed_workflow(self):
         self.register()

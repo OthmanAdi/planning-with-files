@@ -23,6 +23,8 @@ RUN_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}\Z")
 ED25519_DER_PREFIX = bytes.fromhex("302a300506032b6570032100")
 SCHEMA_VERSION = 3
 MAX_GENERATION = 4095
+MAX_RECORD_BYTES = 65536
+MAX_EXPORT_RECORD_BYTES = 24 * 1024 * 1024
 REPO = re.compile(r"github\.com/[a-z0-9_.-]{1,100}/[a-z0-9_.-]{1,100}\Z")
 MAX_TTL = 3600
 TERMINAL = {"completed", "cancelled"}
@@ -185,6 +187,8 @@ def signed_receipt(row, args, directory):
     role = {"approve": "approver_key", "verify": "verifier_key", "complete": "reviewer_key"}[args.command]
     key = row[role]
     verify_signature(key, raw, signature, directory)
+    if time.time() >= expires:
+        raise ValueError("receipt expired during signature verification")
     return data, digest(raw), {"payload": raw.decode("ascii"), "signature": signature.hex(),
                                "signer_sha256": digest(key)}
 
@@ -268,8 +272,10 @@ def check_audit(db, row, anchor=None):
     count = 0
     found = anchor is None
     last = None
+    size = 0
     for entry in db.execute("SELECT * FROM audit WHERE id=? ORDER BY generation", (row["id"],)):
-        if count > MAX_GENERATION or len(entry["record"]) > 65536:
+        size += len(entry["record"])
+        if count > MAX_GENERATION or len(entry["record"]) > MAX_RECORD_BYTES:
             raise ValueError("audit limit exceeded")
         data = parse_json(entry["record"])
         state = data["state"]
@@ -288,7 +294,9 @@ def check_audit(db, row, anchor=None):
     if not found or count != row["generation"] + 1 or previous != row["head"] or last != audit_state(row):
         raise ValueError("external checkpoint missing or inconsistent audit state")
     return {"id": row["id"], "run_id": row["run_id"], "repo": row["repo"],
-            "generation": row["generation"], "head": row["head"], "entries": count}
+            "generation": row["generation"], "head": row["head"], "entries": count,
+            "terminal_only": (row["generation"] >= MAX_GENERATION - 1
+                              or size > MAX_EXPORT_RECORD_BYTES - 2 * MAX_RECORD_BYTES)}
 
 
 def export_audit(db, row, anchor):
@@ -300,7 +308,7 @@ def export_audit(db, row, anchor):
     size = 0
     for entry in db.execute("SELECT record FROM audit WHERE id=? ORDER BY generation", (row["id"],)):
         size += len(entry["record"])
-        if size > 24 * 1024 * 1024:
+        if size > MAX_EXPORT_RECORD_BYTES:
             raise ValueError("audit export exceeds size limit")
         records.append(parse_json(entry["record"]))
     result = {"format": "pwf-audit-export-v1", "head": anchor,
@@ -398,7 +406,10 @@ def main() -> int:
                 return 0
             if args.command != "status":
                 checkpoint(row, args)
-                check_audit(db, row, args.expect_head)
+                audit_status = check_audit(db, row, args.expect_head)
+                action = args.action if args.command == "challenge" else args.command
+                if audit_status["terminal_only"] and action not in ("complete", "cancel"):
+                    raise ValueError("remaining audit capacity is reserved for a terminal record")
             if args.command == "challenge":
                 if not 1 <= args.ttl <= MAX_TTL:
                     raise ValueError("invalid challenge lifetime")
@@ -417,11 +428,16 @@ def main() -> int:
                 new = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
                 append_audit(db, new, args.command, row["head"], row["state"], signed, authorization)
         final = db.execute("SELECT * FROM jobs WHERE id=?", (args.id,)).fetchone()
-        check_audit(db, final)
+        audit_status = check_audit(db, final)
         result = public_row(final)
+        result["terminal_only"] = audit_status["terminal_only"]
         entry = db.execute("SELECT record FROM audit WHERE id=? AND generation=?", (args.id, final["generation"])).fetchone()
         event = parse_json(entry["record"])
         result["previous_head"], result["last_action"] = event["previous"], event["action"]
+        if args.command in SIGNED:
+            receipt = json.loads(event["authorization"]["payload"])
+            if time.time() >= receipt["expires_at"]:
+                raise ValueError("receipt expired before commit")
         db.commit()
     print(json.dumps(result, sort_keys=True))
     return 0

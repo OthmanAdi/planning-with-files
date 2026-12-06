@@ -205,9 +205,11 @@ class Session:
             result = {"tools": TOOLS}
         elif method == "tools/call":
             try:
-                need(set(params) == {"name", "arguments"} and isinstance(params["name"], str),
+                need(set(params) <= {"name", "arguments", "_meta"}
+                     and isinstance(params.get("name"), str)
+                     and isinstance(params.get("_meta", {}), dict),
                      "invalid tool call")
-                result = self.invoke(self.config, params["name"], params["arguments"])
+                result = self.invoke(self.config, params["name"], params.get("arguments", {}))
             except (OSError, ValueError, TypeError, KeyError, RecursionError, subprocess.SubprocessError):
                 result = {"content": [{"type": "text", "text": "Tool refused; no host fallback."}], "isError": True}
         else:

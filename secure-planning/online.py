@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import stat
 import struct
@@ -136,17 +137,28 @@ def serve(args):
     identity(args.controller_uid)
     path = socket_path(args.socket)
     private_socket_parent(path)
+    stopping = False
+
+    def request_stop(signum, frame):
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, request_stop)
     # Never unlink or replace an existing endpoint automatically.
     os.umask(0o117)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
         server.bind(str(path))
         info = path.lstat()
-        os.chmod(path, 0o660)
-        os.umask(0o077)
-        server.listen(8)
         try:
-            while True:
-                conn, _ = server.accept()
+            os.chmod(path, 0o660)
+            os.umask(0o077)
+            server.listen(8)
+            server.settimeout(0.25)
+            while not stopping:
+                try:
+                    conn, _ = server.accept()
+                except TimeoutError:
+                    continue
                 with conn:
                     try:
                         require_peer(conn, args.controller_uid)
@@ -226,6 +238,9 @@ def operate(a):
         raise ValueError("pending transition; independent reconciliation required")
     if a.command == "status":
         return status
+    action = a.action if a.command == "challenge" else a.command
+    if status["terminal_only"] and action not in ("complete", "cancel"):
+        raise ValueError("remaining audit capacity is reserved for a terminal record")
     expected = ["--expect", witness["generation"], "--expect-head", witness["head"]]
     if a.command == "challenge":
         options = ["--ttl", a.ttl]

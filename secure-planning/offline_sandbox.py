@@ -12,6 +12,7 @@ import json
 import os
 import platform
 from pathlib import Path
+import re
 import resource
 import stat
 import subprocess
@@ -46,18 +47,19 @@ def directory(value, owner):
     return p
 
 
-def reject_nested_mounts(root, workspace):
-    # Bind mounts below an approved tree must not smuggle a second host tree
-    # into the sandbox. Decode the kernel's mountinfo path escaping.
+def mountpoint_from_line(line):
+    fields = line.split(" ", 5)
+    if len(fields) < 6:
+        raise ValueError("invalid mountinfo")
     escapes = {"040": " ", "011": "\t", "012": "\n", "134": "\\"}
-    import re
-    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape") as stream:
+    return Path(re.sub(r"\\([0-7]{3})", lambda m: escapes.get(m.group(1), m.group(0)), fields[4]))
+
+
+def reject_nested_mounts(root, workspace):
+    # Bind mounts below an approved tree must not expose another host tree.
+    with open("/proc/self/mountinfo", encoding="utf-8", errors="surrogateescape", newline="\n") as stream:
         for line in stream:
-            fields = line.split()
-            if len(fields) < 6:
-                raise ValueError("invalid mountinfo")
-            mounted = Path(re.sub(r"\\([0-7]{3})",
-                                  lambda m: escapes.get(m.group(1), m.group(0)), fields[4]))
+            mounted = mountpoint_from_line(line)
             if root in mounted.parents or workspace in mounted.parents:
                 raise ValueError("nested host mount refused")
 
