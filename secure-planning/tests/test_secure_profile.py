@@ -69,6 +69,31 @@ class SecureProfileTests(unittest.TestCase):
         self.assertEqual(self.plan.stat().st_ino, existing.st_ino)
         self.assertEqual(list(self.plan.iterdir()), [])
 
+    def test_init_retries_workspace_sync_after_planning_directory_exists(self):
+        spec = importlib.util.spec_from_file_location("secure_plan", AGENT)
+        agent = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(agent)
+        workspace = self.workspace.stat()
+        fsync = os.fsync
+        attempts = 0
+
+        def sync_directory(fd):
+            nonlocal attempts
+            if os.path.samestat(workspace, os.fstat(fd)):
+                attempts += 1
+                if attempts == 1:
+                    raise OSError(errno.EIO, "workspace sync failed")
+            fsync(fd)
+
+        with patch.object(agent.os, "fsync", side_effect=sync_directory):
+            with self.assertRaisesRegex(OSError, "workspace sync failed"):
+                with agent.plan_directory(str(self.workspace), "test-job", create=True):
+                    self.fail("plan published before workspace sync")
+            self.assertTrue(self.plan.parent.is_dir())
+            self.assertFalse(self.plan.exists())
+            with agent.plan_directory(str(self.workspace), "test-job", create=True):
+                self.assertEqual(attempts, 2)
+
     def test_mountinfo_path_spelling(self):
         spec = importlib.util.spec_from_file_location("offline_sandbox", BASE / "offline_sandbox.py")
         sandbox = importlib.util.module_from_spec(spec)

@@ -233,7 +233,7 @@ def initialize(db, command):
     if version == SCHEMA_VERSION:
         return
     if (command != "register" or version != 0
-            or db.execute("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").fetchone()):
+            or db.execute("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").fetchone()):
         raise ValueError("unsupported registry schema; use a new v3 state directory")
     for sql in SCHEMA:
         db.execute(sql)

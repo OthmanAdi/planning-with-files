@@ -238,6 +238,8 @@ def operate(a):
         raise ValueError("pending transition; independent reconciliation required")
     if a.command == "status":
         return status
+    if status["state"] in ("completed", "cancelled"):
+        raise ValueError("job is already terminal")
     action = a.action if a.command == "challenge" else a.command
     if status["terminal_only"] and action not in ("complete", "cancel"):
         raise ValueError("remaining audit capacity is reserved for a terminal record")

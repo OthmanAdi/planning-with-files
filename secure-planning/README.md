@@ -6,7 +6,9 @@ V5 adds an independent GitHub Actions evidence verifier and Ed25519 signing CLI.
 
 V4 adds an authenticated local witness and an offline command runner. See [V4 setup and limitations](V4.md). This document describes the underlying V3 registry and its manual protocol; prefer the V4 online entry point for routine mutations.
 
-Linux, Python 3.10+, and trusted system OpenSSL 3 at `/usr/bin/openssl`.
+The profile requires Linux, Python 3.10+, and trusted system OpenSSL 3 at
+`/usr/bin/openssl`. The controller requires SQLite 3.33 or later in Python's
+`sqlite3` module.
 Creating plans requires libc and a filesystem supporting Linux
 `renameat2(RENAME_NOREPLACE)` so an initialized plan can be published atomically.
 This optional profile runs separately from the upstream plugin and has no
@@ -76,6 +78,7 @@ jobs. Do not convert previous unsigned or two-role history into three-role histo
 
 On the separate controller operator account:
 
+    /usr/bin/python3 -I -c 'import sqlite3, sys; sys.exit(0 if sqlite3.sqlite_version_info >= (3, 33, 0) else "SQLite 3.33 or later required")' || exit 1
     umask 077
     state="$HOME/.local/state/secure-planning-v3"
     install -d -m 0700 "$state"

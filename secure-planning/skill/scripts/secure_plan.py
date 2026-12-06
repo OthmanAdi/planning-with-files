@@ -129,12 +129,11 @@ def plan_directory(workspace: str, plan_id: str, create: bool = False):
                 os.mkdir(".planning", 0o700, dir_fd=root)
             except FileExistsError:
                 pass
-            else:
-                os.fsync(root)
         planning = os.open(".planning", DIR_FLAGS, dir_fd=root)
         stack.callback(os.close, planning)
         private_dir(planning)
         if create:
+            os.fsync(root)
             initialize_plan(planning, plan_id)
         plan = os.open(plan_id, DIR_FLAGS, dir_fd=planning)
         stack.callback(os.close, plan)

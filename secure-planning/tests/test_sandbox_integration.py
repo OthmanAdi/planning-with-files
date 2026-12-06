@@ -117,7 +117,7 @@ class SandboxIntegration(unittest.TestCase):
         self.assertFalse((self.runtime / "bin/not-writable").exists())
         self.assertEqual(self.canary.read_text(), "host-only")
 
-    def test_fail_closed_and_no_host_fallback(self):
+    def test_invalid_sandbox_configuration_is_refused(self):
         self.assertNotEqual(self.run_sandbox("/bin/probe", root=True).returncode, 0)
         link = self.base / "linked"
         link.symlink_to(self.workspace, target_is_directory=True)
@@ -125,10 +125,19 @@ class SandboxIntegration(unittest.TestCase):
         self.assertNotEqual(self.run_sandbox("/bin/probe", rootfs=self.workspace).returncode, 0)
         self.assertNotEqual(self.run_sandbox("/bin/probe", rootfs="/").returncode, 0)
         self.assertNotEqual(self.run_sandbox("probe").returncode, 0)
-        marker = self.workspace / "host-fallback"
-        self.assertNotEqual(self.run_sandbox("/usr/bin/touch", marker, workspace=link).returncode, 0)
-        self.assertFalse(marker.exists())
         self.assertFalse((self.workspace / "probe.out").exists())
+
+    def test_missing_sandbox_command_does_not_run_on_host(self):
+        marker = self.workspace / "host-fallback"
+        self.assertTrue(os.access("/usr/bin/touch", os.X_OK))
+        self.assertFalse((self.runtime / "usr/bin/touch").exists())
+        process = self.run_sandbox("/usr/bin/touch", marker)
+        self.assertNotEqual(process.returncode, 0)
+        result = json.loads(process.stdout)
+        self.assertEqual(result["kind"], "untrusted-command-output")
+        self.assertEqual(result["returncode"], process.returncode)
+        self.assertIn("/usr/bin/touch", result["stderr"]["text"])
+        self.assertFalse(marker.exists())
 
     def test_workspace_preflight_refuses_unsafe_inodes(self):
         import socket
