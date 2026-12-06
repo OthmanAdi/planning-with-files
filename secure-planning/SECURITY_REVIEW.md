@@ -2,8 +2,7 @@
 
 This is a maintainer review of the opt-in Linux secure profile, not an
 independent pentest, a security certification, or a claim about all upstream
-plugins and hosts. The fork retains upstream compatibility and the upstream
-plugin remains a separate, larger trust surface.
+plugins and hosts. The standard plugin has its own hooks and a separate, larger trust surface.
 
 ## Threat model and enforced controls
 

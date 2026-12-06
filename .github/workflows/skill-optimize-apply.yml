@@ -1,4 +1,5 @@
-# Apply Skill Optimization, triggered when a maintainer comments /apply-optimize on a PR.
+# A maintainer can start a comment with /apply-optimize and an optional file path.
+# Apply only to an open, same-repository feature branch.
 # Commits the AI-suggested SKILL.md improvements from the review step directly to the branch.
 # Docs: https://github.com/tesslio/skill-review-and-optimize
 name: Apply Skill Optimization
@@ -30,6 +31,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
+          # Apply mode commits and pushes the reviewed change with Git.
+          persist-credentials: true
       - uses: tesslio/skill-review-and-optimize@90e919d50ecb2dd11e07d69ef1440e7b2716189b
         with:
           mode: apply

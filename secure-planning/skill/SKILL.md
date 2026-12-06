@@ -5,7 +5,7 @@ description: Explicit Linux file-based planning for multi-step tasks. Maintains 
 
 # Secure planning with files
 
-This is the optional Linux profile of the fork, not the upstream plugin. Do not activate upstream lifecycle hooks alongside it for the same task.
+This optional Linux profile runs separately from the standard plugin. Keep the standard lifecycle hooks disabled for tasks using this profile.
 
 Use the operator-provided absolute path to the installed scripts/secure_plan.py and an absolute workspace path and explicit plan ID. Invoke with a trusted absolute Python 3 interpreter and the -I -B flags. Never infer the plan ID or switch projects.
 
