@@ -42,9 +42,9 @@ In v3 modes the machine record of the run is an append-only JSONL file, `.planni
 
 On Linux, macOS, and BSD, the ledger writer uses Python 3 for file locking and writes. It checks `/usr/bin/python3`, `/usr/local/bin/python3`, and `/opt/homebrew/bin/python3`. If Python is installed elsewhere, set `PWF_TRUSTED_PYTHON` in the environment that launches the agent to the absolute path of a trusted Python 3 executable. The writer checks that setting first.
 
-The Unix writer caps new appends at 256 KiB per agent ledger. When a ledger fills, keep it and retry with an unused name such as `--agent main-part2`. Use that name for subsequent events. The writer also reads older ledgers larger than 256 KiB when the plan fits its combined scan budget of 32 files and 8 MiB. Both the original and the continuation contribute to the plan's tick sequence and the gate's line count.
+The Unix writer caps each agent ledger at 256 KiB. If the next row would exceed that limit and fewer than 32 ledgers exist, keep the full ledger and retry with an unused name such as `--agent main-part2`. Both files contribute to the plan's tick sequence and the gate's line count.
 
-Plans that exceed either limit can continue in a new plan. See [legacy ledger rollover](legacy-ledger-rollover.md) for the procedure that preserves tick continuity.
+In **autonomous and gated mode**, a legacy ledger already larger than 256 KiB prevents the hooks from injecting plan context. Roll over to a fresh plan before continuing. Other modes can retain larger legacy files if all ledgers fit the writer's combined scan budget of 32 files and 8 MiB. Rollover is also required when an append exceeds the combined byte budget or needs a new ledger with all 32 slots in use. See [legacy ledger rollover](legacy-ledger-rollover.md).
 
 ## Attestation for unattended loops
 

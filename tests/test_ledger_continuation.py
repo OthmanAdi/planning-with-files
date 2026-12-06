@@ -93,6 +93,48 @@ def test_status_pipe_failure_does_not_invalidate_commit(tmp_path):
 
 
 @unix
+def test_slow_status_reader_releases_ledger_lock(tmp_path):
+    import fcntl
+    import time
+
+    read_fd, write_fd = os.pipe()
+    try:
+        os.set_blocking(write_fd, False)
+        try:
+            while True:
+                os.write(write_fd, b"." * 4096)
+        except BlockingIOError:
+            pass
+        os.set_blocking(write_fd, True)
+        with subprocess.Popen(
+            ["sh", str(SCRIPT), "note", "entry"], cwd=tmp_path, stdout=write_fd,
+            env={**os.environ, "PWF_PLAN_ROOT": "", "PLAN_ID": "", "PWF_TRUSTED_PYTHON": sys.executable},
+        ) as writer:
+            try:
+                ledger = tmp_path / "ledger-main.jsonl"
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if ledger.exists() and ledger.stat().st_size:
+                        with (tmp_path / ".ledger_lock").open() as lock:
+                            try:
+                                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                break
+                            except BlockingIOError:
+                                pass
+                    time.sleep(0.01)
+                else:
+                    pytest.fail("The ledger lock remained held while stdout was full")
+                assert writer.poll() is None
+            finally:
+                os.close(read_fd)
+                read_fd = None
+    finally:
+        if read_fd is not None:
+            os.close(read_fd)
+        os.close(write_fd)
+
+
+@unix
 def test_last_tick_cannot_poison_subsequent_reads(tmp_path):
     ledger = tmp_path / "ledger-main.jsonl"
     ledger.write_text(json.dumps({"tick": 2**63 - 3}) + "\n")
