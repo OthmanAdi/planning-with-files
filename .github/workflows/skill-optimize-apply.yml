@@ -19,6 +19,13 @@ jobs:
       pull-requests: write
       contents: write
     steps:
+      - name: Verify the commenter has repository write access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$COMMENTER/permission" |
+            jq -e '.permission == "admin" or .permission == "maintain" or .permission == "write"' >/dev/null
       - name: Check that the pull request targets a writable feature branch
         env:
           GH_TOKEN: ${{ github.token }}
