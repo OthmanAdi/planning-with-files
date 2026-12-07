@@ -29,7 +29,7 @@
 <tbody>
 <!-- sponsor:v-api:start -->
 <tr>
-<td colspan="2" align="left"><a name="v-api"></a><strong>Sponsored by V-API</strong><br>
+<td colspan="2" align="left"><a name="v-api"></a><strong>V-API</strong><br>
 <a href="https://gpt.ge/en"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="320" alt="gpt.ge — 650+ models. One API key."></a><br>
 <sub><strong><a href="https://gpt.ge/en">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
 </tr>
@@ -49,7 +49,7 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 <!-- sponsor:proxy-seller:end -->
 <!-- sponsor:rapidproxy:start -->
 <tr>
-<td colspan="2" align="left"><a name="rapidproxy"></a><strong>Sponsored by RapidProxy</strong><br>
+<td colspan="2" align="left"><a name="rapidproxy"></a><strong>RapidProxy</strong><br>
 <a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
 <sub>90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring traffic.</sub><br>
 <a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</td>
