@@ -27,46 +27,40 @@
 </h3>
 <table>
 <tbody>
-<!-- sponsor:v-api:start -->
 <tr>
-<td colspan="2" align="left"><a name="v-api"></a><strong>V-API</strong><br>
+<!-- sponsor:v-api:start -->
+<td width="50%" valign="top"><a name="v-api"></a><strong>V-API</strong><br>
 <a href="https://gpt.ge/en"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="320" alt="gpt.ge — 650+ models. One API key."></a><br>
 <sub><strong><a href="https://gpt.ge/en">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
-</tr>
 <!-- sponsor:v-api:end -->
 <!-- sponsor:swiftproxy:start -->
-<tr>
-<td width="140" align="center"><a href="https://www.swiftproxy.net/?ref=planningwithfiles"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/swiftproxy-logo.png" alt="Swiftproxy logo" width="112"></a></td>
-<td align="left"><strong><a href="https://www.swiftproxy.net/?ref=planningwithfiles">Swiftproxy</a></strong> · Residential proxies for browser automation.</td>
-</tr>
+<td width="50%" valign="top"><a href="https://www.swiftproxy.net/?ref=planningwithfiles"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/swiftproxy-logo.png" alt="Swiftproxy logo" width="112"></a><br>
+<strong><a href="https://www.swiftproxy.net/?ref=planningwithfiles">Swiftproxy</a></strong> · Residential proxies for browser automation.</td>
 <!-- sponsor:swiftproxy:end -->
-<!-- sponsor:proxy-seller:start -->
-<tr>
-<td width="140" align="center"><a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="32"></a></td>
-<td align="left">Proxy-Seller provides residential, ISP, datacenter IPv4/IPv6, and mobile proxies for scraping, automation, GEO-specific workflows, and data collection.<br>
-Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-seller.com/?partner=018DD81930B54142">get&nbsp;started</a>. <em>Ad&nbsp;·&nbsp;Affiliate&nbsp;links</em></td>
 </tr>
+<tr>
+<!-- sponsor:proxy-seller:start -->
+<td width="50%" valign="top"><a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="32"></a><br>
+Proxy-Seller provides residential, ISP, datacenter IPv4/IPv6, and mobile proxies for scraping, automation, GEO-specific workflows, and data collection.<br>
+Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-seller.com/?partner=018DD81930B54142">get&nbsp;started</a>. <em>Ad&nbsp;·&nbsp;Affiliate&nbsp;links</em></td>
 <!-- sponsor:proxy-seller:end -->
 <!-- sponsor:rapidproxy:start -->
-<tr>
-<td colspan="2" align="left"><a name="rapidproxy"></a><strong>RapidProxy</strong><br>
+<td width="50%" valign="top"><a name="rapidproxy"></a><strong>RapidProxy</strong><br>
 <a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
 <sub>90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring traffic.</sub><br>
 <a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</td>
-</tr>
 <!-- sponsor:rapidproxy:end -->
-<!-- oss-support:neon:start -->
-<tr>
-<td width="140" align="center"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a></td>
-<td align="left">Infrastructure credits from the Neon Open Source Program.</td>
 </tr>
+<tr>
+<!-- oss-support:neon:start -->
+<td width="50%" valign="top"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a><br>
+Infrastructure credits from the Neon Open Source Program.</td>
 <!-- oss-support:neon:end -->
 <!-- oss-support:coderabbit:start -->
-<tr>
-<td width="140" align="center">CodeRabbit</td>
-<td align="left">OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</td>
-</tr>
+<td width="50%" valign="top">CodeRabbit<br>
+OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</td>
 <!-- oss-support:coderabbit:end -->
+</tr>
 </tbody>
 </table>
 
