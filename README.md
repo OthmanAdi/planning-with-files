@@ -34,7 +34,7 @@
 <sub><strong><a href="https://gpt.ge/en">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
 <!-- sponsor:v-api:end -->
 <!-- sponsor:swiftproxy:start -->
-<td width="50%" valign="top"><a href="https://www.swiftproxy.net/?ref=planningwithfiles"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/swiftproxy-logo.png" alt="Swiftproxy logo" width="112"></a><br>
+<td width="50%" valign="top"><div align="center"><a href="https://www.swiftproxy.net/?ref=planningwithfiles"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/swiftproxy-logo.png" alt="Swiftproxy logo" width="112"></a></div>
 <strong><a href="https://www.swiftproxy.net/?ref=planningwithfiles">Swiftproxy</a></strong> · Residential proxies for browser automation.</td>
 <!-- sponsor:swiftproxy:end -->
 </tr>
@@ -53,7 +53,7 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 </tr>
 <tr>
 <!-- oss-support:neon:start -->
-<td width="50%" valign="top"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a><br>
+<td width="50%" valign="top"><div align="center"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a></div>
 Infrastructure credits from the Neon Open Source Program.</td>
 <!-- oss-support:neon:end -->
 <!-- oss-support:coderabbit:start -->
