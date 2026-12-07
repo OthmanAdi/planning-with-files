@@ -113,6 +113,28 @@ class InitPublicationTests(unittest.TestCase):
                              if line.lstrip("+ ").startswith("cd ")]
         self.assertFalse(any(str(unused) in line for line in directory_changes))
 
+    def test_name_is_reserved_before_a_directory_exists(self):
+        from datetime import date
+
+        planning = self.root / ".planning"
+        planning.mkdir()
+        base = f"{date.today().isoformat()}-same"
+        claim = planning / (".init-claim-" + base)
+        claim.write_bytes(b"held by the first initializer")
+
+        result = self.run_init("Same")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(base + "-2", (planning / ".active_plan").read_text().strip())
+        self.assertEqual(b"held by the first initializer", claim.read_bytes())
+        self.assertFalse((planning / base).exists())
+        self.assertEqual([claim], list(planning.glob(".init-claim-*")))
+
+        claim.unlink()
+        retry = self.run_init("Same")
+        self.assertEqual(0, retry.returncode, retry.stderr)
+        self.assertEqual(base, (planning / ".active_plan").read_text().strip())
+        self.assertEqual([], list(planning.glob(".init-claim-*")))
+
     def test_concurrent_named_plans_keep_distinct_ids(self):
         from concurrent.futures import ThreadPoolExecutor
 

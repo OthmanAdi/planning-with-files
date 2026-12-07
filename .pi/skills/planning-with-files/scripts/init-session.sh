@@ -586,27 +586,48 @@ publish_named_plan() (
     }
     check_pointer
     reserved=""
+    owned_claim=""
     pointer_stage="$(mktemp -d .init.XXXXXXXX)"
-    trap 'rm -rf -- "$pointer_stage"; if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi' EXIT
+    cleanup_publication() {
+        rm -rf -- "$pointer_stage"
+        if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi
+        if [ -n "$owned_claim" ]; then rm -f -- "$owned_claim"; fi
+    }
+    trap cleanup_publication EXIT
     trap 'exit 1' HUP INT TERM
     counter=2
     retry_missing=1
-    while ! mkdir "$PLAN_ID" 2>/dev/null; do
-        if [ -d "$PLAN_ID" ]; then
-            PLAN_ID="${BASE_ID}-${counter}"
-            counter=$((counter + 1))
-            retry_missing=1
-        elif [ "$retry_missing" -eq 1 ] && [ ! -e "$PLAN_ID" ] && [ ! -L "$PLAN_ID" ]; then
-            # A concurrent initializer may have released its failed reservation.
-            retry_missing=0
-        else
-            echo "Error: could not reserve named plan ${PLAN_ID}." >&2
-            exit 1
+    while :; do
+        claim=".init-claim-$PLAN_ID"
+        # Some mkdir implementations report success to two simultaneous
+        # callers. Take a shell noclobber claim before creating this name.
+        if [ ! -d "$PLAN_ID" ] && [ ! -e "$claim" ] && [ ! -L "$claim" ]; then
+            if (set -C; : > "$claim") 2>/dev/null; then
+                owned_claim="$claim"
+                # A writer could have finished between the first check and
+                # acquisition. Only initialize a directory created by this run.
+                if [ ! -d "$PLAN_ID" ]; then
+                    mkdir "$PLAN_ID" || exit 1
+                    reserved="$PLAN_ID"
+                    break
+                fi
+                rm -f -- "$owned_claim"
+                owned_claim=""
+            elif [ ! -e "$claim" ] && [ ! -L "$claim" ] && [ ! -d "$PLAN_ID" ]; then
+                # Retry once if a failed contender released the claim. A
+                # persistent filesystem error must not consume unbounded IDs.
+                if [ "$retry_missing" -eq 1 ]; then
+                    retry_missing=0
+                    continue
+                fi
+                echo "Error: could not reserve named plan ${PLAN_ID}." >&2
+                exit 1
+            fi
         fi
+        PLAN_ID="${BASE_ID}-${counter}"
+        counter=$((counter + 1))
+        retry_missing=1
     done
-    # Keep the exclusive directory in place. Replacing an empty reservation
-    # can briefly free its name and let another initializer claim the same ID.
-    reserved="$PLAN_ID"
     (
         CDPATH= cd -P -- "$PLAN_ID"
         [ "$(pwd -P)" = "${physical_plans%/}/$PLAN_ID" ] || exit 1
