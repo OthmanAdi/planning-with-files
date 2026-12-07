@@ -73,8 +73,6 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
 <p align="center">
   <a href="https://skills.sh/othmanadi/planning-with-files" title="Installs across this repository on skills.sh"><img src="https://skills.sh/b/othmanadi/planning-with-files" alt="Repository installs on skills.sh"></a>
   <a href="https://github.com/OthmanAdi/planning-with-files"><img src="https://img.shields.io/github/stars/OthmanAdi/planning-with-files?style=flat&amp;color=yellow" alt="GitHub stars"></a>
-  <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged"><img src="https://img.shields.io/github/issues-search/OthmanAdi/planning-with-files?query=is%3Apr%20is%3Amerged&amp;label=merged%20PRs" alt="Merged pull requests"></a>
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest"><img src="https://img.shields.io/github/release-date/OthmanAdi/planning-with-files?label=last%20release" alt="Time since the latest GitHub release"></a>
   <a href="https://github.com/OthmanAdi/planning-with-files/actions/workflows/tests.yml?query=branch%3Amaster"><img src="https://github.com/OthmanAdi/planning-with-files/actions/workflows/tests.yml/badge.svg?branch=master" alt="Test status on master"></a>
   <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.30.0/LICENSE"><img src="https://img.shields.io/github/license/OthmanAdi/planning-with-files?style=flat" alt="MIT license"></a>
 </p>
@@ -82,7 +80,9 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
 <p align="center">
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.30.0/docs/installation.md">Full installation guide</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.30.0/docs/installation.md">Full installation guide</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
 ## Contributors
