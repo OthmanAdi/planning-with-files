@@ -54,7 +54,7 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 <!-- sponsor:byteful:start -->
 <tr>
 <td colspan="2" align="center"><a name="byteful"></a>
-<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="520" alt="Byteful proxy services"></a><br>
+<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="360" alt="Byteful proxy services"></a><br>
 <a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a> supplies ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools. Use code PWF10: 10% off residential proxies.</td>
 </tr>
 <!-- sponsor:byteful:end -->
