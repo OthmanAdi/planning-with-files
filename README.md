@@ -51,6 +51,13 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 <a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</td>
 <!-- sponsor:rapidproxy:end -->
 </tr>
+<!-- sponsor:byteful:start -->
+<tr>
+<td colspan="2" align="center"><a name="byteful"></a>
+<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="520" alt="Byteful proxy services"></a><br>
+<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a> supplies ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools. Use code PWF10: 10% off residential proxies.</td>
+</tr>
+<!-- sponsor:byteful:end -->
 <tr>
 <!-- oss-support:neon:start -->
 <td width="50%" valign="top"><div align="center"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a></div>
