@@ -23,6 +23,7 @@ probed.
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import tempfile
 import unittest
@@ -105,6 +106,12 @@ VECTORS = [
 class StoreResolutionParityTests(unittest.TestCase):
     def setUp(self):
         self.scripts = tracked_catchup_scripts()
+        # Vectors are planted under the patched home; a CLAUDE_CONFIG_DIR set
+        # in the developer's shell would move the lookup elsewhere.
+        env_patch = mock.patch.dict(os.environ)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
 
     def test_every_copy_exposes_a_resolver(self):
         """A new copy that resolves stores must be discoverable by this suite."""

@@ -454,6 +454,12 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.root = Path(self.tempdir.name)
+        # The fixture store lives under the patched home; a CLAUDE_CONFIG_DIR
+        # set in the developer's shell would move the lookup elsewhere.
+        env_patch = mock.patch.dict(os.environ)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
         self.project_dir = self.root / "project"
         self.project_dir.mkdir()
         self.project_path = str(self.project_dir)

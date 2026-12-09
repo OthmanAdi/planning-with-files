@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +39,11 @@ class ClaudeProjectDirMappingTests(unittest.TestCase):
         self.home = Path(self.tempdir.name)
         self.projects = self.home / ".claude" / "projects"
         self.projects.mkdir(parents=True)
+        # CLAUDE_CONFIG_DIR relocates the store; keep the developer's own
+        # value out of tests that expect the default ~/.claude location.
+        self.env_patch = mock.patch.dict(os.environ)
+        self.env_patch.start()
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
         self.module = load_module(SCRIPT_SOURCE)
         self.home_patch = mock.patch.object(
             self.module.Path, "home", return_value=self.home
@@ -52,6 +58,7 @@ class ClaudeProjectDirMappingTests(unittest.TestCase):
     def tearDown(self):
         self.norm_patch.stop()
         self.home_patch.stop()
+        self.env_patch.stop()
         self.tempdir.cleanup()
 
     def _mk(self, name: str) -> Path:
@@ -108,6 +115,29 @@ class ClaudeProjectDirMappingTests(unittest.TestCase):
     def test_missing_store_returns_primary_spelling(self):
         got = self.module.get_claude_project_dir("/home/dev/absent_proj")
         self.assertEqual(self.projects / "-home-dev-absent_proj", got)
+
+    def test_claude_config_dir_relocates_store(self):
+        config = self.home / "claude-work"
+        real = config / "projects" / "-home-dev-project"
+        real.mkdir(parents=True)
+        # A stale default-location store must not shadow the configured one.
+        self._mk("-home-dev-project")
+        os.environ["CLAUDE_CONFIG_DIR"] = str(config)
+        got = self.module.get_claude_project_dir("/home/dev/project")
+        self.assertEqual(real, got)
+
+    def test_claude_config_dir_missing_store_stays_under_config(self):
+        config = self.home / "claude-work"
+        (config / "projects").mkdir(parents=True)
+        os.environ["CLAUDE_CONFIG_DIR"] = str(config)
+        got = self.module.get_claude_project_dir("/home/dev/absent_proj")
+        self.assertEqual(config / "projects" / "-home-dev-absent_proj", got)
+
+    def test_empty_claude_config_dir_uses_default_location(self):
+        real = self._mk("-home-dev-project")
+        os.environ["CLAUDE_CONFIG_DIR"] = ""
+        got = self.module.get_claude_project_dir("/home/dev/project")
+        self.assertEqual(real, got)
 
 
 if __name__ == "__main__":
