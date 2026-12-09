@@ -312,7 +312,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
             "[planning-with-files] Session catchup skipped: "
             f"{safe_project_label(sorted(set(foreign))[0])} and "
             f"{safe_project_label(project_cmp)} share one "
-            "~/.claude/projects directory, so no transcript here belongs to "
+            "transcript-store directory, so no transcript here belongs to "
             "the requested project."
         )
     if unknown:
