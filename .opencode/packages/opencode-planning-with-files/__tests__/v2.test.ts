@@ -4,15 +4,20 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import * as entry from "../src/index.js"
-import { BANNER, MULTIPLE_PLANS_NOTICE, REMINDER } from "../src/core.js"
+import { BANNER, REMINDER } from "../src/core.js"
+import { SELECTION_NOTICE } from "../src/session-selection.js"
 
 // The host is the boundary under test. Its v2 callbacks receive mutable events,
 // not the v1 (input, output) pair. Fixtures follow @opencode/plugin 2.0.21.
 type Callback = (event: any) => Promise<void>
+type RequestMessage = {
+  role: string
+  content: Array<{ type: string; text?: string; [key: string]: unknown }>
+}
 type Definition = { id: string; server: unknown; setup(context: any): Promise<() => Promise<void>> }
 const definition = (entry as unknown as { default: Definition }).default
 const PLAN = "### Phase 1: A\n- **Status:** in_progress\n"
-const envKeys = ["PLANNING_DISABLED", "PWF_PLAN_ROOT", "PLAN_ID", "PWF_GATE_CAP"]
+const envKeys = ["PLANNING_DISABLED", "PWF_PLAN_ROOT", "PLAN_ID", "PWF_GATE_CAP", "XDG_STATE_HOME"]
 let root: string
 let sessions: Record<string, { location: { directory: string }; parentID?: string; subpath?: string }>
 let savedEnv: Record<string, string | undefined>
@@ -23,6 +28,7 @@ beforeEach(() => {
   sessions = { main: { location: { directory: root } }, child: { location: { directory: root }, parentID: "main" } }
   savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]))
   for (const key of envKeys) delete process.env[key]
+  process.env.XDG_STATE_HOME = path.join(root, "state")
 })
 
 afterEach(async () => {
@@ -45,7 +51,7 @@ function plan(base = root, gated = false) {
 }
 
 function request(sessionID = "main") {
-  return { sessionID, system: [] as Array<{ type: string; text: string }>, messages: [], tools: {}, options: {} }
+  return { sessionID, system: [] as Array<{ type: string; text: string }>, messages: [] as RequestMessage[], tools: {}, options: {} }
 }
 
 async function load() {
@@ -122,17 +128,48 @@ describe("OpenCode v2", () => {
     expect((dogfood as unknown as { default: unknown }).default).toBe(definition)
   })
 
-  it("injects current planning context once without altering the user's messages", async () => {
+  it("appends the current frame once, after the complete tool exchange", async () => {
     plan()
     const { hooks } = await load()
     const event = request()
-    event.messages.push({ role: "user", content: "hello" } as never)
+    event.system.push({ type: "text", text: "host instructions" })
+    event.messages.push(
+      { role: "user", content: [{ type: "text", text: "hello" }] },
+      { role: "assistant", content: [{ type: "tool-call", id: "c1", name: "read", input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", id: "c1", name: "read", result: { type: "text", value: "done" } }] },
+    )
+    const history = structuredClone(event.messages)
     await hooks.context(event)
     await hooks.context(event)
-    expect(event.system).toHaveLength(1)
-    expect(event.system[0]).toMatchObject({ type: "text", text: expect.stringContaining(BANNER) })
-    expect(event.system[0].text).toContain(PLAN.trim())
-    expect(event.messages).toEqual([{ role: "user", content: "hello" }])
+    expect(event.system).toEqual([{ type: "text", text: "host instructions" }])
+    expect(event.messages.slice(0, -1)).toEqual(history)
+    expect(event.messages.at(-1)).toEqual({ role: "user", content: [{ type: "text", text: expect.stringContaining(BANNER) }] })
+    expect(event.messages.at(-1)?.content[0].text).toContain(PLAN.trim())
+  })
+
+  it("keeps the request prefix identical across edits, a blocked plan and re-attestation", async () => {
+    plan(root, true)
+    const { hooks } = await load()
+    const event = request()
+    event.system.push({ type: "text", text: "host instructions" })
+    event.messages.push({ role: "user", content: [{ type: "text", text: "continue" }] })
+    const prefix = JSON.stringify([event.system, event.messages])
+    async function frame() {
+      const current = structuredClone(event)
+      await hooks.context(current)
+      expect(JSON.stringify([current.system, current.messages.slice(0, -1)])).toBe(prefix)
+      return current.messages.at(-1)?.content[0].text
+    }
+    expect(await frame()).toContain(PLAN.trim())
+    const edited = PLAN + "new task detail"
+    fs.writeFileSync(path.join(root, "task_plan.md"), edited)
+    const blocked = await frame()
+    expect(blocked).toContain("PLAN TAMPERED")
+    expect(blocked).not.toContain("new task detail")
+    fs.writeFileSync(path.join(root, ".plan-attestation"), crypto.createHash("sha256").update(edited).digest("hex"))
+    expect(await frame()).toContain("new task detail")
+    fs.appendFileSync(path.join(root, "progress.md"), "new progress detail")
+    expect(await frame()).toContain("new progress detail")
   })
 
   it("respects session locations, subpaths and explicit project pins", async () => {
@@ -144,13 +181,13 @@ describe("OpenCode v2", () => {
     const { hooks, tools } = await load()
     const event = request()
     await hooks.context(event)
-    expect(event.system[0].text).toContain(PLAN.trim())
+    expect(event.messages.at(-1)?.content[0].text).toContain(PLAN.trim())
     const result = JSON.parse((await tools.pwf_status.execute({}, { sessionID: "main" })).content)
     expect(result.plan_dir).toBe(nested)
     process.env.PWF_PLAN_ROOT = root
     const pinned = request()
     await hooks.context(pinned)
-    expect(pinned.system).toHaveLength(0)
+    expect(pinned.messages).toHaveLength(0)
   })
 
   it("respects opt-out, invalid pins and multiple named plans", async () => {
@@ -159,13 +196,13 @@ describe("OpenCode v2", () => {
     process.env.PLANNING_DISABLED = "1"
     const disabled = request()
     await hooks.context(disabled)
-    expect(disabled.system).toHaveLength(0)
+    expect(disabled.messages).toHaveLength(0)
     expect(JSON.parse((await tools.pwf_init.execute({}, { sessionID: "main" })).content).ok).toBe(false)
     delete process.env.PLANNING_DISABLED
     process.env.PWF_PLAN_ROOT = path.join(root, "missing")
     const broken = request()
     await hooks.context(broken)
-    expect(broken.system).toHaveLength(0)
+    expect(broken.messages).toHaveLength(0)
     delete process.env.PWF_PLAN_ROOT
     for (const id of ["a", "b"]) {
       const dir = path.join(root, ".planning", id)
@@ -174,7 +211,34 @@ describe("OpenCode v2", () => {
     }
     const ambiguous = request()
     await hooks.context(ambiguous)
-    expect(ambiguous.system[0].text).toBe(MULTIPLE_PLANS_NOTICE)
+    expect(ambiguous.messages.at(-1)?.content[0].text).toBe(SELECTION_NOTICE)
+  })
+
+  it("switches the context tail for one session while preserving the other session's selection", async () => {
+    for (const id of ["alpha", "beta"]) {
+      const dir = path.join(root, ".planning", id)
+      fs.mkdirSync(dir, { recursive: true })
+      plan(dir)
+      fs.appendFileSync(path.join(dir, "progress.md"), `working on ${id}`)
+    }
+    const { hooks, tools } = await load()
+    async function select(sessionID: string, id: string) {
+      const reply = await tools.pwf_select.execute({ plan_id: id }, { sessionID })
+      expect(JSON.parse(reply.content).ok).toBe(true)
+    }
+    async function contextText(sessionID: string) {
+      const event = request(sessionID)
+      await hooks.context(event)
+      expect(event.system).toEqual([])
+      return event.messages.at(-1)?.content[0].text
+    }
+    await select("main", "alpha")
+    await select("child", "beta")
+    expect(await contextText("main")).toContain("working on alpha")
+    await select("main", "beta")
+    expect(await contextText("main")).toContain("working on beta")
+    await select("main", "alpha")
+    expect(await contextText("child")).toContain("working on beta")
   })
 
   it("follows a moved session instead of reusing its previous project", async () => {
@@ -188,7 +252,7 @@ describe("OpenCode v2", () => {
     sessions.main = { location: { directory: moved } }
     const event = request()
     await host.hooks.context(event)
-    expect(event.system[0].text).toContain("MOVED SESSION PLAN")
+    expect(event.messages.at(-1)?.content[0].text).toContain("MOVED SESSION PLAN")
     const status = JSON.parse((await host.tools.pwf_status.execute({}, { sessionID: "main" })).content)
     expect(status.plan_dir).toBe(moved)
   })
@@ -224,7 +288,7 @@ describe("OpenCode v2", () => {
 
   it("registers working planning tools using the v2 result format", async () => {
     const { tools } = await load()
-    expect(Object.keys(tools).sort()).toEqual(["pwf_check", "pwf_init", "pwf_status"])
+    expect(Object.keys(tools).sort()).toEqual(["pwf_check", "pwf_init", "pwf_select", "pwf_status"])
     const result = JSON.parse((await tools.pwf_init.execute({ name: "v2 plan" }, { sessionID: "main" })).content)
     expect(result.ok).toBe(true)
     expect(fs.existsSync(path.join(result.plan_dir, "task_plan.md"))).toBe(true)

@@ -459,8 +459,7 @@ export function verifyPlan(root: string, planDir: string): Verified {
 /** The per-turn injection block for a resolved plan. */
 export function buildContext(root: string, planDir: string): string {
   const parts = [BANNER]
-  const id = planIdFor(root, planDir)
-  if (id !== "root") parts.push(`[planning-with-files] plan: ${id}`)
+  if (path.resolve(root) !== path.resolve(planDir)) parts.push(`[planning-with-files] plan: ${path.basename(planDir)}`)
   const verified = verifyPlan(root, planDir)
   if (!verified.ok) return `[planning-with-files] context blocked: ${verified.reason}`
   const head = selectLines(verified.plan.toString("utf8"), { head: READ_PREVIEW_LINES })
@@ -478,9 +477,11 @@ export function buildContext(root: string, planDir: string): string {
 
 /** What the compaction summary must carry so the continuation can resume. */
 export function compactionNote(root: string, planDir: string): string {
-  const id = planIdFor(root, planDir)
+  const location = path.resolve(root) === path.resolve(planDir)
+    ? "task_plan.md in the project root"
+    : `.planning/${path.basename(planDir)}/task_plan.md`
   const lines = [
-    `[planning-with-files] Compaction in progress. The active plan is ${id === "root" ? "task_plan.md in the project root" : `.planning/${id}/task_plan.md`}.`,
+    `[planning-with-files] Compaction in progress. The active plan is ${location}.`,
     "Flush any in-context progress to progress.md and keep the current phase, the next step, and open errors in the summary; the plan file itself is re-read from disk on the next turn.",
   ]
   const attestation = readText(attestationPathFor(root, planDir), 128)
@@ -1037,8 +1038,7 @@ export function extractCurrentPhase(text: string): string {
   return firstInProgressPhase(text) || "No phase found"
 }
 
-export function summarizeStatus(root: string, env: Env): StatusResult {
-  const resolved = resolvePlan(root, { explicit: true }, env)
+export function summarizeStatus(root: string, env: Env, resolved = resolvePlan(root, { explicit: true }, env)): StatusResult {
   const conflicts = nestedLivePlans(root)
   if (!resolved.planDir) {
     const message = resolved.multiple
@@ -1064,8 +1064,7 @@ export function summarizeStatus(root: string, env: Env): StatusResult {
   }
 }
 
-export function checkComplete(root: string, env: Env): { complete: boolean; message: string; plan_id?: string; counts?: ReturnType<typeof gateCounts> } {
-  const resolved = resolvePlan(root, { explicit: true }, env)
+export function checkComplete(root: string, env: Env, resolved = resolvePlan(root, { explicit: true }, env)): { complete: boolean; message: string; plan_id?: string; counts?: ReturnType<typeof gateCounts> } {
   if (!resolved.planDir) {
     return {
       complete: false,

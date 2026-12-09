@@ -31,3 +31,10 @@ export async function initArguments(): Promise<Record<"name" | "mode" | "templat
     template: schema.string().optional().describe("default or analytics"),
   }
 }
+
+export async function selectArguments(): Promise<Record<"plan_id", any>> {
+  const schema = await toolSchema()
+  return {
+    plan_id: schema.string().optional().describe("Omit to list, pass a named plan ID or . for the project root, or an empty string to clear."),
+  }
+}

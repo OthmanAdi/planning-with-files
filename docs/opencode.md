@@ -3,7 +3,7 @@
 planning-with-files treats [OpenCode](https://opencode.ai) as a first-class host. Two pieces work together:
 
 - **The skill.** OpenCode reads `SKILL.md` natively from its own discovery paths, so the workflow instructions load through the `skill` tool like any other skill.
-- **The native plugin** `opencode-planning-with-files`. It hooks OpenCode's plugin API to inject the plan on every turn, remind after writes, keep the plan in the compaction summary, hold a gated session open until the plan reports complete, and expose `pwf_init`, `pwf_status` and `pwf_check` as tools. Source: `.opencode/packages/opencode-planning-with-files/` in this repository.
+- **The native plugin** `opencode-planning-with-files`. It hooks OpenCode's plugin API to inject the plan on every turn, remind after writes, keep the plan in the compaction summary, hold a gated session open until the plan reports complete, and expose tools to create, select and check plans. Source: `.opencode/packages/opencode-planning-with-files/` in this repository.
 
 Plugin version 1.2.3 supports OpenCode 1.18.21 and OpenCode 2.0.21. The default export provides the v1 `server` entry and the v2 `setup` entry. OpenCode 2 uses different hook registrations and config keys; use the installation block for your version below.
 
@@ -52,7 +52,7 @@ OpenCode 1 uses the singular `plugin` key:
 }
 ```
 
-OpenCode installs npm plugins on its next start. Nothing else is required: the plugin has no configuration and reads only the planning files of the project a session works in.
+OpenCode installs npm plugins on its next start. The request-tail cache fix and the session selector described below are available in the source build. The published 1.2.3 package predates both changes.
 
 ### 3. The commands (optional)
 
@@ -71,17 +71,17 @@ Start OpenCode in a project and ask: "Call pwf_status." With no plan it answers 
 
 ## What the plugin does
 
-OpenCode 2 registers `session.hook("context")` to add framed planning context to each model request without changing the user's message. `tool.hook("execute.after")` adds write reminders while preserving structured output and attachments. `session.hook("compaction")` carries the plan pointer and hash into the summary request. The completion gate listens for `session.status` events whose status is `idle`, and the three planning tools are registered through `tool.transform`. Registrations and the event subscription are disposed when the plugin unloads.
+OpenCode 2 appends a request-only user message with the planning frame after the conversation history on each model request. The frame includes the first 50 lines of the plan and the last 20 of progress. Editing either file, invalidating the attestation or restoring it changes only this trailing message. Earlier versions appended the frame to the system instructions, where a change could invalidate the cached conversation that followed. `tool.hook("execute.after")` adds write reminders while preserving structured output and attachments. `session.hook("compaction")` carries the plan pointer and hash into the summary request. The completion gate listens for `session.status` events whose status is `idle`, and the planning tools are registered through `tool.transform`. Registrations and the event subscription are disposed when the plugin unloads.
 
 The v1 entry retains these hooks:
 
 | Hook | Behavior |
 |---|---|
-| `chat.message` | Appends the active plan to every user message as a synthetic part: the framed head of `task_plan.md` (50 lines), the normalized tail of `progress.md` (20 lines), a pointer to `findings.md`. Resolves `PLAN_ID`, then a single named plan through `.planning/.active_plan` (BOM tolerant) or the plan directory itself, then the legacy root file; two or more named plans without `PLAN_ID` are ambiguous and get the `Multiple plans are available` notice instead of a plan (v3.20.0, matching `inject-plan.sh`), with the same slug validation and containment rules as `resolve-plan-dir.sh` and the same nested-root ambiguity rule as `inject-plan.sh` |
+| `chat.message` | Appends the active plan to every user message as a synthetic part: the framed head of `task_plan.md` (50 lines), the normalized tail of `progress.md` (20 lines), a pointer to `findings.md`. Resolves the session selection, then `PLAN_ID`, then a single named plan through `.planning/.active_plan` (BOM tolerant) or the plan directory itself, then the legacy root file; two or more named plans without either selection are ambiguous and get the `Multiple plans are available` notice instead of a plan (v3.20.0, matching `inject-plan.sh`), with the same slug validation and containment rules as `resolve-plan-dir.sh` and the same nested-root ambiguity rule as `inject-plan.sh` |
 | `tool.execute.after` | Appends the progress reminder to the output of `write`, `edit`, `patch`, `multiedit` and `apply_patch` while a plan exists |
 | `experimental.session.compacting` | Adds the plan pointer, the flush instruction, and the attestation hash to the compaction context, so the continuation resumes from the file on disk |
 | `event` on `session.idle` | The completion gate in gated mode (below) |
-| tools | `pwf_init` (root plan, or `.planning/YYYY-MM-DD-<slug>/` with a name; `mode: autonomous` or `gated` writes `.mode`, `.nonce`, resets the gate counter and attests the plan), `pwf_status`, `pwf_check` |
+| tools | `pwf_init` (root plan, or `.planning/YYYY-MM-DD-<slug>/` with a name; `mode: autonomous` or `gated` writes `.mode`, `.nonce`, resets the gate counter and attests the plan), `pwf_select`, `pwf_status`, `pwf_check` |
 
 Attestation: autonomous and gated plans inject only when `.attestation` (slug) or `.plan-attestation` (root) matches the SHA-256 of `task_plan.md`; a tampered or unattested v3 plan is refused with a `context blocked` line. `PLANNING_DISABLED=1` silences every hook. `PWF_PLAN_ROOT=<absolute path>` pins the project root and fails closed when it does not resolve. When a direct child project carries its own live plan, a cwd guess is ambiguous and the plugin injects a one-line notice instead of a plan; pin with `PWF_PLAN_ROOT` or `PLAN_ID`.
 
@@ -97,6 +97,12 @@ The plugin's completion gate sends a follow-up message after an idle event (`ses
 4. The progress fingerprint changed since the previous block. It combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines; an unchanged fingerprint releases the session.
 
 Each block increments the counter and records the plan's progress fingerprint, so the shell gate and the OpenCode gate share one state. This is Tier 2 in the host capability tiers (follow-up inject): the continuation is a new message, not a refusal, and a user who wants the session to stop can edit the plan, clear the `.mode` file, or set `PLANNING_DISABLED=1`.
+
+## Switching plans
+
+Ask OpenCode to list the active plans with `pwf_select({})`, then use a returned ID, for example `pwf_select({"plan_id":"2026-12-09-api"})`. Call the tool again with another ID to switch. Use `.` for a plan in the project root and an empty string to clear the selection.
+
+The selection belongs to the OpenCode session and takes precedence over `PLAN_ID`. Other sessions can choose their own plan. Resuming the same session restores its choice. The plugin stores the project path and selected plan ID in a per-session JSON file under `$XDG_STATE_HOME/opencode/planning-with-files/sessions/`. When `XDG_STATE_HOME` is unset, it uses `~/.local/state/` as the base directory. The plugin checks the selected plan again before using it. If you archive or remove it, select another plan or clear the choice. Context injection, status, completion checks, write reminders and compaction follow the same selection.
 
 ## Working with modes
 
@@ -176,9 +182,9 @@ The native plugin works alongside either of them: it reads the planning files, n
 
 ## Known Limitations
 
-### No per-tool-call recitation
+### Timing of plan updates
 
-OpenCode's `tool.execute.before` hook returns permission and argument changes, not context, so the plan reaches the model once per turn through `chat.message`. This matches the autonomous-mode injection shape on Claude Code.
+OpenCode 1 appends a synthetic part when the user sends a message. OpenCode 2 rebuilds the request-tail frame on each model request, including the next request after a tool call.
 
 ### The gate is a follow-up, not a refusal
 

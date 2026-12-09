@@ -5,7 +5,9 @@ import * as path from "node:path"
 import type { PlanningWithFiles } from "./index.js"
 
 type Registration = { dispose(): Promise<void> }
-type ModelEvent = { sessionID: string; system: { type: "text"; text: string }[] }
+type TextPart = { type: "text"; text: string }
+type ModelMessage = { role: string; content: readonly { type: string }[] }
+type ModelEvent = { sessionID: string; system: TextPart[]; messages: ModelMessage[] }
 type ToolEvent = { tool: string; sessionID: string } & (
   | { status: "completed"; result: { content?: string | readonly unknown[] } }
   | { status: "error" }
@@ -40,6 +42,7 @@ export async function setupV2(context: Context, createLegacy: typeof PlanningWit
   const schema = await toolSchema()
   const controller = new AbortController()
   const registrations: Array<{ dispose(): Promise<void> }> = []
+  const injectedFrames = new WeakSet<ModelMessage>()
   let events: Promise<void> | undefined
 
   async function sessionDirectory(sessionID: string) {
@@ -68,16 +71,18 @@ export async function setupV2(context: Context, createLegacy: typeof PlanningWit
 
   try {
     registrations.push(await context.session.hook("context", async (event) => {
-      const output = {
-        message: { id: "pwf-context" },
-        parts: event.system.map((part) => ({ type: "text", text: part.text })),
-      }
-      const count = output.parts.length
-      await hooks["chat.message"]?.(
-        { sessionID: event.sessionID },
-        output,
-      )
-      for (const part of output.parts.slice(count)) event.system.push({ type: "text", text: part.text })
+      // Some hosts replay a hook on the same request object. Replace only the
+      // request-local frame we added, never user-authored or historical text.
+      const last = event.messages.at(-1)
+      if (last && injectedFrames.has(last)) event.messages.pop()
+      const output = { message: { id: "pwf-context" }, parts: [] as TextPart[] }
+      await hooks["chat.message"]?.({ sessionID: event.sessionID }, output)
+      if (!output.parts.length) return
+      // The context hook runs on tool continuations too. Appending after the
+      // complete exchange leaves the system prefix and tool call/result pairs intact.
+      const frame = { role: "user", content: output.parts.map(({ text }) => ({ type: "text", text })) }
+      injectedFrames.add(frame)
+      event.messages.push(frame)
     }))
 
     registrations.push(await context.tool.hook("execute.after", async (event) => {
@@ -117,7 +122,7 @@ export async function setupV2(context: Context, createLegacy: typeof PlanningWit
             } catch {
               return { content: JSON.stringify({ ok: false, error: "Could not resolve this session's project directory." }) }
             }
-            const content = await definition.execute(args, { directory })
+            const content = await definition.execute(args, { directory, sessionID: toolContext.sessionID })
             return { content }
           },
         })
