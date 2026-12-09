@@ -111,6 +111,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[@agerescue](https://github.com/agerescue)**, [PR #406](https://github.com/OthmanAdi/planning-with-files/pull/406)
+  - Updated Claude Code transcript lookup to honor `CLAUDE_CONFIG_DIR` and tested custom, empty and default configurations.
+
 - **[NginxL](https://github.com/NginxL)**, [PR #401](https://github.com/OthmanAdi/planning-with-files/pull/401)
   - Verified how the injector frames plan content and corrected the skill guide’s description of delimiters and attestation.
 
@@ -562,6 +565,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 124 (123 community contributors plus the maintainer)
+**Total Contributors:** 125 (124 community contributors plus the maintainer)
 
 *Last updated: 2026-12-09*

@@ -23,7 +23,7 @@ OpenCode 1 uses the singular `plugin` key:
 }
 ```
 
-OpenCode installs the package on the next start. The session selector and request-tail injection described below are in the source build following 1.2.3. Install the skill text as well so the agent knows the workflow:
+OpenCode installs the package on the next start. The v3.31.0 GitHub release includes plugin 1.3.0 source with the session selector and request-tail injection. The npm examples above use published version 1.2.3. Install the skill text as well so the agent knows the workflow:
 
 ```bash
 npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g

@@ -52,7 +52,7 @@ OpenCode 1 uses the singular `plugin` key:
 }
 ```
 
-OpenCode installs npm plugins on its next start. The request-tail cache fix and the session selector described below are available in the source build. The published 1.2.3 package predates both changes.
+OpenCode installs npm plugins on its next start. The v3.31.0 GitHub release includes plugin 1.3.0 source with the request-tail cache fix and the session selector. Build from source using the contributor instructions below to use those changes. The npm install examples use published version 1.2.3.
 
 ### 3. The commands (optional)
 
