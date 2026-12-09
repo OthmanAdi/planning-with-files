@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- OpenCode sessions can list, select and switch active plans with `pwf_select`. Resuming a session restores its selection (#395).
+
+### Fixed
+
+- OpenCode 2 now appends the planning frame at the end of the model request. Editing a plan or its progress file keeps the system instructions and preceding conversation stable (#392, #393).
+
+### Thanks
+
+- @mouhmmad traced the cache misses to changes in the system prompt, measured them in real sessions and described the plan-switching workflow (#392, #393, #395).
+
 ## [3.30.0] - 2026-12-06
 
 ### Added

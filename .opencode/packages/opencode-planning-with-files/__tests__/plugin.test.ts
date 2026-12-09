@@ -5,7 +5,8 @@ import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { toolSchema } from "../src/schema.js"
 import { PlanningWithFiles } from "../src/index.js"
-import { BANNER, MULTIPLE_PLANS_NOTICE, REMINDER } from "../src/core.js"
+import { BANNER, REMINDER } from "../src/core.js"
+import { SELECTION_NOTICE } from "../src/session-selection.js"
 
 type Hooks = Awaited<ReturnType<typeof PlanningWithFiles>>
 
@@ -56,10 +57,11 @@ beforeEach(() => {
   prompts = []
   lookupFails = false
   sessions = { ses_main: { directory: root }, ses_child: { directory: root, parentID: "ses_main" } }
-  for (const key of ["PLANNING_DISABLED", "PWF_PLAN_ROOT", "PLAN_ID", "PWF_GATE_CAP"]) {
+  for (const key of ["PLANNING_DISABLED", "PWF_PLAN_ROOT", "PLAN_ID", "PWF_GATE_CAP", "XDG_STATE_HOME"]) {
     savedEnv[key] = process.env[key]
     delete process.env[key]
   }
+  process.env.XDG_STATE_HOME = path.join(root, ".state")
 })
 
 afterEach(() => {
@@ -92,7 +94,7 @@ describe("chat.message", () => {
     const ambiguous = message()
     await hooks["chat.message"]!(ambiguous.input as never, ambiguous.output as never)
     expect(ambiguous.output.parts).toHaveLength(1)
-    expect(ambiguous.output.parts[0].text).toBe(MULTIPLE_PLANS_NOTICE)
+    expect(ambiguous.output.parts[0].text).toBe(SELECTION_NOTICE)
 
     process.env.PLAN_ID = "2026-09-02-b"
     const selected = message()
@@ -286,5 +288,134 @@ describe("tools", () => {
     const check = JSON.parse(String(await hooks.tool!.pwf_check.execute({} as never, context as never)))
     expect(check.complete).toBe(false)
     expect(check.message).toContain("Plan incomplete")
+  })
+})
+
+describe("session-scoped plan selection", () => {
+  const first = "plan-a"
+  const second = "plan-b"
+  const context = (sessionID: string) => ({ sessionID, directory: root })
+
+  beforeEach(() => {
+    for (const slug of [first, second]) {
+      const dir = path.join(root, ".planning", slug)
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, "task_plan.md"), `# ${slug}\n${PLAN}`)
+      fs.writeFileSync(path.join(dir, ".mode"), "autonomous gate\n")
+      fs.writeFileSync(path.join(dir, ".attestation"), sha(path.join(dir, "task_plan.md")))
+    }
+    fs.writeFileSync(path.join(root, ".planning", ".active_plan"), first)
+    sessions.ses_other = { directory: root }
+  })
+
+  async function frame(hooks: Hooks, sessionID: string) {
+    const { input, output } = message(sessionID)
+    await hooks["chat.message"](input, output)
+    return output.parts[0]?.text
+  }
+
+  it("lists, selects, switches and resumes independently of peers, the pointer and PLAN_ID", async () => {
+    let hooks = await load()
+    const select = (sessionID: string, plan_id?: string) =>
+      hooks.tool.pwf_select.execute({ plan_id }, context(sessionID)).then(JSON.parse)
+    expect(await select("ses_main")).toEqual({ ok: true, plans: [first, second] })
+    const childPlan = path.join(root, "subproject", ".planning", first)
+    fs.mkdirSync(childPlan, { recursive: true })
+    fs.writeFileSync(path.join(childPlan, "task_plan.md"), "# CHILD")
+    expect(JSON.parse(await hooks.tool.pwf_status.execute({}, context("ses_main")))).toMatchObject({
+      exists: false, message: SELECTION_NOTICE, conflicts: ["subproject"],
+    })
+    process.env.PLAN_ID = first
+    await Promise.all([select("ses_main", second), select("ses_other", first)])
+    hooks = await load()
+    expect(await frame(hooks, "ses_main")).toContain("# plan-b")
+    expect(await frame(hooks, "ses_other")).toContain("# plan-a")
+    expect(JSON.parse(await hooks.tool.pwf_status.execute({}, context("ses_main"))).plan_id).toBe(second)
+    expect(JSON.parse(await hooks.tool.pwf_check.execute({}, context("ses_main"))).plan_id).toBe(second)
+    expect(await select("ses_main", "../bad")).toMatchObject({ ok: false })
+    expect(await frame(hooks, "ses_main")).toContain("# plan-b")
+    expect(await select("ses_other", second)).toEqual({ ok: true, selected: second })
+    expect(await select("ses_main", first)).toEqual({ ok: true, selected: first })
+    expect(await frame(hooks, "ses_main")).toContain("# plan-a")
+    expect(await frame(hooks, "ses_other")).toContain("# plan-b")
+    expect(fs.readFileSync(path.join(root, ".planning", ".active_plan"), "utf8")).toBe(first)
+    expect(process.env.PLAN_ID).toBe(first)
+    delete process.env.PLAN_ID
+    expect(await select("ses_main", "")).toEqual({ ok: true, selected: null })
+    expect(await frame(hooks, "ses_main")).toBe(SELECTION_NOTICE)
+    expect(await frame(hooks, "ses_other")).toContain("# plan-b")
+  })
+
+  it("uses the bound plan for attestation, compaction, write reminders and completion gates", async () => {
+    const hooks = await load()
+    const sessionID = "ses_main"
+    const dir = path.join(root, ".planning", second)
+    await hooks.tool.pwf_select.execute({ plan_id: second }, context(sessionID))
+    const compact = { context: [] as string[] }
+    await hooks["experimental.session.compacting"]({ sessionID }, compact)
+    expect(compact.context[0]).toContain(second)
+    expect(compact.context[0]).toContain(sha(path.join(dir, "task_plan.md")))
+    const idle = () => hooks.event({ event: { type: "session.idle", properties: { sessionID } } })
+    await idle()
+    expect(prompts).toHaveLength(1)
+    expect(fs.existsSync(path.join(dir, ".gate_last_complete"))).toBe(true)
+    expect(fs.existsSync(path.join(root, ".planning", first, ".gate_last_complete"))).toBe(false)
+    const output = { output: "ok" }
+    await hooks["tool.execute.after"]({ sessionID, tool: "edit" }, output)
+    expect(output.output).toContain(REMINDER)
+    fs.appendFileSync(path.join(dir, "task_plan.md"), "# changed\n")
+    expect(await frame(hooks, sessionID)).toContain("TAMPERED")
+    fs.renameSync(dir, path.join(root, "archived"))
+    process.env.PLAN_ID = first
+    expect(await frame(hooks, sessionID)).toContain("selection is unavailable")
+    const stale = JSON.parse(await hooks.tool.pwf_status.execute({}, context(sessionID)))
+    expect(stale.exists).toBe(false)
+    const write = { output: "ok" }
+    await hooks["tool.execute.after"]({ sessionID, tool: "edit" }, write)
+    expect(write.output).toBe("ok")
+    await idle()
+    expect(prompts).toHaveLength(1)
+  })
+
+  it("can select the project root and refuses a binding after a host moves the session", async () => {
+    fs.writeFileSync(path.join(root, "task_plan.md"), "# ROOT PLAN\n")
+    let hooks = await load()
+    expect(JSON.parse(await hooks.tool.pwf_select.execute({}, context("ses_main"))).plans).toEqual([".", first, second])
+    await hooks.tool.pwf_select.execute({ plan_id: "." }, context("ses_main"))
+    expect(await frame(hooks, "ses_main")).toContain("# ROOT PLAN")
+    const namedRoot = path.join(root, ".planning", "root")
+    fs.mkdirSync(namedRoot)
+    fs.writeFileSync(path.join(namedRoot, "task_plan.md"), "# NAMED PLAN\n")
+    await hooks.tool.pwf_select.execute({ plan_id: "root" }, context("ses_main"))
+    const namedFrame = await frame(hooks, "ses_main")
+    expect(namedFrame).toContain("[planning-with-files] plan: root")
+    expect(namedFrame).toContain("# NAMED PLAN")
+    const compact = { context: [] as string[] }
+    await hooks["experimental.session.compacting"]({ sessionID: "ses_main" }, compact)
+    expect(compact.context[0]).toContain(".planning/root/task_plan.md")
+    const moved = path.join(root, "moved")
+    fs.mkdirSync(moved)
+    fs.writeFileSync(path.join(moved, "task_plan.md"), "# OTHER PROJECT\n")
+    sessions.ses_main.directory = moved
+    hooks = await load()
+    expect(await frame(hooks, "ses_main")).toContain("selection is unavailable")
+    const missingIdentity = await hooks.tool.pwf_select.execute({ plan_id: "." }, { directory: root })
+    expect(JSON.parse(missingIdentity)).toMatchObject({ ok: false })
+  })
+
+  it("keeps a damaged binding closed until an explicit selection repairs it", async () => {
+    const hooks = await load()
+    const sessionID = "ses_main"
+    await hooks.tool.pwf_select.execute({ plan_id: second }, context(sessionID))
+    const directory = path.join(process.env.XDG_STATE_HOME!, "opencode", "planning-with-files", "sessions")
+    const record = path.join(directory, fs.readdirSync(directory)[0])
+    process.env.PLAN_ID = first
+    for (const data of ["{", JSON.stringify({ version: 1, root, plan: "" }), JSON.stringify({ version: 1, root, plan: "../bad" })]) {
+      fs.writeFileSync(record, data)
+      expect(await frame(hooks, sessionID)).toContain("selection is unavailable")
+      expect(JSON.parse(await hooks.tool.pwf_check.execute({}, context(sessionID))).complete).toBe(false)
+    }
+    await hooks.tool.pwf_select.execute({ plan_id: second }, context(sessionID))
+    expect(await frame(hooks, sessionID)).toContain("# plan-b")
   })
 })
