@@ -142,6 +142,20 @@ def _newest_session_cwd_matches(project_dir: Path, normalized: str) -> bool:
     return False
 
 
+def claude_projects_root() -> Path:
+    """Claude Code's transcript store root.
+
+    Claude Code keeps its data under CLAUDE_CONFIG_DIR when that variable is
+    set, so transcripts live in $CLAUDE_CONFIG_DIR/projects rather than
+    ~/.claude/projects. An empty value is treated as unset: taken literally
+    it would resolve to a relative 'projects' directory, making the result
+    depend on the directory the script was started from.
+    """
+    config_dir = os.environ.get('CLAUDE_CONFIG_DIR')
+    base = Path(config_dir) if config_dir else Path.home() / '.claude'
+    return base / 'projects'
+
+
 def get_claude_project_dir(project_path: str) -> Path:
     """Resolve Claude Code's project-specific session storage path.
 
@@ -155,7 +169,7 @@ def get_claude_project_dir(project_path: str) -> Path:
     session file.
     """
     normalized = normalize_path(project_path)
-    projects_root = Path.home() / '.claude' / 'projects'
+    projects_root = claude_projects_root()
 
     primary = _claude_sanitize(normalized)
     candidates = [primary]
@@ -296,7 +310,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
             "[planning-with-files] Sitzungs-Wiederaufnahme übersprungen: "
             f"{safe_project_label(sorted(set(foreign))[0])} und "
             f"{safe_project_label(project_cmp)} verwenden dasselbe "
-            "~/.claude/projects-Verzeichnis; daher gehört hier kein Transkript "
+            "Transkriptverzeichnis; daher gehört hier kein Transkript "
             "zum angeforderten Projekt."
         )
     if unknown:
