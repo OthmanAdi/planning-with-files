@@ -22,6 +22,7 @@ probed.
 """
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 import subprocess
@@ -197,6 +198,83 @@ class StoreResolutionParityTests(unittest.TestCase):
                         projects.resolve(), Path(result).resolve(),
                         f"{rel} resolved a missing project to the store root",
                     )
+
+    def _resolve_under(self, module, fn, resolver_name, home, project_path) -> Path:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(module.Path, "home", return_value=home))
+            for norm in NORMALIZE_NAMES:
+                if hasattr(module, norm):
+                    stack.enter_context(
+                        mock.patch.object(module, norm, side_effect=lambda p: p)
+                    )
+            result = fn(project_path)
+        if resolver_name == "get_project_dir":
+            # .mastracode returns (path, skip_message)
+            result = result[0]
+        return Path(result)
+
+    def test_claude_config_dir_selects_the_store_root_in_every_copy(self):
+        """A set CLAUDE_CONFIG_DIR moves the lookup; an empty one does not.
+
+        The existing store is planted under both roots, so a copy that ignores
+        the variable returns the default one instead of merely missing.
+        """
+        existing = "-home-dev-project"
+        cases = (
+            ("set, store exists", "claude-work", "/home/dev/project", existing),
+            ("set, store missing", "claude-work", "/home/dev/absent", "-home-dev-absent"),
+            ("empty", "", "/home/dev/project", existing),
+        )
+        for script in self.scripts:
+            rel = script.relative_to(REPO_ROOT).as_posix()
+            module = load_module(script, f"pr_{abs(hash(str(script)))}")
+            fn, resolver_name = resolver_for(module)
+            if fn is None:
+                continue
+            for label, config_name, project_path, expected in cases:
+                with self.subTest(copy=rel, config_dir=label), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    home = Path(tmp)
+                    for root_name in (".claude", "claude-work"):
+                        (home / root_name / "projects" / existing).mkdir(parents=True)
+                    config_dir = str(home / config_name) if config_name else ""
+                    base = home / (config_name or ".claude")
+
+                    with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=config_dir):
+                        got = self._resolve_under(
+                            module, fn, resolver_name, home, project_path
+                        )
+
+                    self.assertEqual(base / "projects" / expected, got)
+
+    def test_ide_detection_follows_claude_config_dir(self):
+        """Copies that pick a host first must look for Claude Code in the same place.
+
+        With OpenCode data present and no ~/.claude, checking only the default
+        directory selects OpenCode and the configured store is never read.
+        """
+        checked = 0
+        for script in self.scripts:
+            module = load_module(script, f"pi_{abs(hash(str(script)))}")
+            if not hasattr(module, "detect_ide"):
+                continue
+            checked += 1
+            rel = script.relative_to(REPO_ROOT).as_posix()
+            for config_name, expected in (("claude-work", "claude-code"), ("", "opencode")):
+                with self.subTest(copy=rel, config_dir=config_name), \
+                        tempfile.TemporaryDirectory() as tmp:
+                    home = Path(tmp)
+                    (home / "claude-work").mkdir()
+                    (home / ".local" / "share" / "opencode").mkdir(parents=True)
+                    config_dir = str(home / config_name) if config_name else ""
+
+                    with mock.patch.dict(os.environ, CLAUDE_CONFIG_DIR=config_dir), \
+                            mock.patch.object(module.Path, "home", return_value=home):
+                        os.environ.pop("OPENCODE_DATA_DIR", None)
+                        got = module.detect_ide()
+
+                    self.assertEqual(expected, got)
+        self.assertTrue(checked, "no copy exposes detect_ide")
 
 
 if __name__ == "__main__":

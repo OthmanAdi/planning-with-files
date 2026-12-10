@@ -51,7 +51,7 @@ def detect_ide() -> str:
         return 'opencode'
 
     # Check for Claude Code directory
-    claude_dir = Path.home() / '.claude'
+    claude_dir = claude_projects_root().parent
     if claude_dir.exists():
         return 'claude-code'
 
@@ -116,6 +116,20 @@ def store_candidates(normalized: str) -> List[str]:
     return candidates
 
 
+def claude_projects_root() -> Path:
+    """Claude Code's transcript store root.
+
+    Claude Code keeps its data under CLAUDE_CONFIG_DIR when that variable is
+    set, so transcripts live in $CLAUDE_CONFIG_DIR/projects rather than
+    ~/.claude/projects. An empty value is treated as unset: taken literally
+    it would resolve to a relative 'projects' directory, making the result
+    depend on the directory the script was started from.
+    """
+    config_dir = os.environ.get('CLAUDE_CONFIG_DIR')
+    base = Path(config_dir) if config_dir else Path.home() / '.claude'
+    return base / 'projects'
+
+
 def get_project_dir_claude(project_path: str) -> Path:
     """Resolve Claude Code's session store directory for a project path.
 
@@ -126,7 +140,7 @@ def get_project_dir_claude(project_path: str) -> Path:
     for hidden directories such as ~/.dotfiles (issue #209).
     """
     normalized = normalize_project_path(project_path)
-    projects_root = Path.home() / '.claude' / 'projects'
+    projects_root = claude_projects_root()
     candidates = store_candidates(normalized)
     for candidate in candidates:
         if (projects_root / candidate).is_dir():
@@ -277,7 +291,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
             "[planning-with-files] Session catchup skipped: "
             f"{safe_project_label(sorted(set(foreign))[0])} and "
             f"{safe_project_label(project_cmp)} share one "
-            "~/.claude/projects directory, so no transcript here belongs to "
+            "transcript-store directory, so no transcript here belongs to "
             "the requested project."
         )
     if unknown:

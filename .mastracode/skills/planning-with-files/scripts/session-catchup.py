@@ -83,6 +83,20 @@ def store_candidates(normalized: str) -> List[str]:
     return candidates
 
 
+def claude_projects_root() -> Path:
+    """Claude Code's transcript store root.
+
+    Claude Code keeps its data under CLAUDE_CONFIG_DIR when that variable is
+    set, so transcripts live in $CLAUDE_CONFIG_DIR/projects rather than
+    ~/.claude/projects. An empty value is treated as unset: taken literally
+    it would resolve to a relative 'projects' directory, making the result
+    depend on the directory the script was started from.
+    """
+    config_dir = os.environ.get('CLAUDE_CONFIG_DIR')
+    base = Path(config_dir) if config_dir else Path.home() / '.claude'
+    return base / 'projects'
+
+
 def get_project_dir(project_path: str) -> Tuple[Optional[Path], Optional[str]]:
     """Resolve session storage path for the current runtime variant.
 
@@ -92,7 +106,7 @@ def get_project_dir(project_path: str) -> Tuple[Optional[Path], Optional[str]]:
     character are folded the same way Claude Code folds them, which is what
     makes recovery work for hidden directories such as ~/.dotfiles (#209).
     """
-    projects_root = Path.home() / '.claude' / 'projects'
+    projects_root = claude_projects_root()
     candidates = store_candidates(normalize_project_path(project_path))
     claude_path = projects_root / candidates[0]
     for candidate in candidates:
@@ -268,7 +282,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
             "[planning-with-files] Session catchup skipped: "
             f"{safe_project_label(sorted(set(foreign))[0])} and "
             f"{safe_project_label(project_cmp)} share one "
-            "~/.claude/projects directory, so no transcript here belongs to "
+            "transcript-store directory, so no transcript here belongs to "
             "the requested project."
         )
     if unknown:
