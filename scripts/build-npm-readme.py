@@ -81,7 +81,12 @@ def render(source: str, version: str) -> str:
                     lambda m: m.group("lead") + _pin(m.group("lead"), m.group("url"), tag),
                     line,
                 )
-        elif match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence):
+        elif (
+            match
+            and match.group(1)[0] == fence[0]
+            and len(match.group(1)) >= len(fence)
+            and not line[match.end():].strip(" \t\r\n")
+        ):
             fence = None
         out.append(line)
     return "".join(out)
