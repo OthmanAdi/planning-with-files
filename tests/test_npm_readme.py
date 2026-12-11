@@ -99,6 +99,13 @@ def test_absolute_links_anchors_and_code_blocks_are_preserved(builder) -> None:
         assert kept in out
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_fence_with_trailing_text_does_not_end_code_block(builder, fence) -> None:
+    code = f"{fence}markdown\n{fence}not-a-closing-fence\n[example](docs/quickstart.md)\n{fence} \t\n"
+    source = code + "[guide](docs/installation.md)\n"
+    assert builder.render(source, "3.29.0") == code + f"[guide]({BLOB}v3.29.0/docs/installation.md)\n"
+
+
 def test_render_is_idempotent(builder) -> None:
     once = builder.render(SOURCE_FIXTURE, "3.28.1")
     assert builder.render(once, "3.28.1") == once
