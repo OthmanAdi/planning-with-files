@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,10 @@ SKILL = ROOT / "skills" / "planning-with-files" / "SKILL.md"
 PLUGIN_MANIFEST = ROOT / ".claude-plugin" / "plugin.json"
 PLAN_ATTEST = ROOT / "commands" / "plan-attest.md"
 SH = shutil.which("sh")
+
+
+def kebab(event: str) -> str:
+    return re.sub(r"(?<!^)(?=[A-Z])", "-", event).lower()
 
 
 def _frontmatter(path: Path) -> dict:
@@ -51,13 +56,16 @@ class ClaudePluginDescriptorTests(unittest.TestCase):
         # above keeps Bash, which is a different and wanted behaviour.
         self.assertEqual("Write|Edit", hooks["PostToolUse"][0]["matcher"])
 
-        for groups in hooks.values():
+        # Each hook is one command string. In the command + args form Claude
+        # Code looks `sh` up on PATH, which on Windows does not include Git's
+        # sh.exe by default; a command string runs through Git Bash (#409).
+        for event, groups in hooks.items():
             for group in groups:
                 for hook in group["hooks"]:
-                    self.assertEqual("sh", hook["command"])
+                    self.assertNotIn("args", hook)
                     self.assertEqual(
-                        "${CLAUDE_PLUGIN_ROOT}/hooks/claude-hook.sh",
-                        hook["args"][0],
+                        f'sh "${{CLAUDE_PLUGIN_ROOT}}/hooks/claude-hook.sh" {kebab(event)}',
+                        hook["command"],
                     )
 
         serialized = json.dumps(payload)
@@ -116,6 +124,29 @@ class ClaudePluginLauncherTests(unittest.TestCase):
             timeout=30,
             check=False,
         )
+
+    def test_descriptor_commands_reach_launcher_under_path_with_spaces(self) -> None:
+        (self.plugin / "hooks" / LAUNCHER.name).write_text(
+            '#!/bin/sh\nprintf "%s|%s|%s" "$0" "$1" "$#"\n', encoding="utf-8", newline="\n"
+        )
+        hooks = json.loads(DESCRIPTOR.read_text(encoding="utf-8"))["hooks"]
+        for event, groups in hooks.items():
+            for group in groups:
+                for hook in group["hooks"]:
+                    result = subprocess.run(
+                        [SH, "-c", hook["command"]],
+                        cwd=self.project,
+                        env=self.env,
+                        text=True,
+                        capture_output=True,
+                        timeout=30,
+                        check=False,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(
+                        f"{self.plugin}/hooks/{LAUNCHER.name}|{kebab(event)}|1",
+                        result.stdout,
+                    )
 
     def test_session_start_is_silent_without_active_plan(self) -> None:
         self._write_script("resolve-plan-dir.sh", "#!/bin/sh\n[ -f task_plan.md ] && pwd\n")
