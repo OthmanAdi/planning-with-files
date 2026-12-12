@@ -12,6 +12,8 @@ import importlib.util
 import os
 import sys
 import unittest
+import tempfile
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -26,18 +28,23 @@ spec.loader.exec_module(session_catchup)
 
 class SessionCatchupPathSanitizeTests(unittest.TestCase):
     def _sanitized_name(self, project_path: str) -> str:
-        project_dir = session_catchup.get_project_dir_claude(project_path)
+        # Keep lookup independent of installed session stores and user profiles.
+        with tempfile.TemporaryDirectory() as config, mock.patch.dict(
+            os.environ, {"CLAUDE_CONFIG_DIR": config}
+        ):
+            project_dir = session_catchup.get_project_dir_claude(project_path)
         return project_dir.name
 
     @unittest.skipUnless(os.name == "nt", "Windows-shaped input; on POSIX Path.resolve() treats C:/... as relative and prepends the CWD")
     def test_windows_native_path(self) -> None:
-        result = self._sanitized_name("C:/Users/oasrvadmin/Documents/planning-with-files-repo")
-        self.assertEqual(result, "C--Users-oasrvadmin-Documents-planning-with-files-repo")
+        # A real Documents folder may contain junctions that resolve to a different project path.
+        result = self._sanitized_name("C:/pwf-path-fixture/Docs/planning-with-files-repo")
+        self.assertEqual(result, "C--pwf-path-fixture-Docs-planning-with-files-repo")
 
     @unittest.skipUnless(os.name == "nt", "Windows-shaped input; on POSIX Path.resolve() treats C:/... as relative and prepends the CWD")
     def test_git_bash_path(self) -> None:
-        result = self._sanitized_name("/c/Users/oasrvadmin/Documents/planning-with-files-repo")
-        self.assertEqual(result, "C--Users-oasrvadmin-Documents-planning-with-files-repo")
+        result = self._sanitized_name("/c/pwf-path-fixture/Docs/planning-with-files-repo")
+        self.assertEqual(result, "C--pwf-path-fixture-Docs-planning-with-files-repo")
 
     @unittest.skipIf(os.name == "nt", "exercises the real-Unix-path branch, not meaningful on Windows")
     def test_unix_absolute_path_unchanged(self) -> None:

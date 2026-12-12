@@ -111,7 +111,17 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Thanh Nguyen](https://github.com/RealThanhNguyxn)**, [PR #412](https://github.com/OthmanAdi/planning-with-files/pull/412)
+  - Fixed code fence handling in the npm README generator and added backtick and tilde tests.
+
+- **[@lumpen-mya](https://github.com/lumpen-mya)**, [PR #410](https://github.com/OthmanAdi/planning-with-files/pull/410)
+  - Switched all six Claude plugin hooks to shell commands and tested plugin paths with spaces.
+
+- **[Martin Janssen](https://github.com/martinj2001)**, [issue #409](https://github.com/OthmanAdi/planning-with-files/issues/409)
+  - Isolated the Windows hook failure to direct executable lookup and suggested the shell command form.
+
 - **[@agerescue](https://github.com/agerescue)**, [PR #406](https://github.com/OthmanAdi/planning-with-files/pull/406)
+  - Extended custom profile lookup to the nine independently maintained scripts in [PR #408](https://github.com/OthmanAdi/planning-with-files/pull/408).
   - Updated Claude Code transcript lookup to honor `CLAUDE_CONFIG_DIR` and tested custom, empty and default configurations.
 
 - **[NginxL](https://github.com/NginxL)**, [PR #401](https://github.com/OthmanAdi/planning-with-files/pull/401)
@@ -565,6 +575,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 125 (124 community contributors plus the maintainer)
+**Total Contributors:** 128 (127 community contributors plus the maintainer)
 
 *Last updated: 2026-12-12*

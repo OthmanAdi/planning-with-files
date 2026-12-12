@@ -98,11 +98,11 @@ Copy-Item templates\progress.md .
 
 ## Hook Commands
 
-Claude Code plugin hooks use the cache-safe `${CLAUDE_PLUGIN_ROOT}` and a Unix-compatible shell. On Windows:
+The PWF plugin requires Git Bash on Windows. Install [Git for Windows](https://gitforwindows.org/) and make sure Claude Code can find Git Bash. PowerShell helpers are available for manual planning operations.
 
-- Hooks run in a Unix-compatible shell environment
-- Commands like `cat`, `head`, `echo` work automatically
-- No changes needed to the skill configuration
+Since v3.32.1, the six plugin hooks use a single shell command with a quoted plugin path. This lets Git Bash find `sh` even when the parent Windows PATH omits Git’s `usr\bin` directory. Earlier versions asked Claude Code to launch `sh` directly, which could fail before the hook started.
+
+If you see an executable lookup error, check the installed plugin version and Git Bash discovery, then restart Claude Code. A PowerShell-only environment cannot run these shell hooks. See [Claude Code’s hook execution rules](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form).
 
 ---
 
