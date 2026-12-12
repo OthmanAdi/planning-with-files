@@ -1,5 +1,5 @@
 <div align="center">
-<img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/pwf-winter.webp" alt="Planning with Files. Snow on task_plan.md, findings.md and progress.md" width="100%">
+<img src="media/pwf-winter.webp" alt="Planning with Files. Snow on task_plan.md, findings.md and progress.md" width="100%">
 </div>
 
 <br>
@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.32.0"><strong>New in v3.32.0</strong></a> · Shorter instructions · Safer plan selection ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.32.1"><strong>New in v3.32.1</strong></a> · Windows hook fixes · Custom Claude profiles ·
   <a href="examples/check-handoff/README.md">Try the verification handoff</a>
 </p>
 
@@ -86,7 +86,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.32.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.32.1)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -96,6 +96,10 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/RealThanhNguyxn" title="@RealThanhNguyxn"><img src="https://github.com/RealThanhNguyxn.png?size=56" width="48" height="48" alt="@RealThanhNguyxn"></a>
+  <a href="https://github.com/lumpen-mya" title="@lumpen-mya"><img src="https://github.com/lumpen-mya.png?size=56" width="48" height="48" alt="@lumpen-mya"></a>
+  <a href="https://github.com/martinj2001" title="@martinj2001"><img src="https://github.com/martinj2001.png?size=56" width="48" height="48" alt="@martinj2001"></a>
+  <a href="https://github.com/agerescue" title="@agerescue"><img src="https://github.com/agerescue.png?size=56" width="48" height="48" alt="@agerescue"></a>
   <a href="https://github.com/MannXo" title="@MannXo"><img src="https://github.com/MannXo.png?size=56" width="48" height="48" alt="@MannXo"></a>
   <a href="https://github.com/winxtxrgit" title="@winxtxrgit"><img src="https://github.com/winxtxrgit.png?size=56" width="48" height="48" alt="@winxtxrgit"></a>
   <a href="https://github.com/EmadMokhtar" title="@EmadMokhtar"><img src="https://github.com/EmadMokhtar.png?size=56" width="48" height="48" alt="@EmadMokhtar"></a>
@@ -459,6 +463,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.32.1** | Fixes Claude plugin hook startup with Git Bash on Windows, extends `CLAUDE_CONFIG_DIR` support to nine more catch-up scripts and preserves fenced npm README examples (#408, #410, #412). |
 | **v3.32.0** | Moves detailed instructions to packaged references, fixes misleading plan diagnostics and adds a [verification handoff exercise](examples/check-handoff/README.md). |
 | **v3.31.0** | OpenCode sessions can switch plans. Plan edits preserve the OpenCode 2 request prefix. The canonical catch-up script honors `CLAUDE_CONFIG_DIR` (PRs #406, #407). |
 | **v3.30.0** | Hardens Unix planning-file writes and adds an experimental, opt-in Linux profile with signed approvals, isolated commands, and audit export (PR #402). |

@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.32.1] - 2026-12-12
+
+### Fixed
+
+- The six Claude Code plugin hooks now use a quoted shell command. On Windows with Git Bash installed, the plugin can start even when the parent PATH does not include Git’s `sh.exe` (#409, #410).
+- Nine more catch-up scripts honor `CLAUDE_CONFIG_DIR` during explicit session lookup. An empty value keeps the default location. Automatic recovery still uses project files only (#405, #408).
+- The npm README generator leaves examples intact when a fence marker has trailing text. Links after the actual closing fence still point to the release tag (#412).
+
+### Thanks
+
+- @agerescue extended custom profile support and tested store selection in #408.
+- @martinj2001 reported the Windows hook failure and identified the cause in #409.
+- @lumpen-mya fixed the six plugin hooks and tested paths with spaces in #410.
+- @RealThanhNguyxn fixed the npm README fence handling and added regression tests in #412.
+
 ## [3.32.0] - 2026-12-12
 
 ### Added
