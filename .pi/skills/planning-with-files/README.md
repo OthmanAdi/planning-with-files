@@ -1,5 +1,5 @@
 <div align="center">
-<img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.32.1/media/pwf-banner-v7.webp" alt="Planning with Files v3.32.1 winter release. Snow on task_plan.md, findings.md and progress.md" width="100%">
+<img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.32.1/media/pwf-winter.webp" alt="Planning with Files. Snow on task_plan.md, findings.md and progress.md" width="100%">
 </div>
 
 <br>
