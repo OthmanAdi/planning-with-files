@@ -138,6 +138,8 @@ class V238CommandFileTests(unittest.TestCase):
             body = path.read_text(encoding="utf-8")
             self.assertIn("[PLAN TAMPERED]", body)
             self.assertIn("dangling links", body)
+            self.assertIn("UserPromptSubmit", body)
+            self.assertIn("Pin the host", body)
             self.assertIn("Never re-attest on a tick", body)
 
     def test_bare_loop_template_requires_a_captured_binding_and_stays_read_only(self) -> None:

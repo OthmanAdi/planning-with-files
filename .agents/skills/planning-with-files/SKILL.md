@@ -77,6 +77,8 @@ sh "$PWF_SKILL_DIR/scripts/check-complete.sh" --validate "$PWF_PLAN_FILE"
 
 Set `PWF_PLAN_FILE` or `$pwfPlanFile` to the selected `task_plan.md`'s absolute path. For a status report, call the same check with the explicit path and omit only `--validate` or `-Validate`.
 
+For an existing translated plan, use the installed checker that matches its heading and status labels. If that checker is missing, report it and preserve the original format.
+
 Preserve each native `### Phase N: Name` heading and exactly one `**Status:** pending`, `**Status:** in_progress`, or `**Status:** complete` line per phase. A standalone `## Phases` checklist or numbered summary cannot substitute for these markers. Validate before substantive work and after changing phase structure. Validation checks the plan format. Check completion and deliverable evidence separately.
 
 Preserve existing plans. If an existing plan fails validation, report the issue to its owner before any change. If the helpers cannot run for a new plan, copy the shipped [task plan](templates/task_plan.md), [findings](templates/findings.md), and [progress](templates/progress.md) templates exactly into the intended task directory without overwriting existing files. Keep the native structure when filling them in and disclose that native validation was unavailable.
