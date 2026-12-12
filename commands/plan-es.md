@@ -20,8 +20,8 @@ Solo para una tarea nueva, ejecuta el inicializador desde la raíz de proyecto v
 - findings.md — para investigación y descubrimientos
 - progress.md — para registro de sesión
 
-Conserva cada encabezado `### Phase N: Name` con exactamente una línea `**Status:**` y luego valida la ruta explícita del plan seleccionado con `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh --validate path/to/task_plan.md` (PowerShell: `check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`). Si un plan existente no pasa la validación, infórmalo en lugar de reescribirlo.
+Estas reglas de ruta prevalecen si la habilidad cargada indica otras plantillas o herramientas. Para un plan nuevo usa solo la plantilla canónica y el inicializador canónico anterior; traduce el contenido, no la estructura. Cada fase conserva `### Phase N: Name` y exactamente una línea `**Status:**`, por ejemplo `**Status:** complete`. Los valores `pending`, `in_progress` y `complete` no se traducen.
 
-Luego guía al usuario a través del flujo de trabajo de planificación. Todos los archivos de planificación deben estar en español.
+En un plan existente identifica primero el dialecto por sus encabezados de fase y campos de estado reales. Para el formato canónico valida la ruta explícita con `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh --validate path/to/task_plan.md` (PowerShell: `check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`). El formato español usa `### Phase` y `**Estado:**`; valida con su comprobador español. Para otro dialecto reconocido usa únicamente su comprobador correspondiente. Si el dialecto es desconocido, mixto o no está disponible su comprobador, informa del problema y detente; no reescribas el plan.
 
-Los marcadores de estado se mantienen literalmente en inglés (`**Status:** in_progress`, `**Status:** complete`) porque `check-complete.sh` los busca con `grep -F`. Traducirlos desactivaría la verificación de finalización.
+El comprobador de cada idioma está junto a su SKILL.md, en `scripts/check-complete.sh --validate` o `scripts/check-complete.ps1 -Validate -PlanFile`, tanto en la instalación independiente como en la ruta del plugin. Para otro dialecto busca su propia habilidad instalada o la del plugin, no uses el comprobador español. Pasa siempre la ruta explícita del plan. Continúa trabajando en español.

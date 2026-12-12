@@ -12,7 +12,7 @@ Steps:
    - Windows without Git Bash on PATH: locate Git Bash via `git.exe` (its `usr\bin\sh.exe` sibling) and run the same script with it.
 2. Report the PASS/WARN/FAIL lines to the user verbatim — they are designed to be read as-is.
 3. If any line reports FAIL, explain the matching remediation:
-   - resolver FAIL → inspect `.planning/.active_plan` content and plan dir names.
+   - resolver FAIL → follow the reported selector diagnostic. Check the project root and explicit plan ID before changing anything. Never switch to a root plan when a pin is rejected.
    - injection FAIL with a resolving plan → the hooks are silently dark; upgrading past v3.6.0 fixes the Windows-native-coreutils realpath cause. Also check `PLANNING_DISABLED`.
    - tamper WARN → re-approve with `/plan-attest` if the plan edit was intentional.
 4. Do not attempt automatic fixes; this command is diagnostic only.

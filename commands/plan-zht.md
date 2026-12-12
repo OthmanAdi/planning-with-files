@@ -20,8 +20,8 @@ description: "啟動 Manus 風格的檔案規劃。為複雜任務建立 task_pl
 - findings.md — 用於研究和發現
 - progress.md — 用於工作階段日誌
 
-每個 `### Phase N: Name` 標題下保留且僅保留一行 `**Status:**`，然後以 `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh --validate path/to/task_plan.md`（PowerShell：`check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`）驗證選定計畫的明確路徑。如果既有計畫未通過驗證，請回報問題，不要改寫它。
+如果已載入的技能對範本或工具有不同指示，以這些路由規則為準。新計畫只使用上述標準初始化腳本及其標準範本；翻譯內容，不翻譯結構。每個階段保留 `### Phase N: Name` 和且僅保留一行 `**Status:**`，例如 `**Status:** complete`。`pending`、`in_progress`、`complete` 保持原樣。
 
-然後引導使用者完成規劃工作流程。所有規劃檔案內容使用繁體中文。
+對既有計畫，先依實際階段標題和狀態欄位辨識格式。標準格式使用 `sh ${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh --validate path/to/task_plan.md`（PowerShell：`check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`）驗證明確的計畫路徑。繁體中文格式使用 `### 階段` 和 `**狀態：**`，應使用繁體中文檢查器。其他已辨識格式只使用對應語言的檢查器。如果格式未知、混雜或找不到對應檢查器，回報問題並停止；不要改寫既有計畫。
 
-狀態標記保持英文原樣（`**Status:** in_progress`、`**Status:** complete`），因為 `check-complete.sh` 使用 `grep -F` 比對，翻譯這些標記會使完成檢查失效。
+各語言檢查器位於其 SKILL.md 所在目錄的 `scripts/check-complete.sh --validate` 或 `scripts/check-complete.ps1 -Validate -PlanFile`，獨立安裝和外掛路徑均如此。檢查其他語言格式時，尋找該語言獨立安裝或外掛內的技能，不要使用繁體中文檢查器。務必傳入明確的計畫路徑。繼續使用繁體中文工作。

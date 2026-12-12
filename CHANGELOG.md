@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.32.0] - 2026-12-12
+
+### Added
+
+- A [verification handoff exercise](examples/check-handoff/README.md) asks a fresh agent to distinguish a completed plan from a current test result. It includes a standalone Python grader and a sample interrupted check.
+
+### Changed
+
+- The main skill, Pi and `.agents` now put plan selection, consent and recovery steps near the top. Detailed commands and mode guides live in the packaged reference. The three planning files and default hooks stay the same (#380).
+- The examples use phase headings and status lines that the completion checker can read. The handoff example records which inputs were checked and what changed afterward.
+
+### Fixed
+
+- Plan diagnostics report a rejected selector instead of reporting success for a different root plan. A pinned project root also governs format and attestation checks.
+- The Claude Code plugin gives `/plan` and `/pwf` the same start and resume instructions. Status and attestation guidance covers invalid phases and the PowerShell `-Target` option.
+- Loop instructions recheck the selected plan on every tick and leave idle files alone. Goal and schedule activation need host confirmation. Scheduled jobs have their own cancellation step.
+- Language commands preserve existing plan formats and use the matching checker.
+
+### Thanks
+
+- @NginxL traced the framing and digest behavior in PR #401, which informed the shorter reference.
+- @hienlt0610 reported unfinished checklists in #399, which informed the verification example.
+
 ## [3.31.0] - 2026-12-09
 
 ### Added

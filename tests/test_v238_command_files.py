@@ -23,8 +23,10 @@ CANONICAL_LOOP_TEMPLATE = (
 )
 PACKAGED_LOOP_TEMPLATES = (
     CANONICAL_LOOP_TEMPLATE,
-    REPO_ROOT / ".agents" / "skills" / "planning-with-files" / "templates" / "loop.md",
-    REPO_ROOT / ".pi" / "skills" / "planning-with-files" / "templates" / "loop.md",
+    *(
+        REPO_ROOT / adapter / "skills" / "planning-with-files" / "templates" / "loop.md"
+        for adapter in (".agents", ".codebuddy", ".codex", ".cursor", ".factory", ".gemini", ".opencode", ".pi")
+    ),
 )
 
 
@@ -92,6 +94,60 @@ class V238CommandFileTests(unittest.TestCase):
         body = LOOP_TEMPLATE.read_text(encoding="utf-8")
         for f in ("task_plan.md", "progress.md", "findings.md"):
             self.assertIn(f, body, f"loop.md template should reference {f}")
+
+    def test_goal_requires_completion_evidence_for_the_explicit_plan(self) -> None:
+        body = PLAN_GOAL.read_text(encoding="utf-8")
+        self.assertIn("actual absolute `task_plan.md` path", body)
+        self.assertIn("check-complete.sh --validate", body)
+        self.assertIn("check-complete.ps1 -Validate -PlanFile", body)
+        self.assertIn("fresh affirmative completion report for the same path", body)
+        self.assertIn("additional completion clause", body)
+
+    def test_goal_falls_back_to_a_user_run_command(self) -> None:
+        body = PLAN_GOAL.read_text(encoding="utf-8")
+        self.assertIn("only if the host confirms activation", body)
+        self.assertIn("exact command to paste at the Claude Code prompt", body)
+        self.assertIn("check goal status before retrying", body)
+        self.assertIn("Scheduled jobs have their own cancellation controls", body)
+        self.assertNotIn("the goal stops the loop", body)
+
+    def test_loop_runs_custom_work_only_after_binding_and_completion_checks(self) -> None:
+        body = PLAN_LOOP.read_text(encoding="utf-8")
+        guard = body.index("refuse a conflicting live")
+        stale = body.index("the selector is stale or rejected")
+        read = body.index("Read the captured `task_plan.md`")
+        validation = body.index("check-complete.sh --validate <absolute-plan-path>")
+        work = body.index("perform the optional task prompt within these guards")
+        self.assertLess(guard, stale)
+        self.assertLess(stale, read)
+        self.assertLess(read, validation)
+        self.assertLess(validation, work)
+        self.assertIn("check-complete.ps1 -PlanFile <absolute-plan-path>", body)
+        self.assertIn("Leave files unchanged on an idle tick", body)
+
+    def test_loop_requires_host_confirmation_and_separate_cancellation(self) -> None:
+        body = PLAN_LOOP.read_text(encoding="utf-8")
+        self.assertIn("scheduler job ID only after the host confirms scheduling", body)
+        self.assertIn("exact guarded `/loop` command to paste", body)
+        self.assertIn("check scheduled tasks before retrying", body)
+        self.assertIn("Cancel the scheduled job separately by ID", body)
+        self.assertNotIn("the goal stops the loop", body)
+
+    def test_ticks_preserve_the_integrity_boundary(self) -> None:
+        for path in (PLAN_LOOP, LOOP_TEMPLATE):
+            body = path.read_text(encoding="utf-8")
+            self.assertIn("[PLAN TAMPERED]", body)
+            self.assertIn("dangling links", body)
+            self.assertIn("Never re-attest on a tick", body)
+
+    def test_bare_loop_template_requires_a_captured_binding_and_stays_read_only(self) -> None:
+        body = LOOP_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("captured when it is scheduled", body)
+        self.assertIn("stop without reading planning files", body)
+        self.assertIn("refuse a conflicting live", body)
+        self.assertIn("check-complete.ps1 -Validate -PlanFile <absolute-plan-path>", body)
+        self.assertIn("Leave all files unchanged on a tick", body)
+        self.assertIn("cancel the job separately by ID", body)
 
 
 if __name__ == "__main__":

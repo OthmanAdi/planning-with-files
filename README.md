@@ -1,5 +1,5 @@
 <div align="center">
-<img src="media/pwf-banner-v5.webp" alt="PWF: Every task. Every step. Three planning files on a brass-inlaid base beneath an engraved arch" width="100%">
+<img src="media/pwf-banner-v6.webp" alt="Planning with Files v3.32.0 winter release. Snow on task_plan.md, findings.md and progress.md" width="100%">
 </div>
 
 <br>
@@ -8,12 +8,16 @@
   &nbsp;&nbsp;&nbsp;<a href="https://trendshift.io/repositories/17191" title="Trendshift: #1 daily across all languages, January 6, 2026"><img src="https://trendshift.io/api/badge/trendshift/repositories/17191/daily" alt="Trendshift: #1 Repository of the Day across all languages" width="250" height="55" align="middle"></a>
 </div>
 
+<h1 align="center">Planning with Files for AI coding agents</h1>
+
 <p align="center">
-  <b>The planning skill your agent cannot ignore.</b> </p>
-  <p align="center">
-  A fine crafted skill that force your agent to store findings, and progress in Markdown.</p>
-  <p align="center">
-  After <code>/clear</code>, your agent can pick up from those files.
+  Give Claude Code, Codex or your coding agent a project plan it can reopen after a context reset.
+  Three Markdown files record the next step, the reasoning behind it and the last check you ran.
+</p>
+
+<p align="center">
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.32.0"><strong>New in v3.32.0</strong></a> · Shorter instructions · Safer plan selection ·
+  <a href="examples/check-handoff/README.md">Try the verification handoff</a>
 </p>
 
 <p align="center">
@@ -82,7 +86,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.31.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.32.0)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -213,7 +217,11 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g
 ```
 
-All install methods: [docs/installation.md](docs/installation.md).
+Ask your agent to use Planning with Files for a task. When you return, ask it to open the same plan, identify the last check that still applies and tell you the next step.
+
+With the **Claude Code plugin**, start or resume with `/planning-with-files:plan`. Check progress with `/planning-with-files:status`. The standalone skill uses the same files without the plugin commands.
+
+[Installation by host](docs/installation.md) · [Command guide](#commands) · [Try a context reset](examples/file-only-recovery/README.md)
 
 ---
 
@@ -221,7 +229,7 @@ All install methods: [docs/installation.md](docs/installation.md).
 
 ## Before and after /clear
 
-Every coding agent loses its working memory when the context window resets. The plan does not have to die with it.
+After `/clear`, a new session can read the selected project files and continue from the last recorded step. Automatic recovery uses the project files alone. Reading local session records requires an explicit request.
 
 <p align="center">
   <a href="media/pwf-context-story-v1.mp4"><img src="media/pwf-context-story-v1.gif" alt="Illustrated workflow: planning files preserve the task state through a context reset" width="760"></a>
@@ -231,11 +239,17 @@ Every coding agent loses its working memory when the context window resets. The 
 
 ## Built for long-running agent tasks
 
-> [!IMPORTANT]
-> **Most harnesses ship a to-do list that lives inside the context window. planning-with-files ships a plan that lives on disk, is re-injected every turn, is hash-attested, and can hold the agent's stop until the plan reports complete.**
->
-> That is the difference between an agent that forgets after `/clear`, compaction or a crash and one that resumes at the current phase. In the project's own measurements the plan on disk turned a 13.3-turn re-orientation into 5.0 turns, and the skill won 3 of 3 blind A/B comparisons ([numbers and limits](#benchmark-results)). Every mechanism below is a file on disk plus a hook, so it works the same on hour ten as on turn one.
+Suppose your agent checked a package README, edited the source and lost its session during the next check. The earlier pass belongs to the old file. A useful handoff tells the next agent exactly what needs another run.
 
+| In the project | What the next agent can learn |
+|---|---|
+| `task_plan.md` | Which phase is open and what to do next |
+| `findings.md` | Why the package README is generated from the source |
+| `progress.md` | Which revision passed and which attempt was interrupted |
+
+Try the [handoff exercise](examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.
+
+See the [benchmarks and their limits](#benchmark-results) for historical comparisons.
 
 <div><a id="the-problem"></a><a id="the-solution-3-file-pattern"></a><a id="the-core-principle"></a><a id="why-this-skill"></a><a id="the-manus-principles"></a></div>
 
@@ -257,13 +271,9 @@ your-project/
 └── progress.md    ← session log and test results
 ```
 
-Parallel tasks get isolated directories instead: `.planning/YYYY-MM-DD-slug/` with the same three files, selected via `.active_plan` (v2.36.0+). Plain markdown, gitignored by default, no runtime state anywhere else.
+For parallel tasks, give each plan its own `.planning/<id>/` directory and pin each session with `PLAN_ID`. A shared `.active_plan` pointer cannot isolate concurrent sessions. Keep private plans out of version control.
 
-The pattern is the one Manus described before [Meta acquired it for $2 billion on December 29, 2025](https://techcrunch.com/2025/12/29/meta-just-bought-manus-an-ai-startup-everyone-has-been-talking-about/), eight months and $100M+ of revenue after launch:
-
-> "Markdown is my 'working memory' on disk. Since I process information iteratively and my active context has limits, Markdown files serve as scratch pads for notes, checkpoints for progress, building blocks for final deliverables."
-> — Manus AI
-
+The three files build on [Manus’s approach to context engineering](https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus).
 
 <a id="hermes-agent-first-class-support-cli-and-desktop"></a>
 
@@ -384,11 +394,11 @@ Claude Code, OpenAI Codex CLI, Cursor, GitHub Copilot, Kiro, OpenCode, Continue,
 
 ### How does this work with Claude Code's plan mode?
 
-They are complementary stages, not alternatives. Plan mode is where you design and approve the approach before execution. planning-with-files persists the live execution state (phase status, findings, errors, progress) on disk while the work runs and re-injects it every turn. The handoff is one step: after accepting a plan-mode plan, tell the agent to write it into `task_plan.md` as phases (or invoke `/plan` and let the skill create the files from it), then execute in normal mode. From that point the hooks keep the phases in the attention window, and the files survive `/clear`, compaction, and session death.
+Use Claude Code’s plan mode to agree on the approach. Then ask the agent to record the approved phases in the selected `task_plan.md`. PWF tracks changes and results as you work. Active hooks can bring the plan back into context.
 
 ### What happens to the plan files after a task is complete?
 
-They are working memory, not a tracked deliverable. `task_plan.md`, `findings.md`, `progress.md`, and the `.planning/` directory are gitignored by default and are not archived automatically: the next task overwrites the root plan, and a slug directory stays in `.planning/`. Anything worth keeping should be promoted into code, a commit, or a doc. To set a finished named plan aside, `set-active-plan.sh --archive <slug>` previews the move to `.planning/.archive/<slug>/` and `--yes` applies it; `--restore <slug>` previews the move back and `--yes` applies it the same way. With one named plan left, hooks select it automatically again. See [After Completion: What Happens to the Plan Files](docs/workflow.md#after-completion-what-happens-to-the-plan-files) for the full lifecycle and how to retain a completed plan.
+The initializer preserves existing files. Start a named plan for a new task. Archive a finished named plan only when you choose to. Preview with `set-active-plan.sh --archive <slug>` or `--restore <slug>` and apply with `--yes`. Legacy root plans cannot be archived. See the [plan lifecycle](docs/workflow.md#after-completion-what-happens-to-the-plan-files).
 
 ### How fast are the hooks?
 
@@ -449,6 +459,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.32.0** | Moves detailed instructions to packaged references, fixes misleading plan diagnostics and adds a [verification handoff exercise](examples/check-handoff/README.md). |
 | **v3.31.0** | OpenCode sessions can switch plans. Plan edits preserve the OpenCode 2 request prefix. The canonical catch-up script honors `CLAUDE_CONFIG_DIR` (PRs #406, #407). |
 | **v3.30.0** | Hardens Unix planning-file writes and adds an experimental, opt-in Linux profile with signed approvals, isolated commands, and audit export (PR #402). |
 | **v3.29.5** | Corrects the skill guide’s explanation of plan framing, snapshot verification and the Stop gate (PR #401). |
@@ -574,15 +585,15 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | What breaks long agent runs | What the skill does about it |
 |---|---|
-| The context window is wiped by `/clear`, compaction, or a crash | The plan is re-read from disk on the next turn; `SessionStart`, `UserPromptSubmit` and `PreCompact` hooks carry the current phase back in |
-| Goal drift after 50+ tool calls | The plan head is re-injected every turn; `PWF_INJECT=smart` keeps the goal, the next step and the active phase in the window late in a long plan |
+| Context is lost after a reset | Read the selected plan and its companion files. Hook availability depends on the installation. |
+| The active phase is buried in a long plan | `PWF_INJECT=smart` brings the goal, next step and active phase into the selected view. |
 | The agent declares "done" early | Gated mode: the Stop gate holds the stop only while an `in_progress` phase remains, with a block cap and stall detection so an incomplete plan alone never traps a session |
 | The plan is silently rewritten by a tool result, a collaborator, or a bug | SHA-256 attestation: a plan body that no longer matches the approved hash is refused at injection with `[PLAN TAMPERED]` |
 | Two sessions overwrite each other's phases | The parallel-write guard reports when checked items or completed phases go down between turns |
 | Autonomous loops burn tokens on recitation | Autonomous mode drops the per-tool-call recitation and replaces the raw progress tail with a fixed-shape ledger summary; injection is KV-cache stable and one hook fire costs about 289 ms |
 | Hooks that quietly stop firing | `/plan-doctor` self-checks resolution, injection, attestation, install surfaces and per-fire latency |
 
-Everything in that table is opt-in per plan and byte-identical to the previous behavior when no mode marker is set. Details: [v3 Long-Running Agent Features](#v3-long-running-agent-features) and [docs/long-running-agent-tasks.md](docs/long-running-agent-tasks.md).
+[Long-running features](#v3-long-running-agent-features) · [Modes and setup](docs/long-running-agent-tasks.md)
 
 ### Installation routes
 
@@ -742,19 +753,19 @@ Maintainer depth (hook architecture, dispatcher layout, parity tooling) lives in
 
 ## Commands
 
-Slash commands ship with the Claude Code plugin route (see the install matrix above).
+Start with `/planning-with-files:plan` and `/planning-with-files:status` on the Claude Code plugin. The short forms below are autocomplete hints. Use the full command if a host or personal shortcut uses the same name.
 
 | Command | Autocomplete | What you get |
 |---------|--------------|--------------|
-| `/planning-with-files:plan` | type `/plan` | Creates the three planning files and starts the session (v2.11.0+) |
+| `/planning-with-files:plan` | select the plugin entry | Resume the selected plan or initialize a new task |
 | `/planning-with-files:pwf` | type `/pwf` | Short alias for `/plan`; `--autonomous` / `--gated` init (v3.0.0+) |
-| `/planning-with-files:status` | type `/status` | One-glance report: current phase and phase totals (v2.15.0+) |
+| `/planning-with-files:status` | select the plugin entry | One-glance report: current phase and phase totals (v2.15.0+) |
 | `/planning-with-files:plan-doctor` | type `/plan-doctor` | Self-check for the failure modes that are silent by design: one PASS/WARN/FAIL line each for resolution, injection, attestation, install surfaces, and per-fire latency (v3.6.0+) |
-| `/planning-with-files:plan-attest` | type `/plan-attest` | Locks `task_plan.md` with a SHA-256; hooks refuse a tampered plan body; `--show` / `--clear` (v2.37.0+) |
-| `/planning-with-files:plan-goal` | type `/plan-goal` | Runs until the plan reports complete, composing with Claude Code `/goal` (v2.38.0+) |
-| `/planning-with-files:plan-loop` | type `/plan-loop` | Planning-aware cadence on `/loop`, default 10 minute tick (v2.38.0+) |
+| `/planning-with-files:plan-attest` | type `/plan-attest` | Record or inspect a plan digest. A match checks plan bytes only. |
+| `/planning-with-files:plan-goal` | type `/plan-goal` | Prepare a Claude goal tied to the selected plan. Confirm activation in the host. |
+| `/planning-with-files:plan-loop` | type `/plan-loop` | Prepare a guarded check on a schedule. Confirm the job and cancel it separately. |
 | `/planning-with-files:plan-de` | type `/plan-de` | Start planning in German; also `-ar`, `-es`, `-zh`, `-zht` (v2.33.0+) |
-| `/planning-with-files:start` | type `/planning` | Original start command |
+| `/planning-with-files:start` | type `/planning` | Original shortcut, retained for existing workflows |
 
 Typing `/plan` prefix-matches every `plan*` command in autocomplete; `/planning-with-files:status` autocompletes as `/status` (the older `/plan:status` label predates the rename).
 
@@ -829,7 +840,7 @@ The v3 line adds features aimed at long-running agentic runs. Each one is listed
 - **Pi approval gate** (`/plan-execute`): Pi hooks stay passive with a status line until you approve the active plan for the current session.
 - **Session-catchup**: automatic recovery uses project planning files only. Explicit `--metadata` reads same-project local session records and emits aggregate counts only; explicit `--replay` may emit bounded nonce-framed excerpts.
 - **PreCompact progress flush** (`PreCompact` hook): surfaces a reminder to flush progress before compaction completes, and prints the active Plan-SHA256 when attested.
-- **SHA-256 plan attestation** (`/plan-attest`): locks `task_plan.md`; a tampered plan body is refused at injection. On supported POSIX Python 3 runtimes, use the shell helper's `--enable-checkbox-only` flag to enroll a plan, then `--checkbox-only` to refresh its attestation after checking tasks.
+- **SHA-256 plan attestation** records the bytes of a plan. Injection refuses a mismatch while the digest remains trusted. On supported POSIX Python 3 runtimes, the shell helper can enroll a plan with `--enable-checkbox-only` and refresh its digest with `--checkbox-only` after eligible checks.
 - **Run ledger**: an append-only JSONL record of phase transitions that replaces the raw `progress.md` tail in v3 modes with a fixed-shape summary.
 - **Host capability tiers**: hard block on Claude Code, Codex, and Continue; follow-up injection on Cursor, Pi, Kiro, Hermes Agent, and OpenCode; notify-only elsewhere.
 - **Per-invocation opt-out** (`PLANNING_DISABLED=1`, v3.4.0): a one-shot session that merely shares a cwd with an incomplete plan skips all plan reading at every hook entry point. Covers the Copilot and Cursor routes since v3.10.2 and the Hermes plugin since v3.13.0; Gemini lifecycle hooks, including SessionEnd, honor it since v3.26.0.

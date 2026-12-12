@@ -14,7 +14,7 @@
 #   - which install surfaces exist on this machine?
 #   - what does one hook fire cost in wall-clock?
 #
-# Diagnostic only. Writes nothing except inject-plan.sh's own SHA cache.
+# Diagnostic only. Injection probes use temporary private snapshots.
 # Always exits 0.
 
 set -u
@@ -63,35 +63,62 @@ case "${CANON}" in
 esac
 
 # --- [2] plan resolution -----------------------------------------------------
-RES=""
-if [ -f "${SCRIPT_DIR}/resolve-plan-dir.sh" ]; then
-    RES="$(sh "${SCRIPT_DIR}/resolve-plan-dir.sh" 2>/dev/null)" || RES=""
-    if [ -n "${RES}" ]; then
-        ok "resolver: active plan dir = ${RES}"
-    elif [ -f task_plan.md ]; then
-        ok "resolver: legacy root plan (./task_plan.md)"
-    elif [ -d .planning ]; then
-        fail "resolver: .planning/ exists but nothing resolves — check .planning/.active_plan content and that plan dirs contain task_plan.md"
-    else
-        info "resolver: no plan in this directory (run init-session.sh to create one)"
-    fi
-else
+RESOLVER="${SCRIPT_DIR}/resolve-plan-dir.sh"
+PLAN_ROOT=.
+# An empty resolver result can be a refusal or a legacy root. Validate the
+# root pin before considering legacy files, using the resolver's path rules.
+case "${PWF_PLAN_ROOT:-}" in
+    '') ;;
+    //*) PLAN_ROOT="" ;;
+    /*|[A-Za-z]:[\\/]*)
+        PLAN_ROOT="${PWF_PLAN_ROOT}"
+        [ -d "${PLAN_ROOT}" ] || PLAN_ROOT=""
+        ;;
+    *) PLAN_ROOT="" ;;
+esac
+
+PLAN_FILE=""
+ATTEST_FILE=""
+PLAN_ABSENT=0
+if [ ! -f "${RESOLVER}" ]; then
     warn "resolve-plan-dir.sh not found next to plan-doctor — unexpected install layout"
+elif [ -z "${PLAN_ROOT}" ]; then
+    fail "resolver: PWF_PLAN_ROOT must name an absolute local directory. Fix or unset the pin."
+else
+    RES="$(sh "${RESOLVER}" 2>/dev/null)" || RES=""
+    if [ -n "${RES}" ]; then
+        if [ -f "${RES}/task_plan.md" ] && [ ! -L "${RES}/task_plan.md" ]; then
+            PLAN_FILE="${RES}/task_plan.md"
+            ATTEST_FILE="${RES}/.attestation"
+            ok "resolver: active plan dir = ${RES}"
+        else
+            fail "resolver: selected plan directory ${RES} needs a regular, unlinked task_plan.md."
+        fi
+    elif [ -n "${PLAN_ID:-}" ]; then
+        fail "resolver: PLAN_ID did not resolve under ${PLAN_ROOT}/.planning. Fix or unset the pin."
+    elif [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = 'PWF_PLAN_AMBIGUOUS_V1' ]; then
+        fail "resolver: multiple plans are available under ${PLAN_ROOT}. Set PLAN_ID=<slug> for this session."
+    elif [ -L "${PLAN_ROOT}/task_plan.md" ]; then
+        fail "resolver: legacy plan ${PLAN_ROOT}/task_plan.md is a link. Use a regular plan file."
+    elif [ -f "${PLAN_ROOT}/task_plan.md" ]; then
+        PLAN_FILE="${PLAN_ROOT}/task_plan.md"
+        ATTEST_FILE="${PLAN_ROOT}/.plan-attestation"
+        ok "resolver: legacy root plan (${PLAN_FILE})"
+    elif [ -d "${PLAN_ROOT}/.planning" ]; then
+        fail "resolver: ${PLAN_ROOT}/.planning exists but nothing resolves. Check .active_plan and that plan dirs contain task_plan.md."
+    else
+        PLAN_ABSENT=1
+        info "resolver: no plan in ${PWF_PLAN_ROOT:-this directory} (run init-session.sh to create one)"
+    fi
 fi
 
 # Explicit format validation surfaces plans that inject as prose but cannot be
 # tracked by the native phase/completion helpers. It never rewrites the plan.
-FORMAT_PLAN=""
-if [ -n "${RES}" ] && [ -f "${RES}/task_plan.md" ]; then
-    FORMAT_PLAN="${RES}/task_plan.md"
-elif [ -z "${PLAN_ID:-}${PWF_PLAN_ROOT:-}" ] && [ -f task_plan.md ]; then
-    FORMAT_PLAN="task_plan.md"
-fi
-if [ -n "${FORMAT_PLAN}" ] && [ -f "${SCRIPT_DIR}/check-complete.sh" ]; then
-    if FORMAT_OUT="$(sh "${SCRIPT_DIR}/check-complete.sh" --validate "${FORMAT_PLAN}" 2>&1)"; then
+if [ -n "${PLAN_FILE}" ] && [ -f "${SCRIPT_DIR}/check-complete.sh" ]; then
+    if FORMAT_OUT="$(sh "${SCRIPT_DIR}/check-complete.sh" --validate "${PLAN_FILE}" 2>&1)"; then
         ok "plan format: ${FORMAT_OUT}"
     else
-        fail "plan format: ${FORMAT_OUT} Existing plan left unchanged; its owner must review the format."
+        fail "plan format: The local check-complete.sh rejected this plan. ${FORMAT_OUT} Verify that the installed checker matches the plan's language and format."
     fi
 fi
 
@@ -113,12 +140,16 @@ fi
 # --- [3] hook injection ------------------------------------------------------
 INJ="${SCRIPT_DIR}/inject-plan.sh"
 if [ -f "${INJ}" ]; then
-    OUT="$(sh "${INJ}" --context=userprompt 2>/dev/null)" || OUT=""
+    # Keep diagnostics from consuming regression warnings or changing the
+    # session's pretool cache. The latency probe uses the same settings.
+    OUT="$(PWF_PLAN_GUARD=0 PWF_PRETOOL=always sh "${INJ}" --context=userprompt 2>/dev/null)" || OUT=""
     if [ -z "${OUT}" ]; then
-        if [ -n "${RES}" ] || [ -f task_plan.md ]; then
+        if [ -n "${PLAN_FILE}" ]; then
             fail "injection: a plan resolves but inject-plan.sh emitted NOTHING — hooks are dark. Known silent causes: pre-v3.6.0 with a Windows-native realpath on PATH; PLANNING_DISABLED=1; a plan dir outside the project root; a stale .planning/sessions/ dir with no attached session (silences pretool/precompact fires entirely — the userprompt fire names it); no CPython 3.8+ on PATH."
+        elif [ "${PLAN_ABSENT}" = "1" ]; then
+            ok "injection: silent because no plan exists in the selected project (correct behavior)"
         else
-            ok "injection: silent because no plan exists here (correct behavior)"
+            warn "injection: silent with no plan selected. See the resolver result above."
         fi
     else
         # Classify on the DATA FRAMING first, never on substrings of the whole
@@ -155,6 +186,9 @@ if [ -f "${INJ}" ]; then
             *'Ambiguous plan'*)
                 warn "injection: nested-plan ambiguity — a project directly below this cwd carries its own plan, so hooks refuse to guess. Pin the thread with PWF_PLAN_ROOT=<absolute project root> or PLAN_ID=<slug>"
                 ;;
+            *'Multiple plans are available'*)
+                warn "injection: multiple plans are available. Set PLAN_ID=<slug> for this session."
+                ;;
             *'PWF_PLAN_ROOT is not a supported absolute local directory'*)
                 warn "injection: PWF_PLAN_ROOT points at something that is not an absolute local directory — fix or unset the pin; a broken pin fails closed and injects nothing"
                 ;;
@@ -178,14 +212,10 @@ else
 fi
 
 # --- [4] attestation ---------------------------------------------------------
-ATT=""
-if [ -n "${RES}" ] && [ -f "${RES}/.attestation" ]; then
-    ATT="${RES}/.attestation"
-elif [ -f .plan-attestation ]; then
-    ATT=".plan-attestation"
-fi
-if [ -n "${ATT}" ]; then
-    info "attestation present: ${ATT}"
+if [ -z "${PLAN_FILE}" ]; then
+    info "attestation: skipped because no plan was selected"
+elif [ -f "${ATTEST_FILE}" ]; then
+    info "attestation present: ${ATTEST_FILE}"
 else
     info "attestation: none (opt-in in legacy mode; default-on in v3 modes; run /plan-attest after approving the plan)"
 fi
@@ -206,7 +236,7 @@ info "route reminder: the plugin route ships commands/ + hooks; npx-skills ships
 # --- [6] hook latency --------------------------------------------------------
 if [ -f "${INJ}" ]; then
     T0="$(date +%s%N 2>/dev/null)" || T0=""
-    sh "${INJ}" --context=userprompt >/dev/null 2>&1
+    PWF_PLAN_GUARD=0 PWF_PRETOOL=always sh "${INJ}" --context=userprompt >/dev/null 2>&1
     T1="$(date +%s%N 2>/dev/null)" || T1=""
     case "${T0}${T1}" in
         ''|*[!0-9]*)

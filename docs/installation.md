@@ -173,10 +173,9 @@ Update the checkout you pass to `claude --plugin-dir`, then start a new session.
 
 ### Skills Only
 
-```bash
-cd ~/.claude/skills/planning-with-files
-git pull origin master
-```
+Keep a copy of the current installed directory and note its version before updating. For a package manager or skill installer, use the same installer and skill name. For a manual copy or archive, unpack a fresh version separately and replace only the installed skill after checking for local edits. A copied directory has no Git history of its own.
+
+If you installed from a clone, update the source checkout at your chosen ref and repeat the original copy step. Restart the host, check the selected plan and inspect its status. Restore the saved skill directory if needed. Leave project planning files in place.
 
 ---
 

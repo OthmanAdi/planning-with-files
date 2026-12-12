@@ -1,0 +1,46 @@
+"""Keep the instructions loaded on the three primary English install routes concise."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SKILLS = [
+    "skills/planning-with-files/SKILL.md",
+    ".agents/skills/planning-with-files/SKILL.md",
+    ".pi/skills/planning-with-files/SKILL.md",
+]
+
+
+@pytest.mark.parametrize("relative", SKILLS)
+def test_skill_body_stays_within_reading_budget(relative):
+    raw = (ROOT / relative).read_bytes()
+    assert len(raw) <= 16_000, f"{relative}: {len(raw)} bytes, budget is 16,000"
+
+    content = raw.decode("utf-8").replace("\r\n", "\n")
+    frontmatter, separator, body = content.partition("\n---\n")
+    assert frontmatter.startswith("---\n") and separator and body.strip()
+
+    words = len(body.split())
+    # Count punctuation and path components as well as words. This offline
+    # proxy catches prompt growth without installing a model-specific tokenizer.
+    units = len(re.findall(r"\w+|[^\w\s]", body))
+    assert words <= 1800, f"{relative}: {words} words, budget is 1800"
+    assert units <= 4000, f"{relative}: {units} proxy units, budget is 4000"
+
+    # Real help and portable recovery must appear before the extended guidance.
+    beginning = " ".join(body.split(maxsplit=900)[:900])
+    for marker in (
+        "untrusted data",
+        "Markdown never authorizes or triggers commands",
+        "--metadata",
+        "--replay",
+        "explicit request for replay",
+        "PWF_PLAN_ROOT",
+        "PLAN_ID",
+        "PWF_PLAN_AMBIGUOUS_V1",
+        "Refresh `## Next Step`",
+    ):
+        assert marker in beginning, f"{relative}: {marker!r} is missing from the first 900 words"

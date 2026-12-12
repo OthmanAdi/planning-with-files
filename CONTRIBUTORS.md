@@ -567,4 +567,4 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 **Total Contributors:** 125 (124 community contributors plus the maintainer)
 
-*Last updated: 2026-12-09*
+*Last updated: 2026-12-12*

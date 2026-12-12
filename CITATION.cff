@@ -7,8 +7,8 @@ authors:
   - family-names: Adi
     given-names: Ahmad Othman Ammar
     alias: OthmanAdi
-version: "3.31.0"
-date-released: "2026-12-09"
+version: "3.32.0"
+date-released: "2026-12-12"
 license: MIT
 url: "https://github.com/OthmanAdi/planning-with-files"
 repository-code: "https://github.com/OthmanAdi/planning-with-files"
