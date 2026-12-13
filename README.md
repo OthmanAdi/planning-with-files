@@ -34,8 +34,8 @@
 <tr>
 <!-- sponsor:v-api:start -->
 <td width="50%" valign="top"><a name="v-api"></a><strong>V-API</strong><br>
-<a href="https://gpt.ge/en"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="320" alt="gpt.ge — 650+ models. One API key."></a><br>
-<sub><strong><a href="https://gpt.ge/en">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
+<a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="320" alt="gpt.ge — 650+ models. One API key."></a><br>
+<sub><strong><a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
 <!-- sponsor:v-api:end -->
 <!-- sponsor:proxy-seller:start -->
 <td width="50%" valign="top"><a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="32"></a><br>
