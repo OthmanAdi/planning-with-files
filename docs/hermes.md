@@ -113,11 +113,11 @@ plugins:
           mcp__example__save: destination
 ```
 
-The example tool takes a `destination` string. Its result must report success
-with `{"success": true}` or `{"result": "Successfully wrote to <destination>"}`
-where `<destination>` matches the supplied path. Errors, dry runs and explicit
-no-change results are ignored. The reminder applies to the current session's
-active plan; the extra tool does not select a plan or modify `progress.md`.
+The example tool takes a `destination` string. Any result without an error is
+accepted, including a diff from an editor or text from an append tool. Errors
+(including MCP `isError`), dry runs and explicit no-change results are ignored.
+The reminder applies to the current session's active plan; the extra tool does
+not select a plan or modify `progress.md`.
 
 ## Select a plan per conversation
 

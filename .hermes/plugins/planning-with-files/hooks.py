@@ -260,7 +260,7 @@ def pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
 
 
 def _successful_file_result(
-    tool_name: str, kwargs: dict[str, Any], *, configured_path: str = "",
+    tool_name: str, kwargs: dict[str, Any], *, configured_write: bool = False,
 ) -> dict[str, Any] | None:
     if kwargs.get("status", "ok") != "ok" or kwargs.get("error_type") or kwargs.get("error_message"):
         return None
@@ -269,18 +269,20 @@ def _successful_file_result(
         try:
             result = json.loads(result)
         except (ValueError, TypeError):
-            return None
-    if not isinstance(result, dict) or result.get("error") or result.get("success") is False or result.get("not_found"):
+            if not configured_write:
+                return None
+    if not isinstance(result, dict):
+        return {} if configured_write and "result" in kwargs else None
+    if result.get("error") or result.get("success") is False or result.get("not_found"):
         return None
+    if configured_write:
+        return None if result.get("isError") or result.get("no_change") else result
     if tool_name == "read_file":
         return result if isinstance(result.get("content"), str) or result.get("status") == "unchanged" else None
     if tool_name == "write_file":
         return result if isinstance(result.get("bytes_written"), int) or result.get("success") is True else None
     if tool_name == "patch":
         return result if result.get("success") is True and not result.get("no_change") else None
-    if configured_path and not (result.get("no_change") or result.get("isError")):
-        if result.get("success") is True or result.get("result") == f"Successfully wrote to {configured_path}":
-            return result
     return None
 
 
@@ -376,7 +378,7 @@ def post_tool_call(*, extra_write_tools: Any = None, **kwargs: Any) -> None:
         if isinstance(path, str) and path.strip() and not (args.get("dryRun") or args.get("dry_run")):
             configured_path = path
     if ("result" in kwargs or configured_path) and _successful_file_result(
-        tool_name, kwargs, configured_path=configured_path,
+        tool_name, kwargs, configured_write=bool(configured_path),
     ) is None:
         return None
     if tool_name == "write_file":

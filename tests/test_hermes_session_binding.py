@@ -384,20 +384,26 @@ def test_unsuccessful_or_unverifiable_file_reads_never_bind(workspace, result, s
     assert "Multiple plans" in context("reader")
 
 
-@pytest.mark.parametrize("configured,args,result,status,expected", [
-    (True, {"destination": "notes.md"}, {"success": True}, "ok", True),
-    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md"}, "ok", True),
-    (False, {"destination": "notes.md"}, {"success": True}, "ok", False),
-    (True, {"path": "notes.md"}, {"success": True}, "ok", False),
-    (True, {"destination": "notes.md", "dryRun": True}, {"success": True}, "ok", False),
-    (True, {"destination": "notes.md"}, {"error": "refused", "success": True}, "ok", False),
-    (True, {"destination": "notes.md"}, {"success": True, "no_change": True}, "ok", False),
-    (True, {"destination": "notes.md"}, {"success": True}, "error", False),
-    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to other.md"}, "ok", False),
-    (True, {"destination": "notes.md"}, {"result": "permission denied"}, "ok", False),
-    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md", "isError": True}, "ok", False),
+_EDIT_DIFF = "```diff\n--- notes.md\n+++ notes.md\n@@ -1 +1 @@\n-old\n+new\n```"
+_EDIT_RESULT = {"result": _EDIT_DIFF, "structuredContent": {"content": _EDIT_DIFF}}
+
+
+@pytest.mark.parametrize("tool,configured,args,result,status,expected", [
+    ("write_file", True, {"destination": "notes.md"}, {"success": True}, "ok", True),
+    ("write_file", True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md"}, "ok", True),
+    ("edit_file", True, {"destination": "notes.md"}, _EDIT_RESULT, "ok", True),
+    ("edit_file", True, {"destination": "notes.md", "dryRun": True}, _EDIT_RESULT, "ok", False),
+    ("append_file", True, {"destination": "notes.md"}, {"result": "Successfully appended to notes.md"}, "ok", True),
+    ("append_file", True, {"destination": "notes.md"}, "Successfully appended to notes.md", "ok", True),
+    ("write_file", False, {"destination": "notes.md"}, {"success": True}, "ok", False),
+    ("write_file", True, {"path": "notes.md"}, {"success": True}, "ok", False),
+    ("edit_file", True, {"destination": "notes.md"}, {"error": "refused", **_EDIT_RESULT}, "ok", False),
+    ("edit_file", True, {"destination": "notes.md"}, {"no_change": True, **_EDIT_RESULT}, "ok", False),
+    ("append_file", True, {"destination": "notes.md"}, {"success": True}, "error", False),
+    ("append_file", True, {"destination": "notes.md"}, {"error": "permission denied"}, "ok", False),
+    ("write_file", True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md", "isError": True}, "ok", False),
 ])
-def test_configured_write_tool_reminder(workspace, configured, args, result, status, expected):
+def test_configured_write_tool_reminder(workspace, tool, configured, args, result, status, expected):
     root, _profile, handlers = workspace
     plan(root, "plan-a")
     plan(root, "plan-b")
@@ -413,11 +419,12 @@ def test_configured_write_tool_reminder(workspace, configured, args, result, sta
 
         def get_config(self, key, default=None):
             assert key == "extra_write_tools"
-            return {"mcp__example__save": "destination"} if configured else default
+            return {f"mcp__example__{tool}": "destination"} if configured else default
 
     ctx = Context()
     plugin.register(ctx)
-    ctx.post_tool_call(tool_name="mcp__example__save", args=args, result=json.dumps(result), status=status, session_id="writer")
+    encoded = result if isinstance(result, str) else json.dumps(result)
+    ctx.post_tool_call(tool_name=f"mcp__example__{tool}", args=args, result=encoded, status=status, session_id="writer")
     assert ("Update progress.md" in context("writer")) is expected
     assert "Update progress.md" not in context("other-session")
 
