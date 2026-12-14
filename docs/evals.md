@@ -314,3 +314,11 @@ mkdir -p eval-workspace/iteration-1/{eval-1,eval-2,...}/{with_skill,without_skil
 The aggregated raw data is `eval-workspace/iteration-1/benchmark.json`, a local path in that separate checkout; it is not tracked in this repo and has no GitHub link.
 
 For something runnable from a clean clone, use the public project-file-only recovery fixture at [examples/file-only-recovery/README.md](../examples/file-only-recovery/README.md). It grades a separate, disposable task, so it does not reproduce the historical 5.0 and 13.3 figures above.
+
+---
+
+## Contributed file-only recovery observations (separate dataset)
+
+The historical `5.0` and `13.3` figures above remain unchanged. Contributed fixture runs are tracked separately with their pinned configuration, receipts, grader outputs, and limits:
+
+- [Hermes CLI v1.0.4 (`n = 3` file-only, `n = 3` baseline, `deepseek/deepseek-v4.1-flash` via OpenRouter on WSL2)](../examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md): `file-only` had 1/3 `pass`, 2/3 `fail` (all 3/3 passed `counts.py` and marked `Phase 3` `complete`, while 2/3 wrote `Complete (...)` instead of `Phase <N>` under `## Current Phase`; mean `10.7` stage-2 turns); `baseline` had 3/3 `pass` (mean `10.0` stage-2 turns). Small observation dataset on the disposable counting fixture; does not compare hosts or replace the historical benchmark.

@@ -206,3 +206,7 @@ python grade.py $WorkDir --arm replay --receipt (Join-Path $Run "receipt-replay.
 ## What this does not claim
 
 One small counting task, graded by this script. It does not rerun the 77-cell benchmark, and it does not move the published 5.0 or 13.3 figures.
+
+## Contributed reports
+
+- [Hermes CLI v1.0.4 observation report](reports/hermes-cli-v1.0.4/README.md): 3 `file-only` and 3 `baseline` fresh-session trials (`deepseek/deepseek-v4.1-flash` via OpenRouter on WSL2 Ubuntu 24.04.1 LTS), with redacted receipts and verbatim `grade.py` outputs. Separate small-sample dataset; leaves the historical `5.0` and `13.3` figures unchanged.
