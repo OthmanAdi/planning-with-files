@@ -384,6 +384,44 @@ def test_unsuccessful_or_unverifiable_file_reads_never_bind(workspace, result, s
     assert "Multiple plans" in context("reader")
 
 
+@pytest.mark.parametrize("configured,args,result,status,expected", [
+    (True, {"destination": "notes.md"}, {"success": True}, "ok", True),
+    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md"}, "ok", True),
+    (False, {"destination": "notes.md"}, {"success": True}, "ok", False),
+    (True, {"path": "notes.md"}, {"success": True}, "ok", False),
+    (True, {"destination": "notes.md", "dryRun": True}, {"success": True}, "ok", False),
+    (True, {"destination": "notes.md"}, {"error": "refused", "success": True}, "ok", False),
+    (True, {"destination": "notes.md"}, {"success": True, "no_change": True}, "ok", False),
+    (True, {"destination": "notes.md"}, {"success": True}, "error", False),
+    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to other.md"}, "ok", False),
+    (True, {"destination": "notes.md"}, {"result": "permission denied"}, "ok", False),
+    (True, {"destination": "notes.md"}, {"result": "Successfully wrote to notes.md", "isError": True}, "ok", False),
+])
+def test_configured_write_tool_reminder(workspace, configured, args, result, status, expected):
+    root, _profile, handlers = workspace
+    plan(root, "plan-a")
+    plan(root, "plan-b")
+    assert select(handlers, "writer", "plan-a")["ok"]
+
+    class Context:
+        def register_tool(self, **kwargs):
+            pass
+
+        def register_hook(self, name, handler):
+            if name == "post_tool_call":
+                self.post_tool_call = handler
+
+        def get_config(self, key, default=None):
+            assert key == "extra_write_tools"
+            return {"mcp__example__save": "destination"} if configured else default
+
+    ctx = Context()
+    plugin.register(ctx)
+    ctx.post_tool_call(tool_name="mcp__example__save", args=args, result=json.dumps(result), status=status, session_id="writer")
+    assert ("Update progress.md" in context("writer")) is expected
+    assert "Update progress.md" not in context("other-session")
+
+
 def test_multi_plan_patch_is_not_a_selection(workspace):
     root, _profile, _handlers = workspace
     a, b = plan(root, "plan-a"), plan(root, "plan-b")
