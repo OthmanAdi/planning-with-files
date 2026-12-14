@@ -309,7 +309,9 @@ def register(ctx: Any) -> None:
         description="Select or clear this Hermes session's active plan.",
     )
     ctx.register_hook("pre_llm_call", pre_llm_call)
-    ctx.register_hook("post_tool_call", post_tool_call)
+    get_config = getattr(ctx, "get_config", None)
+    extra_write_tools = get_config("extra_write_tools", {}) if callable(get_config) else {}
+    ctx.register_hook("post_tool_call", lambda **kwargs: post_tool_call(extra_write_tools=extra_write_tools, **kwargs))
     ctx.register_hook("pre_verify", pre_verify)
     _register_commands(ctx)
     _register_skill(ctx)

@@ -98,6 +98,27 @@ On an affected host, start project-scoped CLI sessions with the pin until the up
 - Load the skill text with `/planning-with-files` or `skill_view("planning-with-files")` when you want the workflow instructions in context. With the plugin enabled the skill is also reachable as `planning-with-files:planning-with-files` through `skill_view`, even when the hub install was skipped.
 - Edit the plan after `/pwf --gated` or `/pwf --autonomous`? Re-attest it: `sh scripts/attest-plan.sh` from the canonical skill, or delete and re-create the plan with `/pwf`. An unattested v3 plan is refused at injection by design.
 
+### Track additional write tools
+
+By default, the plugin queues progress reminders for `write_file` and `patch`.
+To opt in to other writers, map their exact Hermes tool names to the parameter
+that holds the file path in the profile's `config.yaml`:
+
+```yaml
+plugins:
+  entries:
+    planning-with-files:
+      settings:
+        extra_write_tools:
+          mcp__example__save: destination
+```
+
+The example tool takes a `destination` string. Its result must report success
+with `{"success": true}` or `{"result": "Successfully wrote to <destination>"}`
+where `<destination>` matches the supplied path. Errors, dry runs and explicit
+no-change results are ignored. The reminder applies to the current session's
+active plan; the extra tool does not select a plan or modify `progress.md`.
+
 ## Select a plan per conversation
 
 Gateway and Desktop backends can serve several conversations in one process. Use `planning_with_files_select` to choose a named plan for the current conversation without changing the process environment:

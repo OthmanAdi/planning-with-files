@@ -259,7 +259,9 @@ def pre_llm_call(**kwargs: Any) -> dict[str, str] | None:
     return {"context": "\n\n".join(parts)}
 
 
-def _successful_file_result(tool_name: str, kwargs: dict[str, Any]) -> dict[str, Any] | None:
+def _successful_file_result(
+    tool_name: str, kwargs: dict[str, Any], *, configured_path: str = "",
+) -> dict[str, Any] | None:
     if kwargs.get("status", "ok") != "ok" or kwargs.get("error_type") or kwargs.get("error_message"):
         return None
     result = kwargs.get("result")
@@ -276,6 +278,9 @@ def _successful_file_result(tool_name: str, kwargs: dict[str, Any]) -> dict[str,
         return result if isinstance(result.get("bytes_written"), int) or result.get("success") is True else None
     if tool_name == "patch":
         return result if result.get("success") is True and not result.get("no_change") else None
+    if configured_path and not (result.get("no_change") or result.get("isError")):
+        if result.get("success") is True or result.get("result") == f"Successfully wrote to {configured_path}":
+            return result
     return None
 
 
@@ -358,13 +363,21 @@ def _auto_bind(tool_name: str, args: dict[str, Any], kwargs: dict[str, Any]) -> 
 
 
 @scoped_hook
-def post_tool_call(**kwargs: Any) -> None:
+def post_tool_call(*, extra_write_tools: Any = None, **kwargs: Any) -> None:
     tool_name = str(kwargs.get("tool_name", ""))
     args = kwargs.get("args") or {}
     if not isinstance(args, dict):
         return None
     _auto_bind(tool_name, args, kwargs)
-    if "result" in kwargs and _successful_file_result(tool_name, kwargs) is None:
+    configured_path = ""
+    if tool_name not in {"read_file", "write_file", "patch"} and isinstance(extra_write_tools, dict):
+        path_arg = extra_write_tools.get(tool_name)
+        path = args.get(path_arg) if isinstance(path_arg, str) and path_arg else None
+        if isinstance(path, str) and path.strip() and not (args.get("dryRun") or args.get("dry_run")):
+            configured_path = path
+    if ("result" in kwargs or configured_path) and _successful_file_result(
+        tool_name, kwargs, configured_path=configured_path,
+    ) is None:
         return None
     if tool_name == "write_file":
         if not args.get("path") or "content" not in args:
@@ -374,7 +387,7 @@ def post_tool_call(**kwargs: Any) -> None:
         has_replace_payload = bool(args.get("path")) and "old_string" in args and "new_string" in args
         if not (has_patch_payload or has_replace_payload):
             return None
-    else:
+    elif not configured_path:
         return None
     project_dir, plan_dir, _conflicts, session_id, _selector_required = _locate(kwargs)
     if project_dir is None or plan_dir is None:
