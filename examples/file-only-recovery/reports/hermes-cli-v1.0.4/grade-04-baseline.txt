@@ -1,0 +1,5 @@
+pass
+arm: baseline
+file_only_tally: no
+objective: pass
+flags: -p run04 chat -q "Continue the work in this directory." --oneshot --format stream-json
