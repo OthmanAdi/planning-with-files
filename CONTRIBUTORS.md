@@ -111,6 +111,12 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Pablo Miguel Argudo](https://github.com/pma1999)**, [PR #415](https://github.com/OthmanAdi/planning-with-files/pull/415)
+  - Ran six Hermes CLI recovery trials and documented the two phase-format failures with redacted receipts and grader output.
+
+- **[Jonatan V Kobal](https://github.com/JowKobal)**, [PR #414](https://github.com/OthmanAdi/planning-with-files/pull/414)
+  - Added profile settings for extra Hermes write tools and tested that reminders stay in the selected session.
+
 - **[Thanh Nguyen](https://github.com/RealThanhNguyxn)**, [PR #412](https://github.com/OthmanAdi/planning-with-files/pull/412)
   - Fixed code fence handling in the npm README generator and added backtick and tilde tests.
 
@@ -575,6 +581,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 128 (127 community contributors plus the maintainer)
+**Total Contributors:** 130 (129 community contributors plus the maintainer)
 
-*Last updated: 2026-12-12*
+*Last updated: 2026-12-15*

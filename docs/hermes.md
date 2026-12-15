@@ -45,7 +45,7 @@ hermes plugins enable planning-with-files
 ### 3. Verify
 
 ```bash
-hermes plugins list        # planning-with-files ... enabled ... 0.3.1
+hermes plugins list        # planning-with-files ... enabled ... 0.4.0
 hermes chat
 > /pwf Night run
 > /pwf-status
@@ -113,11 +113,15 @@ plugins:
           mcp__example__save: destination
 ```
 
-The example tool takes a `destination` string. Any result without an error is
-accepted, including a diff from an editor or text from an append tool. Errors
-(including MCP `isError`), dry runs and explicit no-change results are ignored.
-The reminder applies to the current session's active plan; the extra tool does
-not select a plan or modify `progress.md`.
+The example tool takes a `destination` string. The plugin skips calls with
+`dryRun` or `dry_run` set, errors reported by Hermes, and results with a
+top-level `error`, `isError`, `not_found`, `no_change` or `success: false`.
+It accepts plain text, including an editor diff or an append message. A tool
+that reports a failure only in prose can still trigger a reminder.
+
+The reminder goes to the current session's active plan. The extra tool
+cannot select a plan through this setting. The plugin leaves `progress.md`
+for the agent to update.
 
 ## Select a plan per conversation
 

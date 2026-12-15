@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.32.1"><strong>New in v3.32.1</strong></a> · Windows hook fixes · Custom Claude profiles ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.33.0"><strong>New in v3.33.0</strong></a> · <a href="docs/hermes.md#track-additional-write-tools">Hermes write reminders</a> · <a href="examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md">Six recovery trials</a> ·
   <a href="examples/check-handoff/README.md">Try the verification handoff</a>
 </p>
 
@@ -86,7 +86,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.32.1)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.33.0)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -96,6 +96,8 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/pma1999" title="@pma1999"><img src="https://github.com/pma1999.png?size=56" width="48" height="48" alt="@pma1999"></a>
+  <a href="https://github.com/JowKobal" title="@JowKobal"><img src="https://github.com/JowKobal.png?size=56" width="48" height="48" alt="@JowKobal"></a>
   <a href="https://github.com/RealThanhNguyxn" title="@RealThanhNguyxn"><img src="https://github.com/RealThanhNguyxn.png?size=56" width="48" height="48" alt="@RealThanhNguyxn"></a>
   <a href="https://github.com/lumpen-mya" title="@lumpen-mya"><img src="https://github.com/lumpen-mya.png?size=56" width="48" height="48" alt="@lumpen-mya"></a>
   <a href="https://github.com/martinj2001" title="@martinj2001"><img src="https://github.com/martinj2001.png?size=56" width="48" height="48" alt="@martinj2001"></a>
@@ -463,6 +465,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.33.0** | Adds opt-in progress reminders for extra Hermes write tools and reports [six file-only and baseline trials](examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md) (#414, #415). |
 | **v3.32.1** | Fixes Claude plugin hook startup with Git Bash on Windows, extends `CLAUDE_CONFIG_DIR` support to nine more catch-up scripts and preserves fenced npm README examples (#408, #410, #412). |
 | **v3.32.0** | Moves detailed instructions to packaged references, fixes misleading plan diagnostics and adds a [verification handoff exercise](examples/check-handoff/README.md). |
 | **v3.31.0** | OpenCode sessions can switch plans. Plan edits preserve the OpenCode 2 request prefix. The canonical catch-up script honors `CLAUDE_CONFIG_DIR` (PRs #406, #407). |

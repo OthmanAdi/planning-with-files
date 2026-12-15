@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.33.0] - 2026-12-15
+
+### Added
+
+- Hermes users can map an extra file writer to its path argument in [profile settings](docs/hermes.md#track-additional-write-tools). A matching call can remind the current session to update `progress.md`. The plugin leaves plan selection and the file itself alone (#414).
+- The [Hermes CLI recovery report](examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md) includes six fresh sessions and their grader outputs. All six counting solutions passed. Two of the three file-only runs failed the separate phase check because the model wrote a completion label where the grader expected a phase number (#371, #415).
+
+### Thanks
+
+- @JowKobal added configurable write reminders and tested session isolation in #414.
+- @pma1999 ran the six Hermes trials and published the redacted results in #415.
+
 ## [3.32.1] - 2026-12-12
 
 ### Fixed
