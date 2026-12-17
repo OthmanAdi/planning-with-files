@@ -362,3 +362,16 @@ def test_independent_failure_survives_repeated_green_suite_and_obeys_limits(task
     guard(task, changed, *REVIEW, action="finish", rc=0)
     cli(task, "check", "base", "--scope", changed["scope"], "--input", "base", "--", root / "absent.exe", rc=2)
     assert guard(task, changed, *REVIEW, *RETRY)["reason"] == "inspect_interrupted_check"
+
+
+def test_extra_input_cannot_disguise_a_duplicate_review(task):
+    brief = init(task)
+    check(task, "tests", brief)
+    cli(task, "check", "base", "--scope", brief["scope"], "--input", "tests",
+        "--input", "base", "--", sys.executable, "-I", "-c", RUN, "tests")
+    guard(task, brief, action="finish", rc=0)
+    held = guard(task, brief, *REVIEW, *RETRY, action="recheck")
+    assert held["independent"]["reason"] == "duplicate_check"
+    assert held["pending"] == ["base"]
+    check(task, "base", brief)
+    guard(task, brief, *REVIEW, action="finish", rc=0)

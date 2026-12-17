@@ -84,7 +84,7 @@ verify --json guard --scope "$SCOPE" --require totals privacy review --independe
 
 Run the independent examples on the initial work and again after changes. Pass `--independent review` on every applicable guard call. The ID must be in the trusted required set. A changed scope, changed inputs, an interrupted check or a receipt without a scope requires fresh evidence. A failed check still needs a repair. Include the check code, fixtures, configuration and relevant outputs as inputs. Review the examples again after a correction. For a known gap, leave the affected claim open.
 
-The guard rejects a duplicate command with the same input paths. It cannot tell who wrote a check or detect every equivalent command, weak assertion or omitted promise. The host chooses trustworthy checks and protects their inputs. JSON reports `independent.id`, `status` and `reason` inside the independent result. Normal `status` and a guard without this option apply the ordinary evidence rules.
+The guard rejects a duplicate command even if its list of tracked inputs differs. Changing `--input` affects freshness. It does not change the command that actually ran. It cannot tell who wrote a check or detect every equivalent command, weak assertion or omitted promise. The host chooses trustworthy checks and protects their inputs. JSON reports `independent.id`, `status` and `reason` inside the independent result. Normal `status` and a guard without this option apply the ordinary evidence rules.
 
 ## Decide whether to proceed
 

@@ -45,7 +45,7 @@ In PowerShell, set `$env:PWF_GUARD_INDEPENDENT = "review"` and include `review` 
 
 Both adapters pass `--independent review` to the guard. Use one exact ID from the required set. A blank or unknown ID, a missing pin or a verifier that cannot confirm this check produces the advisory below. Unset the optional variable to return to ordinary behavior.
 
-Rerun the designated check after any accepted scope change, even a correction to another outcome. The guard rejects a copy of another check with the same command and input paths. You choose the reviewer and decide whether the check covers the request. The hook cannot establish who wrote it.
+Rerun the designated check after any accepted scope change, even a correction to another outcome. The guard rejects the same command as another check, even if the tracked input paths differ. You choose the reviewer and decide whether the check covers the request. The hook cannot establish who wrote it.
 
 ## Interpret the result
 

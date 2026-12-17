@@ -440,10 +440,9 @@ def assess_independent(name, scope, state, results):
         reason = "revision_changed"
         result.update(status="stale", reason="previous rule only")
     elif any(other != name and check.get("command_sha256") == attempt["command_sha256"]
-             and set(map(Path, check.get("inputs", []))) == set(map(Path, attempt["inputs"]))
              for other, check in results.items()):
         reason = "duplicate_check"
-        result.update(status="unverified", reason="same command and inputs as another outcome")
+        result.update(status="unverified", reason="same command as another outcome")
     elif result["status"] == "stale" or not result.get("inputs_match", True):
         reason = "inputs_changed"
         result.update(status="stale", reason=result.get("reason") if result["status"] == "stale"
