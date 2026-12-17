@@ -7,7 +7,7 @@
 # decision table. check-complete in --gate mode is the host-aware termination
 # oracle (W1A); without --gate it keeps the legacy advisory echo behavior.
 #
-# Without all three tracked-goal pins, exit with check-complete's code.
+# Without a tracked Stop request, exit with check-complete's code.
 # In legacy mode (no .mode file) check-complete --gate never blocks.
 
 set -u
@@ -36,14 +36,6 @@ tracked_stop() {
     "$_python" -I -B -c '
 import json, os, re, runpy, stat, subprocess, sys
 from pathlib import Path
-
-scope = os.environ["PWF_GUARD_SCOPE"]
-directory = os.environ["PWF_GUARD_DIR"]
-names = os.environ["PWF_GUARD_REQUIRE"].split(" ")
-if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute()
-        or len(names) > 64
-        or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)):
-    sys.exit(1)
 
 # Trust siblings of the installed wrapper only, never a cwd or HOME fallback.
 wrapper = Path(sys.argv[1])
@@ -83,18 +75,34 @@ payload = json.loads(raw) if raw.strip() else {}
 if not isinstance(payload, dict) or Path(payload.get("cwd", Path.cwd())) != Path.cwd():
     sys.exit(1)
 
+scope = os.environ.get("PWF_GUARD_SCOPE", "")
+directory = os.environ.get("PWF_GUARD_DIR", "")
+names = os.environ.get("PWF_GUARD_REQUIRE", "").split(" ")
+independent = os.environ.get("PWF_GUARD_INDEPENDENT")
+if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute()
+        or len(names) > 64
+        or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)
+        or (independent is not None and names.count(independent) != 1)):
+    sys.exit(1)
+extra = ["--independent", independent] if independent is not None else []
 result = subprocess.run(
     [sys.executable, "-I", "-B", str(verifier), "--json", "--expect-dir", directory,
-     "guard", "--scope", scope, "--require", *names, "--stop"],
+     "guard", "--scope", scope, "--require", *names, *extra, "--stop"],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
 )
 report = json.loads(result.stdout) if result.returncode == 0 else {}
+if independent is not None and report.get("independent") != {
+        "id": independent, "status": "passed", "reason": "current"}:
+    sys.exit(1)
 if report.get("verified") is True and report.get("scope") == scope and report.get("action") == "handoff":
     print("verified")
 ' "$0"
 }
 
-if [ -n "${PWF_GUARD_SCOPE:-}" ] && [ -n "${PWF_GUARD_DIR:-}" ] && [ -n "${PWF_GUARD_REQUIRE:-}" ]; then
+# A malformed review request must never fall back to the legacy phase gate.
+if [ "${PWF_GUARD_INDEPENDENT+x}" = x ] || {
+    [ -n "${PWF_GUARD_SCOPE:-}" ] && [ -n "${PWF_GUARD_DIR:-}" ] && [ -n "${PWF_GUARD_REQUIRE:-}" ]
+}; then
     _result=$(tracked_stop 2>/dev/null) || _result=""
     case "$_result" in
         verified|skip) ;;

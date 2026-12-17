@@ -18,13 +18,16 @@ UNVERIFIED = (
 
 def tracked_stop_verified(root: Path) -> bool:
     """Run only the installed, read-only guard. Never relay receipt or CLI text."""
-    scope = os.environ["PWF_GUARD_SCOPE"]
-    directory = os.environ["PWF_GUARD_DIR"]
-    names = os.environ["PWF_GUARD_REQUIRE"].split(" ")
+    scope = os.environ.get("PWF_GUARD_SCOPE", "")
+    directory = os.environ.get("PWF_GUARD_DIR", "")
+    names = os.environ.get("PWF_GUARD_REQUIRE", "").split(" ")
+    independent = os.environ.get("PWF_GUARD_INDEPENDENT")
     if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute()
             or len(names) > 64
-            or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)):
+            or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)
+            or (independent is not None and names.count(independent) != 1)):
         return False
+    extra = ["--independent", independent] if independent is not None else []
 
     install = adapter.HOOK_DIR.parent
     if install.name != ".codex":
@@ -39,11 +42,14 @@ def tracked_stop_verified(root: Path) -> bool:
             return False
         proc = subprocess.run(
             [sys.executable, "-I", "-B", str(helper), "--json", "--expect-dir", directory,
-             "guard", "--scope", scope, "--require", *names, "--stop"],
+             "guard", "--scope", scope, "--require", *names, *extra, "--stop"],
             cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=5, check=False,
         )
         report = adapter.parse_json(proc.stdout.decode("utf-8")) if proc.returncode == 0 else {}
+        if independent is not None and report.get("independent") != {
+                "id": independent, "status": "passed", "reason": "current"}:
+            return False
         return (report.get("verified") is True and report.get("scope") == scope
                 and report.get("action") == "handoff")
     return False
@@ -51,7 +57,8 @@ def tracked_stop_verified(root: Path) -> bool:
 
 def main() -> None:
     payload = adapter.load_payload()
-    if all(os.environ.get(key) for key in ("PWF_GUARD_SCOPE", "PWF_GUARD_DIR", "PWF_GUARD_REQUIRE")):
+    if "PWF_GUARD_INDEPENDENT" in os.environ or all(
+            os.environ.get(key) for key in ("PWF_GUARD_SCOPE", "PWF_GUARD_DIR", "PWF_GUARD_REQUIRE")):
         # A tracked Stop is a handoff, even on an in-progress gated plan. Do
         # not invoke stop.sh, which may request a continuation and write counters.
         if os.environ.get("PLANNING_DISABLED") == "1":

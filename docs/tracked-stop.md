@@ -29,7 +29,23 @@ $env:PWF_TRUSTED_PYTHON = $py
 - For a root plan, leave `PLAN_ID` unset and use the absolute project directory. For a named plan, select the exact `PLAN_ID`. A shared pointer or a recently edited plan cannot select a task for the verifier. If using `PWF_PLAN_ROOT`, base the task path on that project.
 - Supply a lowercase, 64-character SHA-256 digest and exactly the required IDs separated by single spaces. After a confirmed correction, review the new history and update the host's scope and required IDs. Never refresh them automatically from the editable record.
 - Claude needs an absolute `PWF_TRUSTED_PYTHON` or `PYTHON_BIN` for this check. Codex reuses the interpreter running its hook. Both use the installed verifier. Keep the plugin and interpreter outside untrusted project control.
-- An unset or empty guard variable leaves the existing Stop behavior in place, including any opted-in phase gate. `PLANNING_DISABLED=1` disables the hooks. When session isolation is active, only attached native sessions receive the check.
+- With the optional review setting unset, a missing or empty pin leaves the existing Stop behavior in place, including any opted-in phase gate. `PLANNING_DISABLED=1` disables the hooks. When session isolation is active, only attached native sessions receive the check.
+
+## Require a separate review at Stop
+
+If you registered the guide's `review` outcome, retain the scope digest for that three-outcome task and use these host settings alongside the directory and interpreter above.
+
+```sh
+export PWF_GUARD_SCOPE="$SCOPE"
+export PWF_GUARD_REQUIRE="totals privacy review"
+export PWF_GUARD_INDEPENDENT="review"
+```
+
+In PowerShell, set `$env:PWF_GUARD_INDEPENDENT = "review"` and include `review` in `$env:PWF_GUARD_REQUIRE` with the matching scope digest.
+
+Both adapters pass `--independent review` to the guard. Use one exact ID from the required set. A blank or unknown ID, a missing pin or a verifier that cannot confirm this check produces the advisory below. Unset the optional variable to return to ordinary behavior.
+
+Rerun the designated check after any accepted scope change, even a correction to another outcome. The guard rejects a copy of another check with the same command and input paths. You choose the reviewer and decide whether the check covers the request. The hook cannot establish who wrote it.
 
 ## Interpret the result
 
@@ -37,11 +53,16 @@ The adapter calls `guard --stop` with the three host values. It allows up to fiv
 
 > [planning-with-files] Tracked goal unverified. Review the current scope and check results before claiming completion.
 
-For details, run the installed helper directly with the retained values. In the guide's shell example, `V` points to the installed `verify-plan.py`.
+For details, run the installed helper directly with the retained values. In the guide's shell example, `V` points to the installed `verify-plan.py`. Use the command matching your task.
 
 ```sh
+# Two required checks
 "$PY" -I -B "$V" --json --expect-dir "$PWF_GUARD_DIR" guard \
   --scope "$PWF_GUARD_SCOPE" --require totals privacy --stop
+
+# Three required checks including review
+"$PY" -I -B "$V" --json --expect-dir "$PWF_GUARD_DIR" guard \
+  --scope "$PWF_GUARD_SCOPE" --require totals privacy review --independent review --stop
 ```
 
 With `--stop`, the action is always `handoff`. Check the exit code and `verified` separately. A pass covers the declared checks and inputs only. Silence alone proves nothing because the host may skip a hook or suppress its output. This advisory cannot filter model prose or authenticate a locally writable record.

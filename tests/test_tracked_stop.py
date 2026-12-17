@@ -23,7 +23,7 @@ KEYS = ("PWF_GUARD_DIR", "PWF_GUARD_REQUIRE", "PWF_GUARD_SCOPE")
 def host(request, tmp_path, monkeypatch):
     if request.param == "claude" and not SH:
         pytest.skip("Claude plugin uses POSIX sh")
-    for key in (*KEYS, "PLAN_ID", "PWF_PLAN_ROOT", "PLANNING_DISABLED", "PWF_SESSION_ID",
+    for key in (*KEYS, "PWF_GUARD_INDEPENDENT", "PLAN_ID", "PWF_PLAN_ROOT", "PLANNING_DISABLED", "PWF_SESSION_ID",
                 "PWF_SKIP_SUBAGENTS", "PYTHON_BIN"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("PWF_TRUSTED_PYTHON", sys.executable)
@@ -89,6 +89,33 @@ def test_stop_reports_missing_failed_stale_and_suppresses_current(host, monkeypa
     stop(host, stop_hook_active=True)
     (project / ".pwf-verification.json").unlink()
     stop(host)
+
+
+def test_independent_stop_needs_distinct_current_evidence(host, monkeypatch):
+    arm(host, monkeypatch)
+    run_checks(host)
+    stop(host, None)
+    monkeypatch.setenv("PWF_GUARD_INDEPENDENT", "build")
+    stop(host)  # Identical command and input under both IDs.
+
+    def review():
+        cli(host, "check", "build", "--scope", os.environ["PWF_GUARD_SCOPE"], "--input", "source",
+            "--", sys.executable, "-I", "-c", "assert open('source', 'rb').read() == b'ok'")
+
+    review()
+    stop(host, None)
+    amended = json.loads(cli(host, "--json", "correct", "tests", "--scope",
+                             os.environ["PWF_GUARD_SCOPE"], "--text", "Changed acceptance rule"))
+    monkeypatch.setenv("PWF_GUARD_SCOPE", amended["scope"])
+    cli(host, "check", "tests", "--scope", amended["scope"], "--input", "source",
+        "--", sys.executable, "-I", "-c", "assert open('source').read() == 'ok'")
+    stop(host, stop_hook_active=True)
+    review()
+    stop(host, None)
+    for key in KEYS:
+        with monkeypatch.context() as change:
+            change.delenv(key)
+            stop(host)  # Explicit request cannot fall back to the legacy gate.
 
 
 def test_named_plan_needs_all_independent_bindings(host, monkeypatch):
@@ -214,11 +241,28 @@ def test_only_installed_guard_runs_after_session_admission(host, monkeypatch, tm
     with monkeypatch.context() as change:
         change.setenv("PWF_GUARD_REQUIRE", "tests --allow fix")
         stop(host, install=install)
+    for value in ("unknown", "tests build", "--help", "build --allow fix"):
+        with monkeypatch.context() as change:
+            change.setenv("PWF_GUARD_INDEPENDENT", value)
+            stop(host, install=install)
     assert not args.exists()
     stop(host, install=install)
     assert json.loads(args.read_text()) == [
         "--json", "--expect-dir", str(project), "guard", "--scope", os.environ["PWF_GUARD_SCOPE"],
         "--require", "tests", "build", "--stop",
+    ]
+    monkeypatch.setenv("PWF_GUARD_INDEPENDENT", "build")
+    # A wrapper returning a generic pass without acknowledging the requested check is insufficient.
+    helper.write_text(
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "Path(__file__).with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))\n"
+        "print(json.dumps(dict(verified=True, scope=os.environ['PWF_GUARD_SCOPE'], action='handoff')))\n"
+    )
+    stop(host, install=install)
+    assert json.loads(args.read_text()) == [
+        "--json", "--expect-dir", str(project), "guard", "--scope", os.environ["PWF_GUARD_SCOPE"],
+        "--require", "tests", "build", "--independent", "build", "--stop",
     ]
 
 
