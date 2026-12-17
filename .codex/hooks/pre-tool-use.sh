@@ -8,7 +8,11 @@ if [ "${PLANNING_DISABLED:-}" = "1" ]; then
     exit 0
 fi
 
-HOOK_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)" || exit 0
+# Git Bash skips automatic argument conversion for some quoted paths.
+if command -v cygpath >/dev/null 2>&1; then
+    HOOK_DIR="$(cygpath -m -- "$HOOK_DIR")" || exit 0
+fi
 PLAN_DIR="$(sh "${HOOK_DIR}/resolve-plan-dir.sh" 2>/dev/null)"
 if [ -z "$PLAN_DIR" ] && [ "$(sh "${HOOK_DIR}/resolve-plan-dir.sh" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
     exit 0

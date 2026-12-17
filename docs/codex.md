@@ -8,13 +8,13 @@ Using planning-with-files with [OpenAI Codex](https://developers.openai.com/code
 
 Codex discovers repository skills from `.agents/skills/` and personal skills from `~/.agents/skills/`. It discovers standalone hooks from `.codex/hooks.json` or `~/.codex/hooks.json`.
 
-This integration includes both:
+The integration ships three components.
 
 - `.agents/skills/planning-with-files/` for the canonical standalone skill
 - `.codex/hooks.json` plus `.codex/hooks/` for lifecycle automation
 - `.codex-plugin/plugin.json` plus `hooks/codex-hooks.json` for a cache-safe plugin package
 
-The hook behavior reuses the same shell scripts as the Cursor integration, with a thin Codex adapter layer for the differences in hook protocol. The three shell-backed context events run through `run_sh.py` on every platform so their output is serialized as event-appropriate JSON. On Windows the adapter also resolves Git Bash automatically (see [Windows Support](#windows-support)).
+The three shell-backed context events run through `run_sh.py` on every platform so their output is serialized as event-appropriate JSON. On Windows the adapter also resolves Git Bash automatically (see [Windows Support](#windows-support)).
 
 Hooks are enabled by default in current Codex. A user or administrator can explicitly disable them with `[features] hooks = false`. New or changed non-managed hooks must still be reviewed and trusted through `/hooks`.
 
@@ -22,59 +22,55 @@ Hooks are enabled by default in current Codex. A user or administrator can expli
 
 ## Installation
 
-### Method 1: Workspace Installation (Recommended)
+[Codex runs hook commands in the session working directory](https://developers.openai.com/codex/hooks/).
+This may be a subdirectory or a nested checkout. The shipped `.codex/hooks.json`
+always loads helpers from your home directory. For helpers inside a specific
+checkout, generate the registrations with `--project`. Both methods still read
+planning state from the session's working directory and honor `PWF_PLAN_ROOT`.
 
-Share the canonical skill and standalone hooks with your team by committing `.agents/skills/planning-with-files/`, the team-safe planning-with-files registrations in `.codex/hooks.json`, and the planning-with-files hook scripts to your repository:
+**Upgrading an existing install**
+
+Replace all seven old registrations, including
+their Windows commands. Older versions could run a project's `.codex/hooks`
+scripts from a personal registration. Updating only the scripts leaves the old
+commands in place. Review the new definitions in `/hooks`.
+
+### Method 1: Workspace Installation
+
+Run these commands from the root of a project you trust. Use Bash or Git Bash.
+Review the source checkout and any existing files with matching names before
+copying. The copy updates matching scripts and preserves unrelated files.
 
 ```bash
-# In your project repository
 git clone https://github.com/OthmanAdi/planning-with-files.git /tmp/planning-with-files
-
-# Copy the canonical skill
-mkdir -p .agents/skills
+mkdir -p .agents/skills .codex/hooks
 cp -r /tmp/planning-with-files/.agents/skills/planning-with-files .agents/skills/
-
-# Copy the hook scripts into .codex/hooks/
-mkdir -p .codex/hooks
 cp -r /tmp/planning-with-files/.codex/hooks/. .codex/hooks/
-
-# Copy hooks.json, or keep an existing one and merge into it
-if [ -e .codex/hooks.json ]; then
-  echo "Kept the existing .codex/hooks.json. Merge the planning-with-files entries into it."
-else
-  cp /tmp/planning-with-files/.codex/hooks.json .codex/hooks.json
-fi
 ```
 
-The scripts land directly in `.codex/hooks/`, where `.codex/hooks.json` points,
-whether or not the directory already exists. Do not use
-`cp -r /tmp/planning-with-files/.codex/hooks .codex/hooks`. When `.codex/hooks`
-already exists, `cp` copies into it and creates `.codex/hooks/hooks/`, where the
-registered commands do not look. Other scripts in `.codex/hooks/` stay as they
-are, and running the commands again updates the planning-with-files scripts in
-place. A script of yours with the same name as one of ours (for example
-`stop.py`) is overwritten, so rename it first.
-
-The commands never overwrite an existing `hooks.json`. If they printed the
-"Kept the existing" message, merge the entries now, as described in
-[Existing hooks.json](#existing-hooksjson). Before committing, inspect the
-whole change. The existing hook file and directory may contain personal
-registrations or scripts; preserve those locally, but do not include them in a
-team commit. Keep credentials, tokens, and other secrets out of the repository.
-Only commit a `hooks.json` that contains registrations intended for everyone on
-the team. If your merged file also has local-only registrations, move those to
-your personal `~/.codex/hooks.json` and leave them out of the team version.
-
-Stage the planning-with-files scripts by name, not the whole hooks directory,
-so unrelated local scripts are not added:
+Generate registrations for this checkout using the reviewed source. On Windows,
+use `py -3` or `python` in place of `python3`.
 
 ```bash
-# Review all changes before staging
-git status --short
-git diff -- .codex/hooks.json .codex/hooks
+python3 -IB /tmp/planning-with-files/scripts/build-codex-hooks.py \
+  --project . --output .codex/hooks.json
+```
 
-# Stage the skill, the team-safe merged registrations, and shipped scripts
-git add .agents/skills/planning-with-files .codex/hooks.json \
+The builder writes a new file only. If you have an existing file, follow
+[Existing hooks.json](#existing-hooksjson). The generated commands contain the
+absolute path of this checkout. Keep that file local, regenerate it after a move,
+and review updates to the installed scripts. Never turn a generated workspace
+file into your personal registration.
+
+To share a setup, commit only the reviewed skill and hook scripts. Each teammate
+generates the registrations in their checkout. A team that has installed the
+scripts under each user's home directory can instead share the unmodified
+personal descriptor at project scope. In that case, leave the personal
+registration disabled to avoid duplicate hooks.
+
+```bash
+# Stage only the reviewed files. Keep local scripts and secrets out of Git.
+git add .agents/skills/planning-with-files \
   .codex/hooks/context_frame.py .codex/hooks/codex_hook_adapter.py \
   .codex/hooks/permission_request.py .codex/hooks/plugin_dispatch.py \
   .codex/hooks/post_tool_use.py .codex/hooks/pre_tool_use.py \
@@ -83,36 +79,22 @@ git add .agents/skills/planning-with-files .codex/hooks.json \
   .codex/hooks/stop.py .codex/hooks/stop.sh \
   .codex/hooks/user-prompt-submit.sh .codex/hooks/pre-compact.sh \
   .codex/hooks/pre-tool-use.sh .codex/hooks/post-tool-use.sh
-
-# Inspect exactly what will be committed; unstage anything local or private
-git diff --cached -- .agents/skills/planning-with-files .codex/hooks.json .codex/hooks
+git diff --cached -- .agents/skills/planning-with-files .codex/hooks
 git status --short
-
-# Commit to share with team
-git commit -m "Add planning-with-files skill for Codex"
-git push
-
-# Clean up
-rm -rf /tmp/planning-with-files
 ```
 
 ### Method 2: Personal Installation
 
-Install just for yourself:
+Use this option to enable the same reviewed helpers across projects. On
+Windows, open Git Bash and check that `~` points to your Windows user profile.
+If you set a custom `CODEX_HOME`, put the registration file there and keep the
+scripts in the home locations shown below.
 
 ```bash
-# Clone the repo
 git clone https://github.com/OthmanAdi/planning-with-files.git /tmp/planning-with-files
-
-# Copy the canonical skill
-mkdir -p ~/.agents/skills
+mkdir -p ~/.agents/skills ~/.codex/hooks
 cp -r /tmp/planning-with-files/.agents/skills/planning-with-files ~/.agents/skills/
-
-# Copy the hook scripts into ~/.codex/hooks/
-mkdir -p ~/.codex/hooks
-cp -r /tmp/planning-with-files/.codex/hooks/* ~/.codex/hooks/
-
-# Copy hooks.json, or keep an existing one and merge into it
+cp -r /tmp/planning-with-files/.codex/hooks/. ~/.codex/hooks/
 if [ -e ~/.codex/hooks.json ]; then
   echo "Kept the existing ~/.codex/hooks.json. Merge the planning-with-files entries into it."
 else
@@ -120,64 +102,23 @@ else
 fi
 ```
 
-If you already have a `~/.codex/hooks.json`, the commands keep it. Merge the
-planning-with-files entries into it as described in
-[Existing hooks.json](#existing-hooksjson), then clean up:
-
-```bash
-rm -rf /tmp/planning-with-files
-```
-
 ### Existing hooks.json
 
-If `.codex/hooks.json` (or `~/.codex/hooks.json`) already exists, keep it and
-add the planning-with-files registrations to it:
+Keep your existing file and other registrations. For a personal installation,
+use the entries in `/tmp/planning-with-files/.codex/hooks.json`. For a workspace
+installation, generate a separate file for the merge from the project root.
 
-1. `/tmp/planning-with-files/.codex/hooks.json` has one entry under each of
-   seven events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
-   `PermissionRequest`, `PostToolUse`, `PreCompact`, and `Stop`. Append each
-   entry, unchanged, to the array with the same event name under `"hooks"` in
-   your file. Create the array if your file has no such event.
-2. Leave your existing entries and other events as they are.
-
-For example, a project that already registered its own `SessionStart` hook ends
-up with both entries in that array, followed by the other six events copied
-from `/tmp/planning-with-files/.codex/hooks.json`:
-
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          { "type": "command", "command": "echo KEEP_EXISTING_HOOK" }
-        ]
-      },
-      {
-        "matcher": "startup|resume|clear|compact",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 .codex/hooks/run_sh.py session-start.sh 2>/dev/null || python3 \"$HOME/.codex/hooks/run_sh.py\" session-start.sh 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd run_sh.py session-start.sh",
-            "statusMessage": "Loading planning context"
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [ ... ],
-    "PreToolUse": [ ... ],
-    "PermissionRequest": [ ... ],
-    "PostToolUse": [ ... ],
-    "PreCompact": [ ... ],
-    "Stop": [ ... ]
-  }
-}
+```bash
+python3 -IB /tmp/planning-with-files/scripts/build-codex-hooks.py \
+  --project . --output .codex/pwf-hooks-to-merge.json
 ```
 
-If the seven entries are already there from an earlier install, replace them
-with the current entries from `/tmp/planning-with-files/.codex/hooks.json` so
-that changed command definitions take effect, then review them with `/hooks`.
+Under `"hooks"`, append each planning-with-files entry to the corresponding
+event array, creating the array if needed. Replace prior planning-with-files
+entries in place. The seven events are `SessionStart`, `UserPromptSubmit`,
+`PreToolUse`, `PermissionRequest`, `PostToolUse`, `PreCompact`, and `Stop`.
+Keep the temporary merge file out of Git. Restart Codex and inspect the source
+and commands in `/hooks` before trusting them.
 
 ### Plugin Package
 
@@ -187,8 +128,9 @@ The repository also ships a Codex plugin package. Its manifest selects `hooks/co
 
 ```bash
 codex --version
-ls -la ~/.agents/skills/planning-with-files/SKILL.md
-ls -la ~/.codex/hooks.json ~/.codex/hooks/
+# Run from the project root for a workspace install, or from ~ for a personal install
+ls -la .agents/skills/planning-with-files/SKILL.md
+ls -la .codex/hooks.json .codex/hooks/
 ```
 
 Use `/hooks` to review the source, matcher, and resolved command for each loaded hook.
@@ -212,7 +154,7 @@ This integration includes the Codex lifecycle hooks used by the adapter:
 | **UserPromptSubmit** | Re-injects plan and recent progress on every user message |
 | **PreToolUse** | Refreshes plan context before Bash and direct edit paths |
 | **PermissionRequest** | Adds bounded plan context when Codex is about to request approval |
-| **PostToolUse** | Reminds the agent to update `progress.md` after Bash or direct edits |
+| **PostToolUse** | Reminds the agent to update `progress.md` after direct edits |
 | **PreCompact** | Reminds the agent to flush `progress.md` and `task_plan.md` before compaction |
 | **Stop** | Continues once when every opt-in gated-mode condition passes; otherwise emits advisory status and allows the stop |
 
@@ -260,10 +202,10 @@ whose hooks route through those scripts.
 
 ### Workspace Installation
 
-With workspace installation (`.codex/` committed to your repo):
+A workspace installation keeps the scripts in your repository.
 
-- Everyone on the team gets the same skill and hooks
-- The Codex setup is version controlled with the project
+- Teammates share the same skill and hook scripts
+- Each checkout has its own generated registrations
 - Updates ship through normal git review
 
 ### Personal Installation
@@ -303,21 +245,25 @@ If you enable both, Codex may run both sets of hooks and duplicate the reminders
 
 The POSIX hook commands require `python3` and `sh` on PATH. The other Codex Python hooks already use `python3`, so a working Python 3 installation is required for the full integration.
 
-Upgrading from v3.10.0 or earlier changes three command definitions in `.codex/hooks.json`. Review and trust the updated definitions with `/hooks` before expecting `SessionStart`, `UserPromptSubmit`, or `PreCompact` to run.
+Keep only trusted executable directories on PATH. The hooks use Python with
+`-EsB` to ignore `PYTHONPATH`, skip user site packages and avoid writing bytecode.
 
 ### Windows Support
 
-Hooks run on Windows. Codex reads a per-hook `commandWindows` override from `.codex/hooks.json` on Windows and the POSIX `command` everywhere else. The three shell-backed context events use `run_sh.py` on every platform so Codex receives event-appropriate JSON.
+Codex selects `commandWindows` on Windows. The standalone command runs Windows
+PowerShell by absolute path, then invokes `pwf-hook.cmd` from the chosen install.
+The encoded PowerShell command keeps paths containing spaces intact across
+different Windows command interpreters. Review its source in
+[`build-codex-hooks.py`](../scripts/build-codex-hooks.py). The shipped descriptor
+uses `C:\Windows`. For another Windows directory, generate the file on that
+machine without `--project` for personal use, or with `--project` for a workspace.
 
-On Windows every hook routes through `.codex\hooks\pwf-hook.cmd`, which finds a real Python (`py -3`, falling back to `python`) and never the Microsoft Store `python3` alias. Plugin installs use a quote-free PowerShell entry command before that launcher so cache paths containing spaces work with Codex's Windows hook runner. The four Python hooks run their `.py` entry point directly. The three shell hooks (SessionStart, UserPromptSubmit, PreCompact) route through `run_sh.py`, which locates the Git for Windows `sh.exe` and runs the same shell scripts the macOS/Linux hooks use.
-
-Requirements on Windows:
-
-- Hooks must not be explicitly disabled in user or managed configuration.
-- Python reachable through the `py` launcher (installed by the python.org installer) or on PATH as `python`. If you only have `python`, the launcher falls back to it automatically. The Microsoft Store `python3` alias is skipped on purpose.
-- Git for Windows installed, for the three shell-backed hooks. The launcher finds `sh.exe` even when Git's `usr\bin` is not on your PATH, which is the default install layout. Without Git for Windows those three hooks stay silent and the four Python hooks still work.
-
-Use the workspace install (Method 1) on Windows: the `commandWindows` entries use relative `.codex\...` paths resolved against your project directory. A global `~/.codex` install needs absolute paths in `commandWindows`.
+The launcher accepts an absolute `PYTHON_BIN`, then looks on PATH for `py.exe`
+or `python.exe` and checks common Python installation locations. It avoids the
+Microsoft Store `python3` alias. Install Git for Windows for the shell scripts
+used by the adapters. The launcher can find Git Bash in its default locations
+even when Git's `usr\bin` is missing from PATH. Without Git Bash, plan reminders
+and Stop checks that rely on shell scripts may be unavailable.
 
 ---
 

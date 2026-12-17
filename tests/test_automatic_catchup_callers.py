@@ -9,7 +9,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_shell_and_powershell_session_start_callers_are_zero_history():
     callers = {
         "hooks/claude-hook.sh": '"$SESSION_CATCHUP" --no-history',
-        ".codex/hooks/session-start.sh": 'session-catchup.py" --no-history',
         ".gemini/hooks/session-start.sh": 'session-catchup.py" --no-history',
         ".github/hooks/scripts/session-start.sh": 'session-catchup.py" --no-history',
         ".github/hooks/scripts/session-start.ps1": 'session-catchup.py" --no-history',

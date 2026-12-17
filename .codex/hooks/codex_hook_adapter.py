@@ -5,7 +5,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import subprocess
 import sys
@@ -295,6 +294,18 @@ def parse_json(text: str) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+# Older Python versions implicitly probe the session cwd before PATH on
+# Windows. Only accept executables in absolute PATH entries.
+def _windows_executable_on_path(name: str) -> str | None:
+    for directory in os.get_exec_path():
+        path = Path(directory.strip('"'))
+        if path.is_absolute():
+            candidate = path / (name + ".exe")
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def _windows_git_bash() -> tuple[str | None, list[str]]:
     """Locate git-for-windows sh.exe plus the unix-tools dirs the .sh hooks need.
 
@@ -307,7 +318,7 @@ def _windows_git_bash() -> tuple[str | None, list[str]]:
     """
     system32 = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32").resolve()
     for exe in ("sh", "bash"):
-        found = shutil.which(exe)
+        found = _windows_executable_on_path(exe)
         if found:
             candidate = Path(found).resolve()
             parent = candidate.parent
@@ -320,7 +331,7 @@ def _windows_git_bash() -> tuple[str | None, list[str]]:
                 return str(candidate), [str(parent)]
 
     roots: list[Path] = []
-    git = shutil.which("git")
+    git = _windows_executable_on_path("git")
     if git:
         # <root>\cmd\git.exe or <root>\bin\git.exe -> <root>
         roots.append(Path(git).resolve().parent.parent)
@@ -366,8 +377,7 @@ def run_shell_script(
         sh_cmd = sh_path
         if extra_dirs:
             env["PATH"] = os.pathsep.join(extra_dirs) + os.pathsep + env.get("PATH", "")
-        # session-catchup.py resolves via $PYTHON_BIN first; hand it the real
-        # interpreter so it never falls back to the Store python3.exe stub.
+        # Give shell helpers the real interpreter instead of a Store alias.
         env["PYTHON_BIN"] = sys.executable
 
     result = subprocess.run(

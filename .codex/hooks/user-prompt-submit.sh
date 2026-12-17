@@ -5,7 +5,11 @@
 # that share a cwd with a plan but never opted into it.
 [ "${PLANNING_DISABLED:-}" = "1" ] && exit 0
 
-HOOK_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)" || exit 0
+# Git Bash skips automatic argument conversion for some quoted paths.
+if command -v cygpath >/dev/null 2>&1; then
+    HOOK_DIR="$(cygpath -m -- "$HOOK_DIR")" || exit 0
+fi
 
 validate_python_candidate() {
     _tp_candidate="$1"

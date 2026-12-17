@@ -5,7 +5,7 @@ The three shell-only hooks (session-start, user-prompt-submit, pre-compact) are
 routed here by both the POSIX ``command`` and Windows ``commandWindows``
 manifest entries. For example, Windows invokes:
 
-    cmd /c .codex\\hooks\\pwf-hook.cmd run_sh.py session-start.sh
+    <trusted install>\\.codex\\hooks\\pwf-hook.cmd run_sh.py session-start.sh
 
 The shared adapter runs the same ``.sh`` producer everywhere. On Windows it
 locates Git for Windows ``sh.exe`` and puts its coreutils on PATH; on POSIX it

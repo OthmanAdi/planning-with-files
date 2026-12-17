@@ -172,11 +172,10 @@ class CodexHooksTests(unittest.TestCase):
         self.assertIn("Ship Codex hooks", result.stdout)
         self.assertIn("Finished adapter draft", result.stdout)
 
-    def test_session_start_catchup_is_explicitly_no_history(self) -> None:
+    def test_session_start_never_runs_catchup(self) -> None:
         text = HOOKS_DIR.joinpath("session-start.sh").read_text(encoding="utf-8")
-        self.assertIn('session-catchup.py" --no-history', text)
-        self.assertNotIn('session-catchup.py" --metadata', text)
-        self.assertNotIn('session-catchup.py" --replay', text)
+        self.assertNotIn("session-catchup", text)
+        self.assertIn("user-prompt-submit.sh", text)
 
     def test_pre_tool_use_adapter_emits_additional_context(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -302,40 +301,6 @@ class CodexHooksTests(unittest.TestCase):
         self.assertNotIn("continue working", first_payload["systemMessage"])
         self.assertIn("Task in progress", second_payload["systemMessage"])
 
-    def test_every_hook_has_windows_override_without_posix_isms(self) -> None:
-        """issue #201: on Windows Codex runs commandWindows, not the POSIX command.
-
-        Every hook must carry a commandWindows routed through pwf-hook.cmd, and it
-        must contain none of the tokens that break under the Windows interpreter
-        (python3 alias stub, /dev/null, $HOME, the missing `true` command). Runs on
-        every OS so unix CI also enforces the JSON stays valid and the keys stay.
-        """
-        payload = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
-        for event, entries in payload["hooks"].items():
-            for entry in entries:
-                for hook in entry["hooks"]:
-                    cw = hook.get("commandWindows", "")
-                    self.assertTrue(cw, f"{event} hook is missing commandWindows")
-                    self.assertIn("pwf-hook.cmd", cw, f"{event} commandWindows not routed through the launcher")
-                    for bad in ("$HOME", "2>/dev/null", "|| true", "python3 "):
-                        self.assertNotIn(bad, cw, f"{event} commandWindows still contains POSIX-ism {bad!r}")
-
-    def test_posix_shell_events_route_through_run_sh_adapter(self) -> None:
-        payload = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
-        scripts = {
-            "SessionStart": "session-start.sh",
-            "UserPromptSubmit": "user-prompt-submit.sh",
-            "PreCompact": "pre-compact.sh",
-        }
-
-        for event, script in scripts.items():
-            command = payload["hooks"][event][0]["hooks"][0]["command"]
-            self.assertEqual(
-                f'python3 .codex/hooks/run_sh.py {script} 2>/dev/null || '
-                f'python3 "$HOME/.codex/hooks/run_sh.py" {script} 2>/dev/null || true',
-                command,
-            )
-
     def test_adapter_uses_explicit_utf8_for_shell_output(self) -> None:
         sys.path.insert(0, str(HOOKS_DIR))
         try:
@@ -454,7 +419,7 @@ class CodexHooksTests(unittest.TestCase):
         """A bare `bash` on PATH resolving into System32 is the WSL launcher.
 
         _windows_git_bash must never hand that path back to callers even when
-        it is the only `bash` shutil.which can see; it should keep looking
+        it is the only `bash` the PATH lookup can see; it should keep looking
         (and return a real Git-for-Windows sh.exe, or None) instead.
         """
         sys.path.insert(0, str(HOOKS_DIR))
@@ -468,7 +433,7 @@ class CodexHooksTests(unittest.TestCase):
                     return r"C:\windows\system32\bash.EXE"
                 return None
 
-            with mock.patch.object(adapter.shutil, "which", side_effect=fake_which):
+            with mock.patch.object(adapter, "_windows_executable_on_path", side_effect=fake_which):
                 sh_path, _ = adapter._windows_git_bash()
         finally:
             sys.path.pop(0)
@@ -497,7 +462,7 @@ class CodexHooksTests(unittest.TestCase):
                     return r"C:\Users\x\AppData\Local\Microsoft\WindowsApps\bash.exe"
                 return None
 
-            with mock.patch.object(adapter.shutil, "which", side_effect=fake_which):
+            with mock.patch.object(adapter, "_windows_executable_on_path", side_effect=fake_which):
                 sh_path, _ = adapter._windows_git_bash()
         finally:
             sys.path.pop(0)

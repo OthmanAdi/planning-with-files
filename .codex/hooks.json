@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/run_sh.py session-start.sh 2>/dev/null || python3 \"$HOME/.codex/hooks/run_sh.py\" session-start.sh 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd run_sh.py session-start.sh",
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/run_sh.py\" session-start.sh 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIAByAHUAbgBfAHMAaAAuAHAAeQAgAHMAZQBzAHMAaQBvAG4ALQBzAHQAYQByAHQALgBzAGgAIAB9ACAAfQA=",
             "statusMessage": "Loading planning context"
           }
         ]
@@ -18,8 +18,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/run_sh.py user-prompt-submit.sh 2>/dev/null || python3 \"$HOME/.codex/hooks/run_sh.py\" user-prompt-submit.sh 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd run_sh.py user-prompt-submit.sh"
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/run_sh.py\" user-prompt-submit.sh 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIAByAHUAbgBfAHMAaAAuAHAAeQAgAHUAcwBlAHIALQBwAHIAbwBtAHAAdAAtAHMAdQBiAG0AaQB0AC4AcwBoACAAfQAgAH0A"
           }
         ]
       }
@@ -30,8 +30,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/pre_tool_use.py 2>/dev/null || python3 \"$HOME/.codex/hooks/pre_tool_use.py\" 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd pre_tool_use.py",
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/pre_tool_use.py\" 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIABwAHIAZQBfAHQAbwBvAGwAXwB1AHMAZQAuAHAAeQAgAH0AIAB9AA==",
             "statusMessage": "Checking plan before tool use"
           }
         ]
@@ -42,8 +42,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/permission_request.py 2>/dev/null || python3 \"$HOME/.codex/hooks/permission_request.py\" 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd permission_request.py"
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/permission_request.py\" 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIABwAGUAcgBtAGkAcwBzAGkAbwBuAF8AcgBlAHEAdQBlAHMAdAAuAHAAeQAgAH0AIAB9AA=="
           }
         ]
       }
@@ -54,8 +54,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/post_tool_use.py 2>/dev/null || python3 \"$HOME/.codex/hooks/post_tool_use.py\" 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd post_tool_use.py",
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/post_tool_use.py\" 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIABwAG8AcwB0AF8AdABvAG8AbABfAHUAcwBlAC4AcAB5ACAAfQAgAH0A",
             "statusMessage": "Reviewing changes against plan"
           }
         ]
@@ -67,8 +67,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/run_sh.py pre-compact.sh 2>/dev/null || python3 \"$HOME/.codex/hooks/run_sh.py\" pre-compact.sh 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd run_sh.py pre-compact.sh",
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/run_sh.py\" pre-compact.sh 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIAByAHUAbgBfAHMAaAAuAHAAeQAgAHAAcgBlAC0AYwBvAG0AcABhAGMAdAAuAHMAaAAgAH0AIAB9AA==",
             "statusMessage": "Preparing planning context before compact"
           }
         ]
@@ -79,8 +79,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .codex/hooks/stop.py 2>/dev/null || python3 \"$HOME/.codex/hooks/stop.py\" 2>/dev/null || true",
-            "commandWindows": "cmd /c .codex\\hooks\\pwf-hook.cmd stop.py",
+            "command": "case \"$HOME\" in /*) python3 -EsB -X utf8 \"$HOME/.codex/hooks/stop.py\" 2>/dev/null || true ;; esac",
+            "commandWindows": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand JAByAD0AJABlAG4AdgA6AFUAUwBFAFIAUABSAE8ARgBJAEwARQA7ACAAaQBmACAAKAAkAHIAIAAtAG0AYQB0AGMAaAAgACcAXgBbAEEALQBaAGEALQB6AF0AOgBbAFwAXAAvAF0AJwApACAAewAgACQAcAA9AEoAbwBpAG4ALQBQAGEAdABoACAAJAByACAAJwAuAGMAbwBkAGUAeABcAGgAbwBvAGsAcwBcAHAAdwBmAC0AaABvAG8AawAuAGMAbQBkACcAOwAgAGkAZgAgACgAVABlAHMAdAAtAFAAYQB0AGgAIAAtAEwAaQB0AGUAcgBhAGwAUABhAHQAaAAgACQAcAApACAAewAgACYAIAAkAHAAIABzAHQAbwBwAC4AcAB5ACAAfQAgAH0A",
             "timeout": 30
           }
         ]

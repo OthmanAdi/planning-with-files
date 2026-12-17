@@ -30,7 +30,6 @@ PYTHON_SHELL_HOOKS = (
 
 CODEX_PYTHON_SHELL_HOOKS = (
     CODEX_HOOKS / "pre-tool-use.sh",
-    CODEX_HOOKS / "session-start.sh",
     CODEX_HOOKS / "user-prompt-submit.sh",
 )
 
@@ -210,6 +209,13 @@ class AdapterPythonIsolationContractTests(unittest.TestCase):
                         line,
                         f"non-isolated Python invocation in {script.relative_to(REPO)}: {line}",
                     )
+
+    def test_session_start_delegates_to_the_isolated_prompt_hook(self) -> None:
+        text = (CODEX_HOOKS / "session-start.sh").read_text(encoding="utf-8")
+        commands = [s for s in text.splitlines() if s and not s.startswith("#")]
+        self.assertIn('sh "$SCRIPT_DIR/user-prompt-submit.sh"', commands)
+        self.assertIn(CODEX_HOOKS / "user-prompt-submit.sh", CODEX_PYTHON_SHELL_HOOKS)
+        self.assertNotRegex("\\n".join(commands), r"(?i)python|\\.py\\b|session-catchup")
 
     def test_every_codex_shell_python_invocation_uses_isolated_mode(self) -> None:
         variables = ('"$PYTHON_BIN"', '"$PWF_PYTHON"', '"$PIN_PYTHON"', '"$_tp_candidate"')
