@@ -63,6 +63,7 @@ def test_working_loop_precedes_optional_tracking(direct_entry):
         "compatible additions", "one current `## Next Step`", "smaller authorized edits",
         "recheck earlier requirements", "Never weaken a test", "superseded rule",
         "latest result for each requirement", "bounded example", "would catch its own bug",
+        "unchanged baseline under the same conditions",
     ):
         assert marker in opening, marker
 

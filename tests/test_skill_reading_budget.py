@@ -75,6 +75,7 @@ def test_per_requirement_evidence_stays_in_the_three_file_loop(relative):
     assert "reproduce each bug first with a bounded example" in opening
     assert "Run new tests on their own" in opening
     assert "would catch its own bug" in opening
+    assert "unchanged baseline under the same conditions" in opening
     guide = (ROOT / relative).with_name("verification.md").read_text(encoding="utf-8")
     assert "Remove just one fix" in guide
     assert "--require first second proof --independent proof" in guide

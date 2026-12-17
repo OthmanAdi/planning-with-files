@@ -100,7 +100,7 @@ Report an invalid existing plan to its owner before changing it. If initializati
 
 - From the current request, predict an exact result where rules interact, including any required order. Read the full assertion and its inputs before editing. Check both test and output against that prediction, even when green. Correct both if needed, preserve earlier cases and rerun. Never weaken a test to pass.
 - If an edit failed or was cut off, inspect the file and retry a smaller authorized change. After repeated failure, change approach or explain the blocker.
-- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Then run the focused suite on the final files. If a case is missing, uncollected or interrupted, keep that requirement open.
+- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. If a case is missing, uncollected or interrupted, keep that requirement open.
 - Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
 - At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. Report the last observed outcome, even when an earlier run passed. Respect read-only and stop requests.
 
