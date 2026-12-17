@@ -246,15 +246,18 @@ function runAttestScript(status: PlanStatus, flag: "" | "--clear"): ExecResult {
 	return runFirstSuccessful(candidates, status.cwd, env);
 }
 
-function parseIntervalSpec(raw: string | undefined): number | undefined {
-	if (!raw) return undefined;
-	const match = raw.trim().match(/^(\d+)([smhd])$/i);
+function parseLoopArgs(raw: string): { intervalMs: number; prompt: string } | undefined {
+	const [first] = raw.split(/\s+/, 1);
+	// A prompt can omit the interval. Never turn a rejected duration into
+	// a prompt on the default schedule.
+	if (!/^[+-]?[\d.]+(?:[a-z]|ms)$/i.test(first)) {
+		return { intervalMs: DEFAULT_LOOP_INTERVAL_MS, prompt: raw };
+	}
+	const match = first.match(/^(\d+)([smhd])$/i);
 	if (!match) return undefined;
 
 	const amount = Number(match[1]);
 	const unit = match[2].toLowerCase();
-	if (!Number.isFinite(amount) || amount <= 0) return undefined;
-
 	const factors: Record<string, number> = {
 		s: 1000,
 		m: 60 * 1000,
@@ -262,7 +265,10 @@ function parseIntervalSpec(raw: string | undefined): number | undefined {
 		d: 24 * 60 * 60 * 1000,
 	};
 
-	return amount * factors[unit];
+	const intervalMs = amount * factors[unit];
+	// Node resets out-of-range delays to 1 ms instead of rejecting them.
+	if (!Number.isSafeInteger(intervalMs) || intervalMs <= 0 || intervalMs > 2_147_483_647) return undefined;
+	return { intervalMs, prompt: raw.slice(first.length).trim() };
 }
 
 function summarizePlan(status: PlanStatus): string {
@@ -490,6 +496,10 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 				setPassivePlanStatus(ctx, status);
 				return;
 			}
+			if (normalized) {
+				ctx.ui.notify("Use /plan-execute to approve or /plan-execute reset to return to review.", "warning");
+				return;
+			}
 
 			const attestation = checkPlanAttestation(status);
 			if (attestation.tampered) {
@@ -498,6 +508,7 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 			}
 
 			state.executionApprovedBySessionPlan.add(planKey);
+			publishPlanStatus(ctx, status);
 			ctx.ui.notify(
 				[
 					`Plan execution approved: ${summarizePlan(status)}`,
@@ -521,11 +532,12 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 				return;
 			}
 
-			const parts = raw ? raw.split(/\s+/) : [];
-			const maybeInterval = parseIntervalSpec(parts[0]);
-			const intervalMs = maybeInterval ?? DEFAULT_LOOP_INTERVAL_MS;
-			const prompt = maybeInterval ? parts.slice(1).join(" ").trim() : parts.join(" ").trim();
-			const tickPrompt = prompt || DEFAULT_LOOP_PROMPT;
+			const parsed = parseLoopArgs(raw);
+			if (!parsed) {
+				ctx.ui.notify("Use a positive whole-number interval with s, m, h or d (maximum 2147483s).", "warning");
+				return;
+			}
+			const { intervalMs, prompt } = parsed;
 			const initialStatus = commandPlan(ctx);
 			if (!initialStatus?.planPath) return;
 			if (!isExecutionApproved(state, ctx, initialStatus) || checkPlanAttestation(initialStatus).tampered) {
@@ -534,6 +546,13 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 			}
 
 			const initialPath = initialStatus.planPath;
+			// Use only the validated slug in model-visible paths, keeping local
+			// project and installation directories out of the follow-up.
+			const folder = initialStatus.planId ? `.planning/${initialStatus.planId}/` : "";
+			const tickPrompt = prompt || (
+				`From the selected project root (PWF_PLAN_ROOT if set), read ${folder}task_plan.md ` +
+				`and ${folder}progress.md if present. ${DEFAULT_LOOP_PROMPT}`
+			);
 			stopLoop(state, sessionId);
 			const timer = setInterval(() => {
 				if (state.loopTimersBySession.get(sessionId) !== timer) return;

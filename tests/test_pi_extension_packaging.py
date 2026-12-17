@@ -43,6 +43,15 @@ class PiExtensionPackagingTests(unittest.TestCase):
     def test_extension_entrypoint_exists(self) -> None:
         self.assertTrue(EXT_INDEX.exists(), f"missing extension entrypoint: {EXT_INDEX}")
 
+    def test_setup_registers_the_package_or_its_nested_extension(self) -> None:
+        guide = (REPO_ROOT / "docs" / "pi-agent.md").read_text(encoding="utf-8")
+        package = PACKAGE_JSON.parent
+        self.assertIn(f'pi install "$PWD/{package.relative_to(REPO_ROOT).as_posix()}"', guide)
+        # A manual copy under skills/ exposes the skill alone. Pi needs the
+        # nested extension entrypoint relative to ~/.pi/agent/settings.json.
+        extension = EXT_INDEX.relative_to(package).as_posix()
+        self.assertIn(f'"./skills/{package.name}/{extension}"', guide)
+
 
 if __name__ == "__main__":
     unittest.main()

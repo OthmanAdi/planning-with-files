@@ -223,10 +223,22 @@ describe("Pi extension runtime handlers", () => {
 		]);
 	});
 
-	it("registers plan-execute command for explicit hook activation", () => {
+	it("registers all five planning commands", () => {
 		const pi = loadExtension();
 
-		expect(Array.from(pi.commands.keys()).sort()).toContain("plan-execute");
+		expect(Array.from(pi.commands.keys()).sort()).toEqual([
+			"plan-attest", "plan-execute", "plan-goal", "plan-loop", "plan-status",
+		]);
+	});
+
+	it("does not grant approval on a mistyped reset and updates the status bar on approval", async () => {
+		const pi = loadExtension();
+		const ctx = createContext(makeWorkspace());
+		await runCommand(pi, "plan-execute", "resett", ctx);
+		expect(ctx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining("/plan-execute"), "warning");
+		expect(await emit(pi, "before_agent_start", {}, ctx)).toBeUndefined();
+		await approvePlan(pi, ctx);
+		expect(ctx.ui.setStatus).toHaveBeenLastCalledWith("planning-with-files", "1/2 phases complete");
 	});
 
 	it("session_start initializes visible plan state for an attached plan directory", async () => {
@@ -628,6 +640,74 @@ describe("Pi extension runtime handlers", () => {
 		expect(start.message.content).toContain("Cannot safely read");
 		expect(vi.mocked(openSync).mock.calls.some(([name]) => name === path)).toBe(false);
 		expect(vi.mocked(readFileSync).mock.calls.some(([name]) => name === path)).toBe(false);
+	});
+
+	it.each(["0s", "-1m", "1.5h", "25d", "2147484s", "1w", "10ms", "9".repeat(315) + "d"])(
+		"rejects invalid interval case %# without scheduling a fallback or replacing a running loop",
+		async (interval) => {
+			vi.useFakeTimers();
+			const ctx = createContext(makeWorkspace());
+			const pi = loadExtension();
+			await approvePlan(pi, ctx);
+			await runCommand(pi, "plan-loop", interval, ctx);
+			expect(vi.getTimerCount()).toBe(0);
+			expect(ctx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining("interval"), "warning");
+			await runCommand(pi, "plan-loop", "1s Original", ctx);
+			await runCommand(pi, "plan-loop", interval + " Replacement", ctx);
+			vi.advanceTimersByTime(1000);
+			expect(pi.sendUserMessage).toHaveBeenCalledExactlyOnceWith("Original", { deliverAs: "followUp" });
+		},
+	);
+
+	it("keeps valid long intervals, prompt-only defaults and the stop command", async () => {
+		vi.useFakeTimers();
+		const ctx = createContext(makeWorkspace());
+		const pi = loadExtension();
+		await approvePlan(pi, ctx);
+		await runCommand(pi, "plan-loop", "2147483s Check again", ctx);
+		vi.advanceTimersByTime(2_147_482_999);
+		expect(pi.sendUserMessage).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(pi.sendUserMessage).toHaveBeenCalledWith("Check again", { deliverAs: "followUp" });
+		await runCommand(pi, "plan-loop", "Check my progress", ctx);
+		vi.advanceTimersByTime(599_999);
+		expect(pi.sendUserMessage).toHaveBeenCalledTimes(1);
+		vi.advanceTimersByTime(1);
+		expect(pi.sendUserMessage).toHaveBeenLastCalledWith("Check my progress", { deliverAs: "followUp" });
+		await runCommand(pi, "plan-loop", "stop", ctx);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("directs a default tick to the selected task and leaves idle files alone", async () => {
+		vi.useFakeTimers();
+		const ctx = createContext(makeWorkspace());
+		const pi = loadExtension();
+		await approvePlan(pi, ctx);
+		await runCommand(pi, "plan-loop", "", ctx);
+		vi.advanceTimersByTime(600_000);
+		const prompt = pi.sendUserMessage.mock.calls[0][0];
+		expect(prompt).toContain(".planning/demo/task_plan.md");
+		expect(prompt).toContain(".planning/demo/progress.md");
+		expect(prompt).toContain("installed planning-with-files");
+		expect(prompt).toContain("Leave files unchanged on an idle tick");
+		expect(prompt).not.toContain(ctx.cwd);
+	});
+
+	it("requires explicit approval and a fresh loop after resuming the session", async () => {
+		vi.useFakeTimers();
+		const ctx = createContext(makeWorkspace());
+		const pi = loadExtension();
+		await approvePlan(pi, ctx);
+		await runCommand(pi, "plan-loop", "1s Old", ctx);
+		await emit(pi, "session_start", { reason: "resume" }, ctx);
+		await runCommand(pi, "plan-loop", "1s Premature", ctx);
+		expect(vi.getTimerCount()).toBe(0);
+		await approvePlan(pi, ctx);
+		await runCommand(pi, "plan-loop", "25d Invalid", ctx);
+		expect(vi.getTimerCount()).toBe(0);
+		await runCommand(pi, "plan-loop", "1s New", ctx);
+		vi.advanceTimersByTime(1000);
+		expect(pi.sendUserMessage).toHaveBeenCalledExactlyOnceWith("New", { deliverAs: "followUp" });
 	});
 
 	it("does not reuse loop prompts or goals after a task switch", async () => {

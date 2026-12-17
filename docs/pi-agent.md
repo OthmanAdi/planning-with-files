@@ -1,73 +1,119 @@
-# Pi Agent Setup
+# Pi Agent setup
 
-How to use planning-with-files with [Pi Coding Agent](https://pi.dev).
-
----
+The `planning-with-files` package for [Pi Coding Agent](https://pi.dev)
+includes a skill and an extension. The skill creates the planning files. The extension
+registers five slash commands and handles session events.
 
 ## Installation
 
-### Recommended: Install from npm
+Choose one installation method. For the npm package, run this in your shell.
 
 ```bash
 pi install npm:planning-with-files
 ```
 
-This package now installs **both**:
-- Skill: `planning-with-files` (3-file planning workflow)
-- Extension: `planning-with-files` hook parity runtime
+### Use a local checkout
 
-### Manual Install (repo copy)
+Register the folder containing the [Pi package manifest](../.pi/skills/planning-with-files/package.json).
 
 ```bash
-# Clone repo
 git clone https://github.com/OthmanAdi/planning-with-files.git
 cd planning-with-files
-
-# Copy skill package into your Pi skills directory
-mkdir -p ~/.pi/agent/skills/planning-with-files
-cp -r .pi/skills/planning-with-files/* ~/.pi/agent/skills/planning-with-files/
+pi install "$PWD/.pi/skills/planning-with-files"
 ```
 
----
+Pi [loads local packages in place](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md).
+Keep the checkout at that path. The extension finds its helper scripts relative
+to `extensions/planning-with-files/index.ts` inside the package.
 
-## What Pi Now Supports
+### Check the installation
 
-Pi integration provides Claude-style lifecycle behavior via extension events:
+Run `pi list` in your shell to check registered packages. In Pi, run `/reload`
+if the session was already open, then enter `/plan-status`. A plan path or a
+message about a missing plan confirms that Pi loaded the extension.
 
-- Session catchup on `session_start`
-- Passive plan status before approval
-- Plan context reminder/injection on `before_agent_start` after `/plan-execute`
-- Pre-tool plan recitation equivalent on `tool_call` after `/plan-execute`
-- Post-write reminders on `tool_result` after `/plan-execute`
-- Auto-continue guard on `agent_end` after `/plan-execute` (limit: 3)
-- Pre-compaction reminder on `session_before_compact`
-- Plan attestation guard (`[PLAN TAMPERED — injection blocked]`)
+If you copied the whole package to `~/.pi/agent/skills/planning-with-files/`,
+Pi discovers the skill there but skips the nested extension. To keep this copy,
+add the following path to the `extensions` array in `~/.pi/agent/settings.json`.
+Keep your other settings and existing extension entries.
 
----
-
-## Mode System (DeepSeek-aware)
-
-The extension supports four modes:
-
-- `auto` (default):
-  - DeepSeek model -> `cache-safe`
-  - Other models -> `parity`
-- `parity`: maximum Claude-equivalent behavior (dynamic plan injection)
-- `cache-safe`: stable fixed reminder for better DeepSeek KV-cache hit rate
-- `notify`: UI notifications only, no conversation injection
-
-### Configure via environment variable
-
-```bash
-PWF_MODE=auto pi
-PWF_MODE=parity pi
-PWF_MODE=cache-safe pi
-PWF_MODE=notify pi
+```json
+{
+  "extensions": [
+    "./skills/planning-with-files/extensions/planning-with-files/index.ts"
+  ]
+}
 ```
 
-### Configure via settings
+Run `/reload` and check `/plan-status` again. Use this setting only for a
+manual copy. The npm and local package installs already register the extension.
 
-Project-level (`.pi/settings.json`) overrides global (`~/.pi/agent/settings.json`):
+## Usage
+
+In Pi, enter `/skill:planning-with-files` and describe the task. Review
+`task_plan.md`, `findings.md` and `progress.md`. Pi has no `/plan` command
+for creating these files.
+
+Run `/plan-status` to check which plan Pi selected. If you have multiple named
+plans, start Pi with `PLAN_ID` set to the folder name under `.planning/`.
+For example, `PLAN_ID=review pi` in a POSIX shell selects
+`.planning/review/task_plan.md`. You can also set `PWF_PLAN_ROOT` to the
+absolute project directory when starting Pi elsewhere.
+
+The extension stays passive during review. Once you approve the selected
+plan with `/plan-execute`, Pi can include plan context and send follow-ups.
+Approval applies to that plan in the current session. After a reload, resume
+or fork, check the selected path and approve it again before restarting a loop.
+
+## Commands
+
+| Command | Effect |
+| --- | --- |
+| `/plan-status` | Show the selected path, scope and phase counts. |
+| `/plan-attest` | Record the current plan's SHA-256 digest. Use `/plan-attest --show` to check it or `/plan-attest --clear` to remove it. |
+| `/plan-execute` | Approve the selected plan. Use `/plan-execute reset` to return to passive review and stop the session's loop. |
+| `/plan-goal <text>` | Add a goal to automatic follow-ups for this plan. Use `default` for the standard completion condition or `clear` to remove the goal. |
+| `/plan-loop [interval] [prompt]` | Start or replace the session's periodic follow-up. Use `/plan-loop stop` to cancel it. |
+
+### Loop intervals
+
+`/plan-loop` uses a 10-minute interval and a built-in progress check. You can
+supply just a prompt, or set the interval first.
+
+```text
+/plan-loop 15m Check the remaining tests and record any new failures.
+```
+
+Use a positive whole number followed by `s`, `m`, `h` or `d`. The largest
+whole-second interval is `2147483s` under [Node's timer limit](https://nodejs.org/api/timers.html#setintervalcallback-delay-args).
+For example, `24d` works. Pi rejects `25d` and leaves any existing loop running
+on its original schedule.
+
+Each tick checks the original session, selected plan, approval and attestation.
+The loop stops if those checks fail or the plan is complete or closed.
+Clearing a goal leaves the timer running. Cancel it with `/plan-loop stop`.
+
+## Session events
+
+When you start, resume or fork a session, `session_start` runs file-based
+catchup without reading session history. Pi shows the current phase count during review. After approval,
+`before_agent_start` supplies context, `tool_call` can refresh the plan view,
+and `tool_result` reminds you to update progress after writes and edits.
+For incomplete work, `agent_end` can send up to three automatic follow-ups.
+This limit applies separately from the timer you start with `/plan-loop`.
+The extension also reminds you to save progress before compaction.
+
+## Modes
+
+The default `auto` mode selects `cache-safe` for DeepSeek and `parity` for
+other models. In `parity` mode Pi includes plan text and recent progress.
+In `cache-safe` mode it sends fixed reminders. In `notify` mode it shows
+status and reminders in the UI and skips automatic continuation. An explicit
+`/plan-loop` can still send follow-ups in this mode.
+
+Set `PWF_MODE` when launching Pi, for example `PWF_MODE=notify pi` in a
+POSIX shell. This takes precedence over `.pi/settings.json` in the project,
+which overrides `~/.pi/agent/settings.json`.
 
 ```json
 {
@@ -77,67 +123,10 @@ Project-level (`.pi/settings.json`) overrides global (`~/.pi/agent/settings.json
 }
 ```
 
----
-
-## Commands
-
-After installation, these extension commands are available:
-
-- `/plan-status` — show current plan counts and paths
-- `/plan-attest [--show|--clear]` — manage plan SHA-256 attestation
-- `/plan-execute` — approve the active plan and enable hook activation
-- `/plan-execute reset` — return the active plan to passive review mode
-- `/plan-goal <text|default|clear>` — set/clear continuation goal text
-- `/plan-loop [10m] [prompt...]` — periodic planning tick; use `stop` to cancel
-
----
-
-## Usage
-
-Start with:
-
-```bash
-/skill:planning-with-files
-```
-
-Then ask Pi to create/update:
-- `task_plan.md`
-- `findings.md`
-- `progress.md`
-
-Review and edit the plan until it matches your intent. During this review
-stage, the extension stays passive: it may show plan status, but it does not
-inject plan context, recite the plan before tools, or auto-continue.
-
-When you are ready to execute, run:
-
-```text
-/plan-execute
-```
-
-For long tasks, keep `task_plan.md` as the source of truth and let the activated
-hooks/extension events enforce the loop.
-
----
-
 ## Troubleshooting
 
-1. Confirm package installed:
-   ```bash
-   pi list
-   ```
-2. Reload runtime:
-   ```bash
-   /reload
-   ```
-3. Check skill and extension paths:
-   - skill: `.pi/skills/planning-with-files/`
-   - extension: `extensions/planning-with-files/index.ts`
-4. If plan injection is blocked, run:
-   ```bash
-   /plan-attest --show
-   ```
-   Then re-attest intentionally changed plans:
-   ```bash
-   /plan-attest
-   ```
+If Pi reports `PLAN TAMPERED`, check the path with `/plan-status` and the
+digest with `/plan-attest --show`. Review the changes to `task_plan.md`.
+Restore unexpected edits or run `/plan-attest` to approve intentional changes.
+A matching digest confirms the file contents. Use `/plan-execute` to approve
+execution for the session.
