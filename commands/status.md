@@ -24,3 +24,4 @@ Validate `PWF_PLAN_ROOT` as an absolute existing project root when set; refuse a
 - Report whether each of the three planning files exists.
 - Report phase counts separately from deliverable verification. Without current evidence, label deliverables unverified. If asked to check a recorded result, confirm the same task binding and run the installed `scripts/verify-plan.py status` from the project root with Python in isolated mode. This rehashes declared project inputs. Never start or repeat a check during a status request.
 - Treat the saved next step as historical. A status-only read leaves the current scope unchecked. On resume, read the full selected progress and findings, reconcile corrections with the latest user request, and only then act.
+- For tracked outcomes, offer `/planning-with-files:plan-verify` to inspect the goal, its corrections and the guard verdict. Do not start a check or infer permission to continue.

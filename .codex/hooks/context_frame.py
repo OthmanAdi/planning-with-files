@@ -248,6 +248,36 @@ def frame_bytes(
     )
 
 
+def _goal_context(folder: Path, data: bytes) -> str:
+    """Codex uses the same renderer as Claude, bound to this exact plan read."""
+    if not os.path.lexists(folder / ".pwf-verification.json"):
+        return ""
+    import runpy
+
+    # Match the packaged and standalone resolver locations relative to this
+    # installed hook. Never search the cwd, sys.path or a path from the plan.
+    install = Path(__file__).resolve().parents[1]
+    if install.name != ".codex":
+        return ""
+    for base in (install, install.parent / ".agents"):
+        injector = base / "skills" / "planning-with-files" / "scripts" / "inject-plan.py"
+        try:
+            _assert_no_reparse_components(injector)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return ""
+        try:
+            info = injector.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return ""
+            render = runpy.run_path(str(injector))["goal_context"]
+            return render(str(folder), hashlib.sha256(data).hexdigest()).decode("utf-8")
+        except (OSError, ValueError, ImportError, KeyError, TypeError, SyntaxError):
+            return ""
+    return ""
+
+
 def verified_frame(
     kind: str,
     path: Path,
@@ -256,6 +286,7 @@ def verified_frame(
     mode: Path | None = None,
     head: int | None = None,
     tail: int | None = None,
+    include_goal: bool = False,
 ) -> str:
     data = read_regular_bytes(path)
     active_mode = ""
@@ -285,7 +316,8 @@ def verified_frame(
         if actual != expected:
             raise ValueError("PLAN TAMPERED")
     selected, line_truncated = select_lines_with_truncation(data, head=head, tail=tail)
-    return frame_bytes(kind, selected, truncated=line_truncated)
+    goal = _goal_context(path.parent, data) if include_goal and kind == "plan" else ""
+    return goal + frame_bytes(kind, selected, truncated=line_truncated)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -294,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", type=Path)
     parser.add_argument("--attestation", type=Path)
     parser.add_argument("--mode", type=Path)
+    parser.add_argument("--include-goal", action="store_true")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--head", type=int)
     group.add_argument("--tail", type=int)
@@ -307,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
                 mode=args.mode,
                 head=args.head,
                 tail=args.tail,
+                include_goal=args.include_goal,
             )
             + "\n"
         )

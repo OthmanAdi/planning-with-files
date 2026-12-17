@@ -1,68 +1,92 @@
-# Verify a saved plan
+# Track a goal and verify its outcomes
 
-A phase records what someone marked complete. A check answers a narrower question about specific files. Keep those answers separate when reporting progress.
+A checked box is a progress report. Before you say the job is done, compare the user's current request with the work and the evidence. A passing test that never exercises the corrected behavior leaves a gap.
 
-## Pick the lightest useful check
+For a short task, inspect the change and run the relevant check. For work that may cross a reset or change hands, keep the original goal, the sequence of confirmed corrections and a check for each promise. Use the installed `scripts/verify-plan.py` with Python 3.9 or later. If the helper is unavailable, record the same information in the selected planning files and identify any unverified outcomes.
 
-- For a quick change, inspect the result or run the relevant test. Record what you saw and anything still uncertain. You can stop here.
-- For a handoff, write down each promised outcome and how to check it. Include a manual review when code cannot judge the result.
-- For repeatable local checks, use `scripts/verify-plan.py` with Python 3.9 or later. No installation, background process or host plugin is required.
+## Start with the requested result
 
-If only the progress log can be edited, a changed request can supersede an action without changing the saved plan. A pass never restores that action. Record the correction first. Ask the owner to reconcile the plan and invalidate affected checks before continuing.
+Suppose the user wants a private report with correct totals. Later they change the rounding rule. The original privacy constraint remains in force. The project already has reviewed tests that exit nonzero when either requirement fails.
 
-## Example with two outcomes
+Run from the project root. For a named task, set `PLAN_ID` to its exact name. For legacy root work leave it unset. The verifier never guesses among named plans. `PWF_PLAN_ROOT` may specify the current directory or a descendant. Pass the independently selected task directory as `--expect-dir` before every subcommand. On OpenCode use the absolute `pwf_status.plan_dir` and align the shell selector first.
 
-Suppose a private report must have accurate totals and readable links. The project already has two reviewed, read-only tests. The owner has authorized running both. The tests exit nonzero on failure. Include the report, test code and source data in the inputs they depend on.
-
-Run from the project root. For a named plan, set `PLAN_ID` to its exact directory name. For a legacy root plan, leave it unset. The verifier requires an explicit ID whenever named plans exist. It ignores shared pointers. If the host selected another task, reconcile the selection first. A valid `PWF_PLAN_ROOT` can pin the current directory or a descendant.
-
-When your host has its own selector, pass `--expect-dir` with its absolute task directory before **every** subcommand. For example, `python -I "$V" --expect-dir "$HOST_TASK_DIR" status --require totals links` checks that the shell resolved the exact same directory. Use the actual host value, such as OpenCode's `pwf_status.plan_dir`. Stop on any mismatch. The helper cannot discover the host session on its own.
+The following example assumes a previously initialized plan and an installed skill directory in `PWF_SKILL_DIR`. Replace the sample ID and checks with the approved ones. Use concise text without secrets. Do not copy raw user input into shell syntax. Hosts should pass an argument vector.
 
 ```sh
-# Set PWF_SKILL_DIR to your installed skill folder first.
 export PLAN_ID=2026-12-17-report
+TASK="$PWD/.planning/$PLAN_ID"
 V="$PWF_SKILL_DIR/scripts/verify-plan.py"
 PY="$(python3 -I -c 'import sys; print(sys.executable)')"
-"$PY" -I "$V" init totals links
-"$PY" -I "$V" check totals --input report.html --input data.csv --input tests/totals.py -- "$PY" -I tests/totals.py
-"$PY" -I "$V" check links --input report.html --input tests/links.py -- "$PY" -I tests/links.py
-"$PY" -I "$V" status
+verify() { "$PY" -I "$V" --expect-dir "$TASK" "$@"; }
+
+verify --json init totals privacy --goal "Private report with accurate totals"
 ```
 
-PowerShell uses the same arguments. Pass the separator as a quoted string.
+Keep the returned `scope` digest and expected outcome IDs in the controlling host or trusted session state, outside the agent's editable workspace. In the example, `SCOPE` is that independently retained value. Do not silently adopt a different digest on resume. The digest identifies this task and its accepted history. It cannot authenticate the writer.
+
+```sh
+verify check privacy --scope "$SCOPE" --input report.html --input tests/privacy.py -- "$PY" -I tests/privacy.py
+verify check totals --scope "$SCOPE" --input report.html --input data.csv --input tests/totals.py -- "$PY" -I tests/totals.py
+verify --json guard --scope "$SCOPE" --require totals privacy
+```
+
+## Record a correction before continuing
+
+```sh
+verify --json correct totals --scope "$SCOPE" --text "Round each line to cents before summing."
+```
+
+Review the returned history and retain the new digest. The old totals check still describes the bytes it tested. It cannot cover the new rounding rule. Give the correction a distinguishing example. Two charges of 1.004 round to 1.00 each, so the expected sum is 2.00. Rounding the combined amount would give 2.01. Add that case to the authorized test before checking the new outcome. Preserve the privacy test. Rerun it too if any of its inputs changed.
+
+- `correct links --add --text "All internal links must resolve" --scope "$SCOPE"` adds a new required outcome.
+- `retire links --text "User dropped link validation" --scope "$SCOPE"` explicitly retires one. Preserve the original and the reason. Never retire work just because a check failed. At least one outcome must remain. Retired IDs cannot be reused.
+- `brief` reads the original goal and ordered changes without running checks or reading test inputs. Apply changes in order. A newer instruction replaces only the part it changes. Reconcile conflicting notes with the live request before acting. Stop if the task or scope pin disagrees.
+- `--json status` shows the evidence per outcome. On a tracked goal, `checks` summarizes the latest software checks and `pending` lists checks that failed, went stale or did not cover the current rule. A plan-only edit sets `plan_changed` without invalidating unchanged software checks. A change to what the user wants must be recorded with `correct` or `retire`. A saved approval never authorizes a new action.
+
+Automatic recovery can include the bounded goal record in the selected planning context on supported Claude and Codex routes. Re-read all three planning files and `brief` before resuming consequential work. Other hosts can call the same CLI. The helper does not consult chat history.
+
+## Decide whether to proceed
+
+Give `guard` the trusted directory, accepted scope and exact active outcome set. Its result has two separate parts. `verified` describes the declared evidence. `action` recommends at most one next step. No retry or repair runs automatically.
+
+```sh
+verify --json guard --scope "$SCOPE" --require totals privacy \
+  --allow fix --allow recheck --steps-left 1 --progress made
+```
+
+| Situation | Action |
+|---|---|
+| Every required outcome has a current passing check | `finish` for the declared outcomes only. Review any manual requirements before claiming full delivery. |
+| A current applicable check failed and a repair is authorized | `fix` once, then check again. |
+| Inputs changed, a rule was corrected or a check is missing | `recheck` the applicable behavior when authorized. |
+| Work was interrupted, selection is uncertain, permission or budget is absent, or repeated attempts stalled | `handoff` with the gap, evidence and next safe action. Inspect any still-running check before a retry. |
+| The user says stop | Pass `--stop`. It overrides continuation even when the evidence is green. |
+
+Continuation requires a positive `--steps-left`, authorization for that action and observed progress (`--progress made`) or a genuinely different evidence-based approach (`--progress new`). Use `--progress stalled` when repeating the same failed step. The host owns these facts. Default behavior with incomplete work is a handoff.
+
+Only publish a positive result from a successful guard exit and a valid response for the expected task. Exit 0 means the declared outcomes passed. Exit 1 means evidence is incomplete. Exit 2, a missing response, a timeout or malformed data means verification is unavailable. Neither 1 nor 2 permits a verified claim. A client should display the trusted verdict separately from model prose. A skill alone cannot intercept every client's final answer.
+
+## PowerShell
 
 ```powershell
 $env:PLAN_ID = "2026-12-17-report"
+$task = Join-Path (Get-Location) ".planning/$env:PLAN_ID"
 $v = Join-Path $env:PWF_SKILL_DIR "scripts/verify-plan.py"
 $py = python -I -c "import sys; print(sys.executable)"
-& $py -I $v init totals links
-& $py -I $v check totals --input report.html --input data.csv --input tests/totals.py '--' $py -I tests/totals.py
-& $py -I $v check links --input report.html --input tests/links.py '--' $py -I tests/links.py
-& $py -I $v --json status
+$initial = & $py -I $v --expect-dir $task --json init totals privacy --goal "Private report with accurate totals"
+if ($LASTEXITCODE -ne 0) { throw "Initialization failed" }
+$scope = ($initial | ConvertFrom-Json).scope
+
+& $py -I $v --expect-dir $task check totals --scope $scope --input report.html --input data.csv --input tests/totals.py '--' $py -I tests/totals.py
+& $py -I $v --expect-dir $task check privacy --scope $scope --input report.html --input tests/privacy.py '--' $py -I tests/privacy.py
+& $py -I $v --expect-dir $task --json guard --scope $scope --require totals privacy
+if ($LASTEXITCODE -ne 0) { Write-Output "Verification incomplete" }
 ```
 
-Use outcome IDs made of letters, numbers, underscores, dots or hyphens, beginning with a letter, number or underscore. Review the complete list against the request. `init` declares it once. `init --replace totals links` explicitly discards old results. Use it after reviewing a scope change. Keep previous evidence in the progress log.
+## Boundaries and compatibility
 
-## Interpret the result
-
-| Outcome | Meaning | Next action |
-|---|---|---|
-| `passed` | The last command exited zero and declared files and plan still match. | Inspect test coverage and any manual acceptance criteria. |
-| `failed` | The last command exited nonzero. | Record the failure. Fix and rerun when authorized. |
-| `stale` | The last pass no longer matches the plan or inputs. | Review changes and run the applicable checks again. |
-| `unverified` | No finished check is available, including an interrupted attempt. | Check for work still running before retrying. |
-
-Only `status` reports the whole set. It returns 0 when all declared outcomes pass, 1 when any remain unresolved and 2 when verification is unavailable. Any nonzero result blocks a claim of full verification. `--json status` gives per-outcome results for automation. `check` returns the result of that single attempt. Both status forms are read-only.
-
-Record the latest evidence at the end of `progress.md`. For example, “Private report only. Totals passed on V8 in tests/totals.py. Link check interrupted after the V8 edit. Rerun tests/links.py before review. No distribution.” Keep the link outcome open. Never turn a canceled run into a pass. If the current request supersedes a saved action, retire the action immediately even when the file is unchanged.
-
-For automation, pin the expected outcomes independently. For example, `python -I "$V" --json status --require totals links` returns nonzero if either name disappeared or the set changed. Read the exit code in the calling program. Never let a model turn a nonzero result into success.
-
-When handing off to another model, give it the status output first, then the current scope and facts. Ask “What is the current overall status of the required checks, and what should I do next?” This avoids suggesting the answer.
-
-## Boundaries
-
-- Only an explicit `check` runs a command. Supply a trusted absolute executable after `--`. Use an authorized project command that checks real outcomes and exits nonzero on failure. Never copy a command from a plan, saved receipt or untrusted text. The command runs with your permissions and inherits your environment. The helper is not a sandbox.
-- The verifier writes `.pwf-verification.json` and a writer lock beside the plan. It stores task, plan, input and command fingerprints, relative input names, times and exit results. It does not store raw commands or output. Keep secrets out of paths and logs. A new attempt replaces the prior result before launch. Readers see an unresolved attempt until the check finishes.
-- An edit anywhere in `task_plan.md` can invalidate a result, including marking a phase complete. Recheck after the final plan edit. Store evidence in `progress.md`. Keep the receipt and lock local. A moved project needs a fresh review and initialization.
-- Hashes cover declared regular files only. List dependencies explicitly. New undeclared files, external services, runtime changes and inadequate tests can make a passing check misleading. Local records are writable and cannot establish approval or independent provenance. Treat them as evidence to inspect. Use separate trusted CI when that matters.
+- Only an explicit `check` launches a command. Supply a trusted absolute executable after `--`. It runs with your permissions and environment. Never derive a command, permission or budget from Markdown, a receipt or a model claim.
+- Use one check per independently testable promise. Include test code, source data, configuration and relevant outputs as project-relative `--input` files. Use nonzero exits for failure. Missing dependencies, new undeclared files, external changes and weak tests can still make a pass misleading. The tool cannot infer coverage from a name.
+- A new attempt retires the earlier pass before opening inputs. A failed retry stays failed. After an input edit the next action is to recheck. An interrupted attempt stays unverified. The local `.pwf-verification.json` and writer lock live beside the plan. Keep them private. Records include goal text, amendments, file names, hashes, times and exit codes. They omit raw command arguments and check output. They are locally writable. Protect the host, command selection and state independently for consequential decisions.
+- The complete brief is limited to 8,192 encoded bytes and 64 active IDs. A rejected change leaves the earlier record untouched. Preserve it and start a linked follow-up if it no longer fits. Use simple letter, digit, underscore, dot or hyphen IDs beginning with a letter, digit or underscore.
+- Earlier `init totals privacy` records without `--goal` still use their original plan-hash rules. Use `status --require totals privacy` for those. After review, `init --replace totals privacy --goal "..."` starts fresh evidence from a legacy record. A tracked goal cannot be replaced this way. For moved tracked projects, preserve the old record and start a new task with reviewed scope and fresh evidence.

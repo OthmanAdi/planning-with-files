@@ -7,14 +7,101 @@
 # decision table. check-complete in --gate mode is the host-aware termination
 # oracle (W1A); without --gate it keeps the legacy advisory echo behavior.
 #
-# Always exits with check-complete's exit code. In legacy mode (no .mode file)
-# check-complete --gate never blocks, so the Stop event proceeds exactly as v2.
+# Without all three tracked-goal pins, exit with check-complete's code.
+# In legacy mode (no .mode file) check-complete --gate never blocks.
 
 set -u
 
 # issue #195: per-invocation opt-out (PLANNING_DISABLED=1) for one-shot/CI
 # sessions that share a cwd with a plan but never opted into it.
 [ "${PLANNING_DISABLED:-}" = "1" ] && exit 0
+
+# A tracked Stop is a handoff, even on an in-progress gated plan. Do not
+# enter the legacy gate, which may request a continuation and write counters.
+# As in resolve-plan-dir.sh, never discover a Python interpreter via PATH.
+tracked_stop() {
+    _python="${PWF_TRUSTED_PYTHON:-${PYTHON_BIN:-}}"
+    case "$_python" in
+        //*|*[Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss]*) return 1 ;;
+        [A-Za-z]:[\\/]*)
+            # A drive path is a relative filename on POSIX. Convert it only
+            # under Git Bash using the same fixed utility as the resolver.
+            [ -x /usr/bin/cygpath.exe ] || return 1
+            _python=$(/usr/bin/cygpath.exe -u "$_python") || return 1
+            ;;
+        /*) ;;
+        *) return 1 ;;
+    esac
+    [ -f "$_python" ] && [ -x "$_python" ] || return 1
+    "$_python" -I -B -c '
+import json, os, re, runpy, stat, subprocess, sys
+from pathlib import Path
+
+scope = os.environ["PWF_GUARD_SCOPE"]
+directory = os.environ["PWF_GUARD_DIR"]
+names = os.environ["PWF_GUARD_REQUIRE"].split(" ")
+if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute()
+        or len(names) > 64
+        or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)):
+    sys.exit(1)
+
+# Trust siblings of the installed wrapper only, never a cwd or HOME fallback.
+wrapper = Path(sys.argv[1])
+if not wrapper.is_absolute():
+    sys.exit(1)
+scripts = wrapper.resolve(strict=True).parent
+injector, verifier = scripts / "inject-plan.py", scripts / "verify-plan.py"
+for helper in (injector, verifier):
+    info = helper.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or getattr(info, "st_reparse_tag", 0):
+        sys.exit(1)
+
+# The Claude plugin passes raw Stop stdin through. Apply native session
+# admission before the verifier can open any declared input.
+raw = sys.stdin.buffer.read() if not sys.stdin.isatty() else b""
+hooks = runpy.run_path(str(injector))
+if os.environ.get("PWF_SKIP_SUBAGENTS") == "1" and not hooks["hook_is_main"](raw):
+    print("skip")
+    sys.exit(0)
+root = Path(os.environ.get("PWF_PLAN_ROOT") or Path.cwd())
+if not root.is_absolute() or ".." in root.parts:
+    sys.exit(1)
+root.relative_to(Path.cwd())
+if root.resolve(strict=True) != root:
+    sys.exit(1)
+sessions = root / ".planning" / "sessions"
+try:
+    sessions.lstat()
+except FileNotFoundError:
+    pass
+else:
+    sid = hooks["hook_identity"](raw, {}).get("PWF_SESSION_ID")
+    if not sid or not hooks["session_attached"](root, sessions, sid):
+        print("skip")
+        sys.exit(0)
+payload = json.loads(raw) if raw.strip() else {}
+if not isinstance(payload, dict) or Path(payload.get("cwd", Path.cwd())) != Path.cwd():
+    sys.exit(1)
+
+result = subprocess.run(
+    [sys.executable, "-I", "-B", str(verifier), "--json", "--expect-dir", directory,
+     "guard", "--scope", scope, "--require", *names, "--stop"],
+    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
+)
+report = json.loads(result.stdout) if result.returncode == 0 else {}
+if report.get("verified") is True and report.get("scope") == scope and report.get("action") == "handoff":
+    print("verified")
+' "$0"
+}
+
+if [ -n "${PWF_GUARD_SCOPE:-}" ] && [ -n "${PWF_GUARD_DIR:-}" ] && [ -n "${PWF_GUARD_REQUIRE:-}" ]; then
+    _result=$(tracked_stop 2>/dev/null) || _result=""
+    case "$_result" in
+        verified|skip) ;;
+        *) printf '%s\n' '[planning-with-files] Tracked goal unverified. Review the current scope and check results before claiming completion.' ;;
+    esac
+    exit 0
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd 2>/dev/null)" || SCRIPT_DIR="."
 

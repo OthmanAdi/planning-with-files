@@ -271,7 +271,11 @@ Suppose your agent checked a package README, edited the source and lost its sess
 
 For one saved outcome, use `init-session.sh --quick "Task name"` or `init-session.ps1 -Quick "Task name"`. Both create one phase, an acceptance check and a next step. For work with dependencies or several handoffs, omit the quick flag.
 
-[Local verification](skills/planning-with-files/verification.md) tracks repeatable checks against the selected plan and the files you name. A failed retry, an interruption or a later edit can invalidate a pass. Run `verify-plan.py status` for the latest evidence. It never reruns a check. Only the explicit `check` command starts a process, using arguments you supply.
+[Track a goal and verify outcomes](skills/planning-with-files/verification.md) when a task needs to survive a handoff. The owner records the original request once and adds confirmed corrections in order. A newer rule changes only the affected outcome. Other constraints remain active.
+
+For example, “round each line before summing” changes how to verify totals. It leaves “keep this report private” in force. A green test of the old rounding rule cannot verify the new one. Add a case where the two calculations differ.
+
+Use `verify-plan.py brief` to read the saved goal, `status` to inspect checks and `guard` to compare evidence with the independently confirmed scope. Only `check` runs an explicitly supplied command. The guard can recommend a bounded repair or recheck. An explicit stop, exhausted budget or stalled attempt calls for a handoff. See [optional Stop reminders](docs/tracked-stop.md) for Claude Code and Codex.
 
 Try the [handoff exercise](examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.
 
@@ -789,6 +793,7 @@ Start with `/planning-with-files:plan` and `/planning-with-files:status` on the 
 | `/planning-with-files:pwf` | type `/pwf` | Short alias for `/plan`; `--autonomous` / `--gated` init (v3.0.0+) |
 | `/planning-with-files:status` | select the plugin entry | One-glance report: current phase and phase totals (v2.15.0+) |
 | `/planning-with-files:plan-doctor` | type `/plan-doctor` | Self-check for the failure modes that are silent by design: one PASS/WARN/FAIL line each for resolution, injection, attestation, install surfaces, and per-fire latency (v3.6.0+) |
+| `/planning-with-files:plan-verify` | type `/plan-verify` | Review the tracked goal, amendments and check evidence without starting a test |
 | `/planning-with-files:plan-attest` | type `/plan-attest` | Record or inspect a plan digest. A match checks plan bytes only. |
 | `/planning-with-files:plan-goal` | type `/plan-goal` | Prepare a Claude goal tied to the selected plan. Confirm activation in the host. |
 | `/planning-with-files:plan-loop` | type `/plan-loop` | Prepare a guarded check on a schedule. Confirm the job and cancel it separately. |

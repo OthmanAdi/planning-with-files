@@ -1,11 +1,77 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
 import codex_hook_adapter as adapter
+
+
+UNVERIFIED = (
+    "[planning-with-files] Tracked goal unverified. "
+    "Review the current scope and check results before claiming completion."
+)
+
+
+def tracked_stop_verified(root: Path) -> bool:
+    """Run only the installed, read-only guard. Never relay receipt or CLI text."""
+    scope = os.environ["PWF_GUARD_SCOPE"]
+    directory = os.environ["PWF_GUARD_DIR"]
+    names = os.environ["PWF_GUARD_REQUIRE"].split(" ")
+    if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute()
+            or len(names) > 64
+            or not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}", n) for n in names)):
+        return False
+
+    install = adapter.HOOK_DIR.parent
+    if install.name != ".codex":
+        return False
+    for base in (install, install.parent / ".agents"):
+        helper = base / "skills" / "planning-with-files" / "scripts" / "verify-plan.py"
+        try:
+            info = helper.lstat()
+        except FileNotFoundError:
+            continue
+        if adapter._has_reparse_component(helper) or not helper.is_file() or info.st_nlink != 1:
+            return False
+        proc = subprocess.run(
+            [sys.executable, "-I", "-B", str(helper), "--json", "--expect-dir", directory,
+             "guard", "--scope", scope, "--require", *names, "--stop"],
+            cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+        report = adapter.parse_json(proc.stdout.decode("utf-8")) if proc.returncode == 0 else {}
+        return (report.get("verified") is True and report.get("scope") == scope
+                and report.get("action") == "handoff")
+    return False
 
 
 def main() -> None:
     payload = adapter.load_payload()
+    if all(os.environ.get(key) for key in ("PWF_GUARD_SCOPE", "PWF_GUARD_DIR", "PWF_GUARD_REQUIRE")):
+        # A tracked Stop is a handoff, even on an in-progress gated plan. Do
+        # not invoke stop.sh, which may request a continuation and write counters.
+        if os.environ.get("PLANNING_DISABLED") == "1":
+            return
+        if os.environ.get("PWF_SKIP_SUBAGENTS") == "1" and payload.get("agent_id", "") != "":
+            return
+        try:
+            root = adapter.effective_plan_root(adapter.cwd_from_payload(payload))
+            if root is not None and root.is_absolute():
+                # Never borrow an ambient session ID for a different native event.
+                sid = payload.get("session_id")
+                if not adapter.is_session_attached(root, sid if isinstance(sid, str) else None):
+                    return
+                if payload and not adapter.session_plan_requires_binding(root) and tracked_stop_verified(root):
+                    return
+        except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
+            pass
+        adapter.emit_json({"systemMessage": UNVERIFIED})
+        return
+
     root = adapter.effective_plan_root(adapter.cwd_from_payload(payload))
     if root is None:
         return  # broken PWF_PLAN_ROOT pin fails closed (issue #212); notice is userprompt-only

@@ -56,7 +56,9 @@ Report an attestation mismatch or a required missing digest before relying on th
 
 After compaction or a handoff, resolve the same task again and read all three files before acting. Previews can hide failures. On OpenCode, `pwf_select` overrides shell selection. Match `pwf_status` to the helper's directory or stop.
 
-**When scope changes**, the latest user request governs. Before continuing, the owner records the correction, retires conflicting actions and approvals, and reopens affected outcomes only. Preserve finished work. If you cannot update the plan, flag the conflict and leave a handoff where authorized.
+**Keep the original goal and corrections together.** For durable work, the owner records the confirmed request and one observable check per promised outcome. Use the installed `scripts/verify-plan.py` with `--expect-dir` set to the absolute selected folder. Start a new record with `init tests delivery --goal "confirmed brief"`, using meaningful IDs. Retain the returned scope digest outside the editable project. Reuse an existing record with `brief`. See the [verification guide](verification.md).
+
+**When scope changes**, the latest user request governs. Before continuing, preserve it with `correct ID --text "confirmed change" --scope DIGEST`. Use `--add` for a new outcome. Preserve unaffected requirements and retire conflicting approvals. If the host already recorded the change, inspect it instead of recording it twice. Turn every significant correction into a test that would have failed on the old behavior. Keep the original tests. Never copy secrets or silently import chat history.
 
 Set the printed `PLAN_ID` in each agent host's environment before launching it for a concurrent task, or use separate worktrees. A shared `.planning/.active_plan` pointer or session attachment does not bind that host to a task. One authorized owner maintains the plan and shared summaries. Workers use the assigned plan and report through their own files or ledgers.
 
@@ -90,13 +92,13 @@ Preserve existing plans. If an existing plan fails validation, report the issue 
 - Re-read the selected plan before major decisions. Use `task_plan.md` for phases and decisions, `findings.md` for durable research, and `progress.md` for session changes, test results, and errors that affect the next decision. Capture important findings while the source is available.
 - Check an item off after verifying its result. Leave unfinished or unverified items unchecked. Mark a phase complete only when its work is verified and all checklist items are resolved. Record skipped or deferred work and the reason outside the checklist, with any follow-up.
 - When the user requests more work after completion, add phases and log the new session.
-- For a check relied on at handoff, record the check, what was tested, the latest known attempt and outcome, the evidence source, and the next action in `progress.md`. Later edits can invalidate that result. State what is stale or unconfirmed. A complete plan does not establish a passing check. See the [examples](examples.md).
+- At handoff, check the latest attempt for each outcome. Later edits can invalidate an earlier pass. State what is stale or unconfirmed. A complete plan does not establish a passing check. See the [examples](examples.md).
 
 ## Verify the result
 
-- Match each promise to a current check or inspect the deliverable directly. A failed check stays failed. A missing, interrupted or outdated check leaves the outcome unverified. Keep it open. Fix and recheck when authorized, otherwise report the blocker and next safe action. Change approach before repeating a failed attempt.
-- After each correction, check or handoff, append a short checkpoint at the end of `progress.md`. Include current scope, outcome, tested inputs, latest result, source and next action. Save before a requested stop, then stop.
-- For repeatable checks, see [local verification](verification.md). From the selected project root, `python -I "<skill-dir>/scripts/verify-plan.py" status` rechecks recorded inputs without running commands. Check coverage separately. No local record grants approval.
+- A passing suite can miss the original goal. Check the actual deliverable against each promise and every applicable correction. Use the verifier's `check` for authorized checks. Read the host's `guard` result for the agreed directory, scope and outcome IDs. A nonzero guard exit or incomplete coverage blocks a verified claim, regardless of the model's answer.
+- A changed input needs a recheck. For a failed check, take one bounded fix and recheck when authorized and making progress. After a repeat failure, require a different approach backed by evidence. An explicit stop, unclear scope, interrupted check, exhausted budget or missing permission means hand off the gap and next safe action. Never run a suggestion automatically.
+- If the helper is unavailable, keep the original goal and dated corrections in the selected notes and inspect results manually. Report what remains unverified. Append the current scope, outcome, tested inputs, result, source and next action at the end of `progress.md`. Respect read-only and stop requests.
 
 ## Optional modes
 

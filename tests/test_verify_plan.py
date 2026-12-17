@@ -372,3 +372,13 @@ def test_real_readme_handoff_across_bundles(project, monkeypatch):
     resume("failed")
     invoke(project, *check)
     resume("passed")
+
+
+def test_moved_legacy_record_only_reinitializes_explicitly(project, tmp_path):
+    passed_project(project)
+    destination = tmp_path / "moved project"
+    shutil.copytree(project, destination)
+    invoke(destination, "status", ok=False)
+    invoke(destination, "init", "total", ok=False)
+    invoke(destination, "init", "total", "--replace")
+    status(destination, total="unverified")

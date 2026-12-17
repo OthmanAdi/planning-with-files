@@ -39,3 +39,23 @@ def test_session_history_examples_require_consent_first(host):
     before_example, example, _ = body.partition("```bash")
     assert example and "--metadata" in before_example and "--replay" in before_example
     assert "explicit" in before_example and "request" in before_example
+
+
+@pytest.mark.parametrize("entry", (*HOSTS, "continue-prompt"))
+def test_tracked_goal_instructions_available_at_entry_point(entry):
+    if entry == "continue-prompt":
+        path = ROOT / ".continue/prompts/planning-with-files.prompt"
+    else:
+        path = ROOT / f".{entry}/skills/planning-with-files/SKILL.md"
+    body = path.read_text(encoding="utf-8").split("---", 2)[2]
+    guide = re.search(r"\[[^\]\n]+\]\(([^)\s]*verification\.md)\)", body)
+    assert guide and (path.parent / guide[1]).is_file()
+    # Each tracked check needs the accepted scope, even when guard also has it.
+    assert re.search(r"`check`[^\n]*--scope", body)
+    assert re.search(r"`guard`[^\n]*--expect-dir[^\n]*--scope[^\n]*--require", body)
+    for marker in (
+        "verify-plan.py", "--goal", "`brief`", "`correct`", "`retire`",
+        "`--json status`", "`pending`",
+        "`fix`", "`recheck`", "`handoff`", "`finish`",
+    ):
+        assert marker in body, marker

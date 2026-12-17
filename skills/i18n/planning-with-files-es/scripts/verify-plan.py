@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Track explicit, local checks per outcome. Run from the selected project root.
+"""Track confirmed goals, ordered corrections and local evidence per outcome.
 
 Only 'check' launches a process, with trusted argv supplied after '--'. Neither
 Markdown nor a receipt can supply commands. A pass describes the specified
@@ -57,14 +57,19 @@ def present(path):
         return False
 
 
+def identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def read_file(path, limit, hash_only=False):
     info = plain(path)
     require(info.st_size <= limit, "file exceeds the verification size limit")
-    with path.open("rb") as stream:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags | getattr(os, "O_BINARY", 0)), "rb") as stream:
         require(os.path.samestat(info, os.fstat(stream.fileno())), "file changed while opening")
         if not hash_only:
             data = stream.read(limit + 1)
-            require(len(data) <= limit, "oversized file")
+            require(len(data) <= limit and identity(plain(path)) == identity(info), "file changed while reading")
             return data
         hasher = hashlib.sha256()
         total = 0
@@ -72,7 +77,7 @@ def read_file(path, limit, hash_only=False):
             total += len(block)
             require(total <= limit, "oversized input")
             hasher.update(block)
-        require(total == info.st_size and os.fstat(stream.fileno()).st_mtime_ns == info.st_mtime_ns,
+        require(total == info.st_size and identity(plain(path)) == identity(info),
                 "input changed while reading")
         return hasher.hexdigest()
 
@@ -127,7 +132,7 @@ def selected(expected):
     return root, folder, fingerprint
 
 
-def input_hash(root, name):
+def input_hash(root, name, cache=None):
     require(isinstance(name, str) and 0 < len(name) <= 1024 and not re.search(r"[\x00-\x1f:]", name),
             "use a project-relative input path")
     path = Path(name)
@@ -137,7 +142,15 @@ def input_hash(root, name):
     for part in path.parts[:-1]:
         current /= part
         plain(current, directory=True)
-    return read_file(root / path, MAX_INPUT, hash_only=True)
+    full = root / path
+    if cache is None:
+        return read_file(full, MAX_INPUT, hash_only=True)
+    if full not in cache:
+        before = identity(plain(full))
+        value = read_file(full, MAX_INPUT, hash_only=True)
+        require(identity(plain(full)) == before, "input changed during assessment")
+        cache[full] = (before, value)
+    return cache[full][1]
 
 
 @contextlib.contextmanager
@@ -185,18 +198,102 @@ def valid_names(names):
             and len(set(names)) == len(names), "declare 1 to 64 distinct outcome IDs")
 
 
+def validate_text(text):
+    require(isinstance(text, str) and text.strip() and len(text) <= 4096
+            and not any(ord(ch) < 32 and ch not in "\r\n\t" for ch in text),
+            "supply a concise, nonempty goal or correction")
+    text.encode("utf-8")  # reject unpaired surrogates
+
+
+def contract(state):
+    """Validate the entire history and rebuild the active IDs in order."""
+    require(state.get("version") == 2, "this task has no tracked goal")
+    validate_text(state["original_goal"])
+    valid_names(state["initial"])
+    names = list(state["initial"])
+    revisions = dict.fromkeys(names, 0)
+    changes = state["corrections"]
+    require(isinstance(changes, list) and len(changes) <= 64, "invalid correction history")
+    for revision, change in enumerate(changes, 1):
+        require(isinstance(change, dict) and set(change) == {"id", "text", "op"},
+                "malformed correction")
+        name, op = change["id"], change["op"]
+        valid_names([name])
+        validate_text(change["text"])
+        if op == "add":
+            require(name not in revisions, "use a new outcome ID")
+            names.append(name)
+        else:
+            require(name in names and op in ("correct", "retire"), "unknown outcome or operation")
+            if op == "retire":
+                names.remove(name)
+        revisions[name] = revision
+    valid_names(names)
+    require(names == state["required"] and set(revisions) == set(state["attempts"]),
+            "outcome set and correction history disagree")
+    brief = {key: state[key] for key in ("original_goal", "initial", "corrections", "required")}
+    brief["scope"] = digest(encode([state["binding"], brief]))
+    require(len(encode(brief)) <= 8192, "brief exceeds 8192 bytes, preserve it and start a linked follow-up")
+    return brief, revisions
+
+
+def unique_object(items):
+    result = dict(items)
+    require(len(result) == len(items), "duplicate receipt field")
+    return result
+
+
+def validate_attempt(attempt, revision):
+    if attempt is None:
+        return
+    require(isinstance(attempt, dict) and type(attempt["revision"]) is int
+            and 0 <= attempt["revision"] <= revision, "invalid outcome revision")
+    require(datetime.fromisoformat(attempt["time"]).tzinfo is not None, "invalid attempt time")
+    for field in ("plan", "command_sha256"):
+        require(re.fullmatch(r"[a-f0-9]{64}", attempt[field]), "invalid check fingerprint")
+    require(type(attempt.get("changed_during_check", False)) is bool, "invalid change flag")
+    if attempt["exit"] is not None:
+        require(type(attempt["exit"]) is int and "inputs" in attempt, "invalid completed check")
+    if "inputs" in attempt:
+        inputs = attempt["inputs"]
+        require(isinstance(inputs, dict) and 1 <= len(inputs) <= 64
+                and all(re.fullmatch(r"[a-f0-9]{64}", val) for val in inputs.values()),
+                "invalid input digest")
+
+
 def load(path, binding):
     require(present(path), "no verification record for this task, use init to declare outcomes")
-    saved = json.loads(read_file(path, MAX_RECEIPT))
+    saved = json.loads(read_file(path, MAX_RECEIPT), object_pairs_hook=unique_object)
     state = saved["record"]
-    require(saved["sha256"] == digest(encode(state)) and state["version"] == 1
-            and state["binding"] == binding, "damaged receipt or different project or task")
+    require(saved["sha256"] == digest(encode(state)) and type(state["version"]) is int and state["version"] in (1, 2)
+            and (state["binding"] == binding or
+                 (binding is None and state["version"] == 1
+                  and re.fullmatch(r"[a-f0-9]{64}", state["binding"]))),
+            "damaged receipt or different project or task")
     valid_names(state["required"])
-    require(set(state["attempts"]) == set(state["required"]), "incomplete record")
+    require(isinstance(state["attempts"], dict), "invalid attempt map")
+    if state["version"] == 2:
+        _, revisions = contract(state)
+        for name, revision in revisions.items():
+            validate_attempt(state["attempts"][name], revision)
+    else:
+        require(set(state["attempts"]) == set(state["required"]), "incomplete record")
     return state
 
 
-def current(root, snapshot, attempt):
+def goal_brief(expected):
+    """Hook entry point. Never hash project inputs or evaluate a command here."""
+    selection = selected(expected)
+    _, folder, plan_hash = selection
+    path = folder / RECEIPT
+    binding = digest(os.fsencode(str(folder)))
+    state = load(path, binding)
+    brief, _ = contract(state)
+    require(selected(expected) == selection and load(path, binding) == state, "task changed during read")
+    return plan_hash, brief
+
+
+def current(root, snapshot, attempt, *, tracked=False, cache=None):
     if attempt is None:
         return {"status": "unverified", "reason": "no attempt"}
     require(isinstance(attempt, dict), "invalid attempt")
@@ -208,14 +305,19 @@ def current(root, snapshot, attempt):
     result["inputs"] = list(inputs)
     require(type(attempt["exit"]) is int, "invalid exit status")
     if attempt["exit"] != 0:
+        if tracked:
+            try:
+                result["inputs_match"] = all(input_hash(root, name, cache) == old for name, old in inputs.items())
+            except (ValueError, OSError):
+                result["inputs_match"] = False
         return dict(result, status="failed", reason="nonzero exit")
     if attempt.get("changed_during_check"):
         return dict(result, status="stale", reason="input changed during check")
-    if attempt["plan"] != snapshot:
+    if not tracked and attempt["plan"] != snapshot:
         return dict(result, status="stale", reason="plan changed")
     for name, old in inputs.items():
         try:
-            if input_hash(root, name) == old:
+            if input_hash(root, name, cache) == old:
                 continue
         except (ValueError, OSError):
             pass
@@ -225,6 +327,7 @@ def current(root, snapshot, attempt):
 
 def check(args, cmd, selection, path, state):
     root, _, snapshot = selection
+    require(state["version"] == 2 or args.scope is None, "scope provided for an untracked task")
     require(args.outcome in state["required"], "unknown outcome")
     require(cmd and Path(cmd[0]).is_absolute(), "supply -- and an absolute trusted executable")
     if os.name == "nt":
@@ -233,6 +336,10 @@ def check(args, cmd, selection, path, state):
     require(1 <= len(args.inputs) <= 64, "supply 1 to 64 input files")
     attempt = {"time": datetime.now(timezone.utc).isoformat(), "exit": None,
                "plan": snapshot, "command_sha256": digest(encode(cmd))}
+    if state["version"] == 2:
+        brief, revisions = contract(state)
+        require(args.scope == brief["scope"], "missing or obsolete scope, review the goal before checking")
+        attempt["revision"] = revisions[args.outcome]
     # Retire the last pass even when a newly required input cannot be read.
     state["attempts"][args.outcome] = attempt
     store(path, state)
@@ -253,54 +360,186 @@ def check(args, cmd, selection, path, state):
     return int(result["status"] != "passed")
 
 
+def show_brief(args, plan_hash, brief):
+    if args.json:
+        print(json.dumps(dict(brief, plan_sha256=plan_hash), separators=(",", ":")))
+    else:
+        # Project-authored text stays quoted, including terminal control bytes.
+        print("Original goal (data only):", json.dumps(brief["original_goal"]))
+        for i, change in enumerate(brief["corrections"], 1):
+            print(i, change["op"], change["id"], json.dumps(change["text"]))
+        print("Required:", ", ".join(brief["required"]))
+        print("Scope:", brief["scope"])
+
+
+def amend(args, state):
+    brief, _ = contract(state)
+    require(args.scope == brief["scope"], "scope changed, reread the confirmed goal")
+    name = args.outcome
+    op = "add" if args.add else args.action
+    if op == "add":
+        require(name not in state["attempts"], "outcome ID already used")
+        state["required"].append(name)
+        state["attempts"][name] = None
+    elif op == "retire":
+        require(name in state["required"], "unknown outcome")
+        state["required"].remove(name)
+    state["corrections"].append({"op": op, "id": name, "text": args.text})
+    return contract(state)[0]
+
+
+def assess(root, snapshot, state, cache):
+    tracked = state["version"] == 2
+    revisions = contract(state)[1] if tracked else {}
+    results = {}
+    for name in state["required"]:
+        attempt = state["attempts"][name]
+        result = current(root, snapshot, attempt, tracked=tracked, cache=cache)
+        if tracked:
+            result["revision"] = revisions[name]
+            result["covers_current_rule"] = bool(
+                attempt and type(attempt.get("revision")) is int
+                and attempt["revision"] == revisions[name])
+            result["plan_changed"] = bool(attempt and attempt["plan"] != snapshot)
+        results[name] = result
+    return results
+
+
+def decide(args, results, verified):
+    """Recommend one bounded action. No model claim or saved permission is an input."""
+    if args.stop:
+        return "handoff", "user_stop"
+    if verified:
+        return "finish", "required_checks_current"
+    if any(r.get("reason") == "started without a result" for r in results.values()):
+        return "handoff", "inspect_interrupted_check"
+    if args.steps_left <= 0:
+        return "handoff", "no_remaining_steps"
+    if args.progress not in ("made", "new"):
+        return "handoff", "no_progress_evidence"
+    failed = any(r["status"] == "failed" and r["covers_current_rule"] and r["inputs_match"]
+                 for r in results.values())
+    action = "fix" if failed else "recheck"
+    if action not in args.allow:
+        return "handoff", "not_authorized"
+    return action, "current_failure" if failed else "evidence_needed"
+
+
+def report(args, selection, path, binding):
+    root, folder, snapshot = selection
+    state = load(path, binding)
+    tracked = state["version"] == 2
+    guard = args.action == "guard"
+    if args.require is not None:
+        valid_names(args.require)
+        require(set(args.require) == set(state["required"]), "required outcomes differ, review the scope")
+    if guard:
+        require(args.expect_dir is not None, "guard requires an independent --expect-dir")
+        require(contract(state)[0]["scope"] == args.scope, "scope changed, review the goal before proceeding")
+    cache = {}
+    results = assess(root, snapshot, state, cache)
+    require(selected(args.expect_dir) == selection and load(path, binding) == state,
+            "task changed during status")
+    require(all(identity(plain(file)) == key for file, (key, _) in cache.items()),
+            "input changed during verification")
+    states = {r["status"] for r in results.values()}
+    checks = next(label for label in ("failed", "unverified", "stale", "passed") if label in states)
+    pending = [name for name, result in results.items()
+               if result["status"] != "passed" or not result.get("covers_current_rule", True)]
+    verified = not pending
+    output = {"status": "passed" if verified else "unverified",
+              "plan_dir": str(folder), "outcomes": results}
+    if tracked:
+        output.update(checks=checks, pending=pending, scope=contract(state)[0]["scope"])
+    if guard:
+        action, reason = decide(args, results, verified)
+        output.update(action=action, reason=reason, verified=verified)
+    if args.json:
+        print(json.dumps(output))
+    else:
+        for name, result in results.items():
+            detail = result.get("reason", "declared inputs match")
+            if result["status"] == "passed" and name in pending:
+                detail = "previous rule only, recheck the correction"
+            print(f"{name}: {result['status']} ({detail})")
+        if guard:
+            print("Verified:" if verified else "Unverified:", action, reason)
+        print("Local checks only. Confirm coverage and the user's current scope separately.")
+    return int(not verified)
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--expect-dir", metavar="DIR", help="refuse a different absolute host task directory")
-    parser.add_argument("--json", action="store_true", help="machine-readable status only")
+    parser.add_argument("--json", action="store_true", help="machine-readable results, except on check")
     commands = parser.add_subparsers(dest="action", required=True)
     init = commands.add_parser("init", allow_abbrev=False, help="declare required outcome IDs")
     init.add_argument("names", nargs="+")
     init.add_argument("--replace", action="store_true", help="discard previous results and redefine scope")
+    init.add_argument("--goal", help="confirmed original task and constraints, without secrets")
+    commands.add_parser("brief", help="read the original goal and corrections without running checks")
+    for operation in ("correct", "retire"):
+        edit = commands.add_parser(operation, allow_abbrev=False, help="record a confirmed scope change")
+        edit.add_argument("outcome")
+        edit.add_argument("--text", required=True, help="confirmed change, without secrets")
+        edit.add_argument("--scope", required=True, help="previously accepted scope digest")
+        edit.set_defaults(add=False)
+        if operation == "correct":
+            edit.add_argument("--add", action="store_true", help="introduce a new required outcome")
     run = commands.add_parser("check", allow_abbrev=False, help="run one explicit check after --")
     run.add_argument("outcome")
+    run.add_argument("--scope", help="required for tracked goals, use the previously accepted scope digest")
     run.add_argument("--input", dest="inputs", required=True, action="append", metavar="FILE")
     status = commands.add_parser("status", help="rehash inputs without running checks", allow_abbrev=False)
     status.add_argument("--require", nargs="+", metavar="ID", help="require exactly this set of outcomes")
+    guard = commands.add_parser("guard", help="decide one next action without executing it", allow_abbrev=False)
+    guard.add_argument("--scope", required=True, help="independently retained scope digest")
+    guard.add_argument("--require", nargs="+", required=True, help="exact expected outcome IDs")
+    guard.add_argument("--stop", action="store_true", help="honor a stop even if work is unfinished")
+    guard.add_argument("--allow", action="append", choices=["fix", "recheck"], default=[])
+    guard.add_argument("--steps-left", type=int, default=0)
+    guard.add_argument("--progress", choices=["made", "new", "stalled"], default="stalled")
     cut = argv.index("--") if "--" in argv else len(argv)
     args = parser.parse_args(argv[:cut])
     require(args.action == "check" or cut == len(argv), "only check accepts a command")
-    require(not args.json or args.action == "status", "--json applies to status only")
+    require(not args.json or args.action != "check", "--json is unavailable for check")
+    if args.action == "brief":
+        show_brief(args, *goal_brief(args.expect_dir))
+        return 0
     selection = selected(args.expect_dir)
     root, folder, snapshot = selection
     path = folder / RECEIPT
     binding = digest(os.fsencode(str(folder)))
-    if args.action == "status":
-        state = load(path, binding)
-        if args.require is not None:
-            valid_names(args.require)
-            require(set(args.require) == set(state["required"]), "required outcomes differ, review the scope")
-        results = {name: current(root, snapshot, state["attempts"][name]) for name in state["required"]}
-        require(selected(args.expect_dir) == selection and state == load(path, binding), "task changed during status")
-        passed = all(r["status"] == "passed" for r in results.values())
-        if args.json:
-            print(json.dumps({"status": "passed" if passed else "unverified",
-                              "plan_dir": str(folder), "outcomes": results}))
-        else:
-            for name, result in results.items():
-                detail = result.get("reason", "declared inputs match")
-                print(f"{name}: {result['status']} ({detail})")
-            print("Local checks only. Confirm coverage and the user's current scope separately.")
-        return int(not passed)
+    if args.action in ("status", "guard"):
+        return report(args, selection, path, binding)
     with writer(path):
         require(selected(args.expect_dir) == selection, "task changed before verification")
         if args.action == "init":
             valid_names(args.names)
             require(args.replace or not present(path), "already initialized, review before using --replace")
-            store(path, {"version": 1, "binding": binding, "required": args.names,
-                         "attempts": dict.fromkeys(args.names)})
-            print("Required outcomes (unverified): " + ", ".join(args.names))
-            return 0
-        return check(args, argv[cut + 1:], selection, path, load(path, binding))
+            if present(path):
+                require(load(path, None)["version"] == 1,
+                        "tracked goal is permanent, use correct or retire")
+            state = {"version": 1, "binding": binding, "required": args.names,
+                     "attempts": dict.fromkeys(args.names)}
+            if args.goal is None:
+                store(path, state)
+                if args.json:
+                    print(json.dumps({"required": args.names, "status": "unverified"}))
+                else:
+                    print("Required outcomes (unverified): " + ", ".join(args.names))
+                return 0
+            state.update(version=2, original_goal=args.goal, initial=list(args.names), corrections=[])
+            brief = contract(state)[0]
+        elif args.action in ("correct", "retire"):
+            state = load(path, binding)
+            brief = amend(args, state)
+        else:
+            return check(args, argv[cut + 1:], selection, path, load(path, binding))
+        require(selected(args.expect_dir) == selection, "task changed during update")
+        store(path, state)
+        show_brief(args, snapshot, brief)
+        return 0
 
 
 if __name__ == "__main__":
@@ -308,5 +547,8 @@ if __name__ == "__main__":
         sys.exit(main(sys.argv[1:]))
     except (ValueError, OSError, KeyError, TypeError, RecursionError, OverflowError) as exc:
         reason = str(exc) if type(exc) is ValueError else "check the task, files and verification record"
+        if "--json" in sys.argv and "guard" in sys.argv:
+            print(json.dumps({"verified": False, "checks": "unverified", "action": "handoff",
+                              "reason": "verification_unavailable"}))
         print(f"Verification unavailable: {reason}", file=sys.stderr)
         sys.exit(2)

@@ -21,4 +21,6 @@ For a new plan, map an explicit autonomous request to `--autonomous` (PowerShell
 
 Keep each `### Phase N: Name` heading with exactly one `**Status:**` line, then validate the selected plan's explicit path with `check-complete.sh --validate path/to/task_plan.md` (PowerShell: `check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`). Use the installed checker and quote its path and the plan path. If an existing plan uses a translated format, use its matching installed checker with the explicit path. If an existing plan fails validation, report it instead of rewriting it.
 
+For a durable goal, follow the installed skill's [verification guide](../skills/planning-with-files/verification.md). The owner uses `init --goal` with the original confirmed request and named outcomes. Preserve the returned scope outside the editable project. After a confirmed change use `correct` or `retire` with the previous scope. Keep unaffected constraints. Read `brief` on resume and give each significant correction a distinguishing acceptance example.
+
 On resume compare the latest user request with the saved goal. Retire superseded actions and approvals before working. Check each promised outcome separately against the latest applicable evidence. End the selected progress log with the current scope, result, source and next safe action.
