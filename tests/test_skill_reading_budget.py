@@ -54,3 +54,13 @@ def test_three_file_loop_precedes_optional_verification(relative):
         assert name in opening
     assert "verify-plan.py" not in opening
     assert "unresolved" in body
+
+
+@pytest.mark.parametrize("relative", SKILLS)
+def test_change_and_review_loop_survives_shortening(relative):
+    body = (ROOT / relative).read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    opening = " ".join(body.split()[:320])
+    assert "If both can hold" in opening
+    assert "full assertion" in body
+    assert "confirm the save" in body
+    assert "--independent" in body

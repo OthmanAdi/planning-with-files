@@ -45,13 +45,13 @@ Work directly on simple requests. Give quick plans in chat unless the user wants
 
 Keep the original goal. Apply later corrections in order, replacing only the conflicting details. Never restore an old rule just because it still appears in the plan or a test. Preserve work and constraints the user did not change.
 
-For a new request, record **one decision** in the existing notes before moving on.
+Before deferring a request, name the exact rule it would break and what that rule covers. If both can hold, do both. Keep each decision in the existing notes.
 
-- **Accepted.** Add the observable result and its check to the relevant phase. A compatible addition can preserve existing behavior. Do not invent a ban.
-- **Deferred.** Name the actual conflicting constraint or the user's decision to defer it.
-- **Unresolved.** Record the question and hold the affected claim. Ask only if the answer changes what you should deliver.
+- **Accepted.** Add the result and its check. Keep earlier promises.
+- **Deferred.** Record the real conflict or the user's decision. Defer only that part.
+- **Unresolved.** Keep the claim open. Ask only if the answer changes the work.
 
-Then return to the original task. Before a handoff, reconcile each decision with what actually works. A remembered change can still be unimplemented.
+Before handoff, check the actual result for each decision. For an open defect, save the failure and next step in the selected progress file and confirm the save. If it failed, retry the correct path or report the gap.
 
 ## Safety and consent
 
@@ -100,8 +100,8 @@ Report an invalid existing plan to its owner before changing it. If initializati
 
 ## Check the work
 
-- Compare each promise with the actual output, including earlier working behavior. For a correction, try a case that distinguishes the old rule from the new one. Check any failing test's expectation against the latest decision before changing code or the test. Do not weaken a check to turn it green.
-- If an edit failed or was cut off, inspect the file and retry a smaller change when authorized. Don't record a proposed edit as applied. After a repeat failure, change approach based on evidence or explain the blocker.
+- From the current request, predict an exact result where rules interact, including any required order. Read the full assertion. Compare both test and output with that prediction, even when green. Correct mistaken expectations within scope and rerun. Never weaken a test to pass.
+- If an edit failed or was cut off, inspect the file and retry a smaller authorized change. After repeated failure, change approach or explain the blocker.
 - Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
 - At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. A failed result stays failed until rechecked. Respect read-only and stop requests.
 
@@ -113,7 +113,9 @@ For repeatable checks, follow the [verification guide](verification.md). The thr
 
 Record a confirmed change once with `correct ID --text "confirmed change" --scope DIGEST`. Use `--add` for an additional outcome. If the host already recorded it, inspect it instead of recording it twice. Use `check --scope` only for authorized commands with the accepted digest. Never import chat history to reconstruct scope.
 
-A green `guard` result covers only declared checks. Compare those IDs with the request and all accepted changes. For an unresolved scope decision use `guard --unresolved` and hand off. Otherwise fix or recheck one bounded step when authorized, within budget and making progress. A stop request overrides retries.
+For consequential work, agree on an independent example from the request at the start. With a trusted check registered, use `guard --independent ID` and rerun it after changes. A pass covers only declared checks. Compare them with all promises.
+
+Use `guard --unresolved` for open scope questions. Otherwise take one authorized fix or recheck within budget while making progress. A stop overrides retries.
 
 ## Optional modes and tools
 

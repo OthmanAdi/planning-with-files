@@ -23,6 +23,8 @@ Keep each `### Phase N: Name` heading with exactly one `**Status:**` line, then 
 
 Keep the original goal in the plan. For each new request, record its check if accepted, the reason if deferred, or the open question if undecided. Compare the latest correction with the actual work and any older test expectation. Check that edits landed before recording them as done.
 
+Before deferring an addition, identify which part of the output the constraint protects. If both can hold, do both. Where rules interact, predict an exact example before inspecting the tests. Confirm any open failure reached the selected notes.
+
 For a durable goal, follow the installed skill's [verification guide](../skills/planning-with-files/verification.md). The owner uses `init --goal` with the original confirmed request and named outcomes. Preserve the returned scope outside the editable project. After a confirmed change use `correct` or `retire` with the previous scope. Keep unaffected constraints. Read `brief` on resume and give each significant correction a distinguishing acceptance example.
 
 On resume compare the latest user request with the saved goal. Retire superseded actions and approvals before working. Check each promised outcome separately against the latest applicable evidence. End the selected progress log with the current scope, result, source and next safe action.

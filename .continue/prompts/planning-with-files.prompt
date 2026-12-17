@@ -9,12 +9,12 @@ Handle routine questions and edits directly. Give a quick plan in chat unless th
 ## Start or resume
 
 1. From the project root, use `.continue/skills/planning-with-files/scripts/resolve-plan-dir.sh` or `.ps1` with the task's `PLAN_ID` and `PWF_PLAN_ROOT`. With no ID, probe `--check-ambiguity` (`-CheckAmbiguity`) first. Stop on ambiguity or rejected pins. Use root files only for an unambiguous legacy task with no named plan or explicit ID.
-2. Preserve existing files. Status is read-only. Report a missing plan without creating files.
+2. Preserve existing files. Status is read-only. Report missing plans.
 3. Only for a new task, run `sh .continue/skills/planning-with-files/scripts/init-session.sh "Task name"` or `& .continue/skills/planning-with-files/scripts/init-session.ps1 "Task name"`. For one saved outcome, add `--quick` or `-Quick` before the task name. Keep one phase and one check for a quick plan. Save the printed `PLAN_ID`. Preserve native phase headings and statuses. Validate the selected plan with the installed `check-complete.sh --validate` or `check-complete.ps1 -Validate -PlanFile` and its absolute path.
 
 - On resume, after compaction and before major decisions, reread the selected `task_plan.md`, `progress.md` and `findings.md` in full. Previews can hide failures. Compare the plan and latest user directions with the actual work, including staged, untracked and committed changes. If the behavior already exists, check what remains uncertain.
-- Save research in `findings.md`. For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Preserving existing behavior allows compatible additions.
-- Keep one current `## Next Step` in `task_plan.md`. If an edit is rejected, diagnose why and split it into smaller authorized edits where possible. After changes, recheck earlier requirements against the result unless superseded. Compare a failing test's expectation with the latest applicable user decision before editing it. Never weaken a test to pass or restore a superseded rule.
+- Save research in `findings.md`. For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Keep compatible additions. If both can hold, do both.
+- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits. After changes, recheck earlier requirements. Where rules interact, predict the exact output and order from the request. Check the full assertion and output even if green. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
 
 ## Save and resume the goal
 
@@ -29,6 +29,6 @@ Set `PLAN_ID` for named plans. Run `python -I ".continue/skills/planning-with-fi
 
 - A later failure supersedes an earlier pass. Failed, stale, interrupted or missing checks leave the outcome unverified.
 - For tracked goals, run authorized tests with `check`, retained `--scope` and relevant inputs. Read `--json status`. A corrected outcome can remain `pending` despite passing tests. Compare each promise with the deliverable and current evidence.
-- For tracked work, run `guard` before retrying or claiming verification. Use independent `--expect-dir`, retained `--scope` and exact IDs under `--require`. Never copy these from the receipt. Pass `--unresolved` to hold delivery on open scope questions. A nonzero exit or incomplete coverage blocks verification. Even `finish` covers only the declared IDs.
+- For tracked work, run `guard` before retrying or claiming verification. Use independent `--expect-dir`, retained `--scope` and exact IDs under `--require`. Never copy these from the receipt. Use `--unresolved` for open scope. For a registered independent check, add `--independent ID` from the start. A nonzero exit or incomplete coverage blocks verification. Even `finish` covers only the declared IDs.
 - The guard grants no permission. Take at most one authorized `fix` or `recheck`, then reassess budget and progress. Honor `handoff` even on exit 0. Stop and hand off on user request, unclear scope or permission, mismatch, interruption, exhausted budget or stalled progress.
 - After checks and before a planned stop or handoff, append new evidence to `progress.md` with the outcome, tested inputs, result and source. Respect read-only and stop requests. Report verified results and any gaps.

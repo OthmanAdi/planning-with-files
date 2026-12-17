@@ -275,7 +275,9 @@ For one saved outcome, use `init-session.sh --quick "Task name"` or `init-sessio
 
 For example, “round each line before summing” changes how to verify totals. It leaves “keep this report private” in force. A green test of the old rounding rule cannot verify the new one. Add a case where the two calculations differ.
 
-When the user adds a request, check what already works. Record the result to test, the reason for deferral or the question still open in the existing notes. A passing guard covers only the checks you registered. Pass `guard --unresolved` on each review while a scope decision is pending. This holds the delivery claim without changing the saved evidence.
+For consequential work, choose a case that exercises two rules together before coding. Predict the exact result from the request. Compare both the test and the output with it. A green test can share the implementation's mistake.
+
+The optional [independent check](skills/planning-with-files/verification.md#independent-checks-from-the-start) uses a separate required outcome from the start. Pass `guard --independent ID` to require fresh evidence for the entire accepted scope. The host selects the check. It can run locally without another agent. Pass `--unresolved` on each review while a scope decision remains open.
 
 Use `verify-plan.py brief` to read the saved goal, `status` to inspect checks and `guard` to compare evidence with the independently confirmed scope. Only `check` runs an explicitly supplied command. The guard can recommend a bounded repair or recheck. An explicit stop, exhausted budget or stalled attempt calls for a handoff. See [optional Stop reminders](docs/tracked-stop.md) for Claude Code and Codex.
 

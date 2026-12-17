@@ -16,11 +16,11 @@ Check the selected directory even when a Gemini hook shows a root plan. Never le
 
 Use the installed `scripts/resolve-plan-dir.sh` or `.ps1` with the task's `PLAN_ID` and `PWF_PLAN_ROOT`. Validate any root pin as an existing absolute project directory. If no ID is set, run the resolver with `--check-ambiguity` (`-CheckAmbiguity`) first. Stop on `PWF_PLAN_AMBIGUOUS_V1`, a rejected pin or an unresolved explicit ID. Use root files only for an unambiguous legacy task without a named plan or explicit ID.
 
-Status is read-only. Report a missing plan without creating files.
+Status is read-only. Report missing plans.
 
 - On resume, after compaction and before major decisions, reread the selected `task_plan.md`, `progress.md` and `findings.md` in full. Previews can hide failures. Compare the plan and latest user directions with the actual work, including staged, untracked and committed changes. If the behavior already exists, check what remains uncertain.
-- For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Preserving existing behavior allows compatible additions.
-- Keep one current `## Next Step` in `task_plan.md`. If an edit is rejected, diagnose why and split it into smaller authorized edits where possible. After changes, recheck earlier requirements against the result unless superseded. Compare a failing test's expectation with the latest applicable user decision before editing it. Never weaken a test to pass or restore a superseded rule.
+- For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Keep compatible additions. If both can hold, do both.
+- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits. After changes, recheck earlier requirements. Where rules interact, predict the exact output and order from the request. Check the full assertion and output even if green. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
 
 ### Save and resume the goal
 
@@ -75,7 +75,7 @@ Reuse existing plans without overwriting them. If an existing plan fails validat
 
 - A later failure supersedes an earlier pass. Failed, stale, interrupted or missing checks leave the outcome unverified.
 - For tracked goals, run authorized tests with `check`, retained `--scope` and relevant inputs. Read `--json status`. A corrected outcome can remain `pending` despite passing tests. Compare each promise with the deliverable and current evidence.
-- For tracked work, run `guard` before retrying or claiming verification. Use independent `--expect-dir`, retained `--scope` and exact IDs under `--require`. Never copy these from the receipt. Pass `--unresolved` to hold delivery on open scope questions. A nonzero exit or incomplete coverage blocks verification. Even `finish` covers only the declared IDs.
+- For tracked work, run `guard` before retrying or claiming verification. Use independent `--expect-dir`, retained `--scope` and exact IDs under `--require`. Never copy these from the receipt. Use `--unresolved` for open scope. For a registered independent check, add `--independent ID` from the start. A nonzero exit or incomplete coverage blocks verification. Even `finish` covers only the declared IDs.
 - The guard grants no permission. Take at most one authorized `fix` or `recheck`, then reassess budget and progress. Honor `handoff` even on exit 0. Stop and hand off on user request, unclear scope or permission, mismatch, interruption, exhausted budget or stalled progress.
 - After checks and before a planned stop or handoff, append new evidence to `progress.md` with the outcome, tested inputs, result and source. Respect read-only and stop requests.
 
