@@ -65,15 +65,26 @@ This read-only call returns `action: handoff`, `verified: false` and exit 1. It 
 
 `declared_checks_passed` describes the registered checks for their current revisions. `request_coverage` is `unresolved` with the flag and `unassessed` otherwise. The helper cannot discover a request the host never registered. At handoff compare the user's requests with the actual outputs and point to a check for each one. Distinguish an existing feature that needs testing from one that still needs implementation.
 
-## Check what a green result could miss
+## Independent checks from the start
 
-For a consequential handoff, start from the user's words before reading the previous verdict. Use the original constraints, confirmed changes and public interface to predict a result. Choose a case that a plausible mistake would get wrong. Then inspect the actual output.
+For consequential work, choose a distinguishing example **before implementation**. Predict the result from the user request and public interface. If an independent reviewer is authorized, give them the requirements and approved fixtures first. You can also derive the example yourself. Inspect proposed checks before running them. No reviewer service is required.
 
-For example, the user wants a count above a table and requires each row to keep exactly the same fields. Check the count on an empty table and a populated one. Compare the row fields too. The restriction on rows leaves room for the count above them. A test that checks only rows can pass without ever showing the count.
+- Name exactly what each restriction protects. A request to put a count above a table can preserve every row field. Test the count on empty and populated tables and compare the rows too. Defer only a real conflict.
+- Test rules together. If jobs use time, then priority, then original position, choose jobs tied on the first two fields whose IDs sort in reverse. Write down their exact expected order. Read the full assertion even when green. Fix both implementation and test if they share the same mistake.
+- Before a handoff, confirm any open failure and the next step were saved to the selected notes. If a write failed, retry the correct path within scope. Say what is missing if the handoff is incomplete.
 
-You can do this yourself. If an independent review is authorized, give the reviewer the requirements and approved examples first. Keep the implementation and earlier verdict out of that first pass. Review any proposed checks before running them through the trusted project workflow.
+For a new task using this option, include a separate review ID at initialization. In the report example, use the following **instead of** the two-ID setup above. Retain the returned digest as `SCOPE`, then run the ordinary totals and privacy checks with it. An existing owner can register a newly agreed review outcome with `correct review --add` and retain the new digest.
 
-For a missing promise, add the outcome and its check. For a weak test of an existing promise, strengthen the test and rerun it with the relevant inputs. Until then, name the gap in `progress.md` and leave the affected claim open.
+```sh
+verify --json init totals privacy review --goal "Private report with accurate totals"
+# After retaining SCOPE and running both ordinary checks:
+verify check review --scope "$SCOPE" --input report.html --input data.csv --input tests/user_examples.py -- "$PY" -I tests/user_examples.py
+verify --json guard --scope "$SCOPE" --require totals privacy review --independent review
+```
+
+Run the independent examples on the initial work and again after changes. Pass `--independent review` on every applicable guard call. The ID must be in the trusted required set. A changed scope, changed inputs, an interrupted check or a receipt without a scope requires fresh evidence. A failed check still needs a repair. Include the check code, fixtures, configuration and relevant outputs as inputs. Review the examples again after a correction. For a known gap, leave the affected claim open.
+
+The guard rejects a duplicate command with the same input paths. It cannot tell who wrote a check or detect every equivalent command, weak assertion or omitted promise. The host chooses trustworthy checks and protects their inputs. JSON reports `independent.id`, `status` and `reason` inside the independent result. Normal `status` and a guard without this option apply the ordinary evidence rules.
 
 ## Decide whether to proceed
 

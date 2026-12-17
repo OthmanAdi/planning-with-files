@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -14,6 +15,7 @@ GOAL = "Check Grüße and 東京.\n```sh\necho unsafe > goal-ran\n```"
 ALLOW = ("--allow", "fix", "--allow", "recheck")
 ONE_STEP = ("--steps-left", "1", "--progress", "made")
 RETRY = (*ALLOW, *ONE_STEP)
+REVIEW = ("--independent", "base")
 RUN = """from pathlib import Path
 import sys
 with Path("launches").open("a") as log:
@@ -261,3 +263,102 @@ def test_current_revision_is_distinct_from_passing_evidence(task):
     assert result["status"] == "failed"
     assert report["request_coverage"] == "unassessed"
     assert cli(task, "--json", "status", rc=1)["request_coverage"] == "unassessed"
+
+
+def test_independent_requires_one_id_in_the_exact_pinned_set(task):
+    brief = init(task)
+    check(task, "tests", brief)
+    missing = guard(task, brief, *REVIEW, *RETRY, action="recheck")
+    assert missing["independent"] == {"id": "base", "status": "unverified", "reason": "no_attempt"}
+    check(task, "base", brief)
+    guard(task, brief, "--independent", "first", rc=2)
+    guard(task, brief, *REVIEW, "--independent", "tests", rc=2)
+    guard(task, dict(brief, required=["tests"]), *REVIEW, rc=2)
+    guard(task, dict(brief, scope="0" * 64), *REVIEW, rc=2)
+    assert "independent" not in guard(task, brief, action="finish", rc=0)
+    passed = guard(task, brief, *REVIEW, action="finish", rc=0)
+    assert passed["independent"] == {"id": "base", "status": "passed", "reason": "current"}
+    assert passed["request_coverage"] == "unassessed"
+    assert guard(task, brief, *REVIEW, "--stop", rc=0)["reason"] == "user_stop"
+    assert guard(task, brief, *REVIEW, "--unresolved")["reason"] == "unresolved_request"
+
+
+def test_independent_needs_new_evidence_after_every_change_to_other_outcomes(task):
+    brief = init(task)
+    for name in brief["required"]:
+        check(task, name, brief)
+    for operation, name, flags in [("correct", "tests", []), ("correct", "first", ["--add"]),
+                                   ("retire", "first", [])]:
+        brief = cli(task, "--json", operation, name, *flags, "--text", "Update the request.",
+                    "--scope", brief["scope"])
+        if operation != "retire":
+            check(task, name, brief)
+        # Per-outcome revisions alone still pass. Repeated green suite runs cannot close review.
+        guard(task, brief, action="finish", rc=0)
+        check(task, "tests", brief)
+        held = guard(task, brief, *REVIEW, *RETRY, action="recheck")
+        assert held["pending"] == ["base"] and not held["declared_checks_passed"]
+        assert held["outcomes"]["base"]["revision_matches"]
+        assert held["independent"] == {"id": "base", "status": "stale", "reason": "scope_changed"}
+        check(task, "base", brief)
+        guard(task, brief, *REVIEW, action="finish", rc=0)
+
+
+def test_independent_cannot_infer_scope_from_old_evidence(task):
+    brief = init(task)
+    for name in brief["required"]:
+        check(task, name, brief)
+    api = runpy.run_path(str(SCRIPT))
+    path = task / api["RECEIPT"]
+    record = json.loads(path.read_bytes())["record"]
+    for attempt in record["attempts"].values():
+        del attempt["scope"]
+    api["store"](path, record)
+    guard(task, brief, action="finish", rc=0)
+    held = guard(task, brief, *REVIEW, *RETRY, action="recheck")
+    assert held["independent"]["reason"] == "scope_missing"
+    check(task, "base", brief)
+    guard(task, brief, *REVIEW, action="finish", rc=0)
+
+
+def test_independent_rejects_relabelled_suite_even_if_input_order_differs(task):
+    brief = init(task)
+    for name, inputs in (("tests", ("tests", "base")), ("base", ("base", "./tests"))):
+        cli(task, "check", name, "--scope", brief["scope"], "--input", inputs[0],
+            "--input", inputs[1], "--", sys.executable, "-I", "-c", RUN, "tests")
+    guard(task, brief, action="finish", rc=0)
+    held = guard(task, brief, *REVIEW, *RETRY, action="recheck")
+    assert held["independent"]["reason"] == "duplicate_check"
+    assert held["pending"] == ["base"]
+    human = cli(task, "guard", "--scope", brief["scope"], "--require", *brief["required"], *REVIEW, rc=1)
+    assert b"Independent check: base unverified duplicate_check" in human
+    assert b"Declared checks passed" not in human
+    assert (task.parents[1] / "launches").read_text().splitlines() == ["tests", "tests"]
+
+
+def test_independent_failure_survives_repeated_green_suite_and_obeys_limits(task):
+    brief = init(task)
+    root = task.parents[1]
+    check(task, "base", brief)
+    (root / "base").write_bytes(b"wrong")
+    assert guard(task, brief, *REVIEW, *RETRY, action="recheck")["independent"]["status"] == "stale"
+    check(task, "base", brief, rc=1)
+    for _ in range(2):
+        check(task, "tests", brief)
+        failed = guard(task, brief, *REVIEW, *RETRY, action="fix")
+        assert failed["independent"] == {"id": "base", "status": "failed", "reason": "nonzero_exit"}
+    assert guard(task, brief, *REVIEW, *RETRY, "--stop")["reason"] == "user_stop"
+    assert guard(task, brief, *REVIEW, *RETRY, "--unresolved")["reason"] == "unresolved_request"
+    guard(task, brief, *REVIEW, "--allow", "recheck", *ONE_STEP)
+    guard(task, brief, *REVIEW, *ALLOW, "--progress", "new")
+    guard(task, brief, *REVIEW, *ALLOW, "--steps-left", "1")
+    changed = cli(task, "--json", "correct", "tests", "--text", "Change policy.", "--scope", brief["scope"])
+    check(task, "tests", changed)
+    assert guard(task, changed, *REVIEW, *RETRY, action="recheck")["independent"]["reason"] == "scope_changed"
+    check(task, "base", changed, rc=1)
+    (root / "base").write_bytes(b"ok")
+    assert guard(task, changed, *REVIEW, *RETRY, action="recheck")["independent"]["reason"] == "inputs_changed"
+    check(task, "base", changed)
+    guard(task, changed, *REVIEW, action="finish", rc=0)
+    cli(task, "check", "base", "--scope", changed["scope"], "--input", "base", "--", root / "absent.exe", rc=2)
+    assert guard(task, changed, *REVIEW, *RETRY)["reason"] == "inspect_interrupted_check"

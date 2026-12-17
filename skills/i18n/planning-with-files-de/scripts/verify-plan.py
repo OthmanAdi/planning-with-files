@@ -251,6 +251,8 @@ def validate_attempt(attempt, revision):
     require(datetime.fromisoformat(attempt["time"]).tzinfo is not None, "invalid attempt time")
     for field in ("plan", "command_sha256"):
         require(re.fullmatch(r"[a-f0-9]{64}", attempt[field]), "invalid check fingerprint")
+    if "scope" in attempt:
+        require(re.fullmatch(r"[a-f0-9]{64}", attempt["scope"]), "invalid check scope")
     require(type(attempt.get("changed_during_check", False)) is bool, "invalid change flag")
     if attempt["exit"] is not None:
         require(type(attempt["exit"]) is int and "inputs" in attempt, "invalid completed check")
@@ -355,6 +357,7 @@ def check(args, cmd, selection, path, state):
         brief, revisions = contract(state)
         require(args.scope == brief["scope"], "missing or obsolete scope, review the goal before checking")
         attempt["revision"] = revisions[args.outcome]
+        attempt["scope"] = brief["scope"]
     # Retire the last pass even when a newly required input cannot be read.
     state["attempts"][args.outcome] = attempt
     store(path, state)
@@ -422,6 +425,34 @@ def assess(root, snapshot, state, cache):
     return results
 
 
+def assess_independent(name, scope, state, results):
+    """Apply the extra evidence rules. Reviewer identity remains the caller's responsibility."""
+    attempt = state["attempts"][name]
+    result = results[name]
+    if attempt is None:
+        reason = "no_attempt"
+    elif attempt["exit"] is None:
+        reason = "interrupted"
+    elif attempt.get("scope") != scope:
+        reason = "scope_changed" if "scope" in attempt else "scope_missing"
+        result.update(status="stale", reason="recheck against the full current scope")
+    elif not result["revision_matches"]:
+        reason = "revision_changed"
+        result.update(status="stale", reason="previous rule only")
+    elif any(other != name and check.get("command_sha256") == attempt["command_sha256"]
+             and set(map(Path, check.get("inputs", []))) == set(map(Path, attempt["inputs"]))
+             for other, check in results.items()):
+        reason = "duplicate_check"
+        result.update(status="unverified", reason="same command and inputs as another outcome")
+    elif result["status"] == "stale" or not result.get("inputs_match", True):
+        reason = "inputs_changed"
+        result.update(status="stale", reason=result.get("reason") if result["status"] == "stale"
+                      else "inputs changed since failure")
+    else:
+        reason = "current" if result["status"] == "passed" else "nonzero_exit"
+    return {"id": name, "status": result["status"], "reason": reason}
+
+
 def decide(args, results, verified):
     """Recommend one bounded action. No model claim or saved permission is an input."""
     if args.stop:
@@ -455,8 +486,13 @@ def report(args, selection, path, binding):
     if guard:
         require(args.expect_dir is not None, "guard requires an independent --expect-dir")
         require(contract(state)[0]["scope"] == args.scope, "scope changed, review the goal before proceeding")
+        if args.independent:
+            require(len(args.independent) == 1 and args.independent[0] in args.require,
+                    "supply one --independent ID from the pinned required outcomes")
     cache = {}
     results = assess(root, snapshot, state, cache)
+    if guard and args.independent:
+        independent = assess_independent(args.independent[0], args.scope, state, results)
     require(selected(args.expect_dir) == selection and load(path, binding) == state,
             "task changed during status")
     require(all(identity(plain(file)) == key for file, (key, _) in cache.items()),
@@ -476,6 +512,8 @@ def report(args, selection, path, binding):
     if guard:
         action, reason = decide(args, results, verified)
         output.update(action=action, reason=reason, verified=verified)
+        if args.independent:
+            output["independent"] = independent
     if args.json:
         print(json.dumps(output))
     else:
@@ -487,6 +525,8 @@ def report(args, selection, path, binding):
         if not pending:
             print("Declared checks passed:", ", ".join(results))
         if guard:
+            if args.independent:
+                print("Independent check:", independent["id"], independent["status"], independent["reason"])
             print("Next action:", action, reason)
         if unresolved:
             print("Unresolved request. Hold delivery until its scope is clear.")
@@ -524,6 +564,8 @@ def main(argv):
                        help="hold the handoff while a requested outcome remains undecided")
     guard.add_argument("--scope", required=True, help="independently retained scope digest")
     guard.add_argument("--require", nargs="+", required=True, help="exact expected outcome IDs")
+    guard.add_argument("--independent", action="append", metavar="ID",
+                       help="require one named check against the entire current scope with distinct evidence")
     guard.add_argument("--stop", action="store_true", help="honor a stop even if work is unfinished")
     guard.add_argument("--allow", action="append", choices=["fix", "recheck"], default=[])
     guard.add_argument("--steps-left", type=int, default=0)
