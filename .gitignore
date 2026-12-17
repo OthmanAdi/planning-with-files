@@ -42,6 +42,9 @@ __pycache__/
 
 # Parallel planning runtime state (slug-mode plans, active-plan pointer, attestations)
 .planning/
+.pwf-verification.json
+.pwf-verification.json.lock
+.pwf-check-*
 .plan-attestation
 
 # Git Bash crash dumps (Windows only, generated on unexpected shutdown)
