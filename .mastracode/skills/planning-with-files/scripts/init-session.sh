@@ -1,115 +1,457 @@
-#!/bin/bash
-# Initialize planning files for a new session
-# Usage: ./init-session.sh [project-name]
+#!/usr/bin/env bash
+# Initialize planning files for a new session.
+#
+# Usage:
+#   ./init-session.sh                              # legacy: root-level task_plan.md, findings.md, progress.md
+#   ./init-session.sh --quick "Review"            # one phase for one verifiable outcome
+#   ./init-session.sh [--template TYPE]            # legacy with template choice
+#   ./init-session.sh "Backend Refactor"           # slug mode: .planning/<date>-backend-refactor/
+#   ./init-session.sh --plan-dir                   # slug mode with auto-generated untitled-<short> name
+#   ./init-session.sh --plan-dir "Quick Spike"     # slug mode, explicit slug
+#   ./init-session.sh --autonomous "Long Run"      # v3 autonomous mode (opt-in): .mode + nonce + auto-attest
+#   ./init-session.sh --gated "Gated Run"          # v3 gated mode (opt-in, implies autonomous): adds Stop-gate marker
+#   ./init-session.sh --autonomous                 # v3 flags also work in legacy root mode (dotfiles at root)
+#
+# Legacy mode (zero positional args, no --plan-dir) preserves v1.x behavior so
+# upgrades stay non-breaking. Slug mode addresses parallel multi-task isolation
+# (issue #148) by writing each plan under .planning/<date>-<slug>/ and pinning
+# .planning/.active_plan so resolve-plan-dir.sh can find it.
+#
+# v3 modes (opt-in): --autonomous / --gated write a .mode marker next to the
+# plan, reset the .stop_blocks gate counter, clear stale gate markers, write
+# a fresh nonce for delimiter framing, and auto-attest the plan. With NO v3 flag
+# and no .mode file, behavior is byte-equivalent to v2.43.0 (no .mode, no nonce,
+# no attestation change).
 
 set -e
+umask 077 # private planning artifacts by default
 
-PROJECT_NAME="${1:-project}"
+usage() {
+    cat << 'EOF'
+Usage: init-session.sh [OPTIONS] [PROJECT NAME]
+
+Initialize task_plan.md, findings.md, and progress.md for a planning session.
+
+Options:
+  -t, --template TYPE  Use the default, quick or analytics template.
+      --quick          Plan and verify one outcome in one phase.
+      --plan-dir       Create an isolated plan directory without a name.
+      --autonomous     Enable autonomous mode and plan attestation.
+      --gated          Enable autonomous mode with the completion gate.
+  -h, --help           Print this help and exit without changing files.
+EOF
+}
+
+TEMPLATE="default"
+QUICK=0
+PROJECT_NAME=""
+USE_PLAN_DIR=0
+MODE=""
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --template|-t)
+            TEMPLATE="$2"
+            shift 2
+            ;;
+        --quick)
+            QUICK=1
+            shift
+            ;;
+        --plan-dir)
+            USE_PLAN_DIR=1
+            shift
+            ;;
+        --autonomous)
+            # autonomous wins only if --gated hasn't already been set (gated
+            # implies autonomous and is the stronger marker).
+            if [ "$MODE" != "gated" ]; then
+                MODE="autonomous"
+            fi
+            shift
+            ;;
+        --gated)
+            MODE="gated"
+            shift
+            ;;
+        --help|-h|-Help)
+            usage
+            exit 0
+            ;;
+        -*)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 1
+            ;;
+        *)
+            if [ -z "$PROJECT_NAME" ]; then
+                PROJECT_NAME="$1"
+            else
+                PROJECT_NAME="$PROJECT_NAME $1"
+            fi
+            shift
+            ;;
+    esac
+done
+
 DATE=$(date +%Y-%m-%d)
 
-echo "Initializing planning files for: $PROJECT_NAME"
+# CDPATH must not redirect the cd that locates the sibling scripts.
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+SKILL_ROOT="$(dirname "$SCRIPT_DIR")"
+TEMPLATE_DIR="$SKILL_ROOT/templates"
 
-# Create task_plan.md if it doesn't exist
-if [ ! -f "task_plan.md" ]; then
-    cat > task_plan.md << 'EOF'
-# Task Plan: [Brief Description]
+if [ "$QUICK" -eq 1 ]; then
+    if [ "$TEMPLATE" != "default" ] && [ "$TEMPLATE" != "quick" ]; then
+        echo "Cannot combine --quick with --template $TEMPLATE." >&2
+        exit 1
+    fi
+    TEMPLATE="quick"
+elif [ "$TEMPLATE" != "default" ] && [ "$TEMPLATE" != "analytics" ] && [ "$TEMPLATE" != "quick" ]; then
+    echo "Unknown template: $TEMPLATE (available: default, quick, analytics). Using default."
+    TEMPLATE="default"
+fi
 
-Use this file as the durable roadmap for the task. Create it before complex work and keep it current as phases change.
+# Slug mode triggers when a project name was given OR --plan-dir was passed.
+SLUG_MODE=0
+if [ -n "$PROJECT_NAME" ] || [ "$USE_PLAN_DIR" -eq 1 ]; then
+    SLUG_MODE=1
+fi
+
+slugify() {
+    # Lowercase, non-alphanumerics → '-', collapse repeats, trim leading/trailing '-'
+    printf '%s' "$1" \
+        | tr '[:upper:]' '[:lower:]' \
+        | tr '\r\n' '--' \
+        | sed -e 's/[^a-z0-9]/-/g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//' \
+        | cut -c1-40
+}
+
+short_uuid() {
+    # Probe each candidate: command -v alone is not enough on Windows because
+    # App Execution Aliases report presence but exit non-zero when run.
+    _py="${PYTHON_BIN:-}"
+    if [ -z "$_py" ]; then
+        for _c in python3 python py; do
+            if command -v "$_c" >/dev/null 2>&1 && "$_c" -c "import uuid" >/dev/null 2>&1; then
+                _py="$_c"
+                break
+            fi
+        done
+    fi
+    if [ -n "$_py" ]; then
+        "$_py" -c "import uuid; print(uuid.uuid4().hex[:8])"
+        return
+    fi
+    if command -v uuidgen >/dev/null 2>&1; then
+        uuidgen | tr '[:upper:]' '[:lower:]' | tr -d '-' | cut -c1-8
+        return
+    fi
+    # Last-ditch: seconds timestamp as 8 hex chars
+    printf '%08x' "$(date +%s)" | cut -c1-8
+}
+
+gen_nonce() {
+    # 16 hex chars for the plan-data delimiter framing (security strand rec 8).
+    # short_uuid() yields 8 hex chars; concatenate two draws and clip to 16 so
+    # the result stays exactly 16 even if a fallback path over-produces.
+    _n1="$(short_uuid)"
+    _n2="$(short_uuid)"
+    # short_uuid's third-level fallback is printf '%08x' "$(date +%s)" with
+    # 1-second resolution: two draws in the same second return the SAME 8 hex,
+    # collapsing the nonce to the epoch value doubled (32 bits, not 64). When
+    # the halves match, mix the PID into the second half so the nonce keeps 64
+    # bits of unpredictability on the no-uuid fallback path (Alpine/minimal).
+    if [ "$_n1" = "$_n2" ]; then
+        printf '%08x%08x' "$(date +%s)" "$$" | tr -d '\n' | cut -c1-16
+    else
+        printf '%s%s' "$_n1" "$_n2" | tr -d '\n' | cut -c1-16
+    fi
+}
+
+# Apply v3 opt-in mode side effects to a plan directory.
+#   $1 = plan dir; dotfiles live directly inside it.
+#   $2 = plan file path (task_plan.md) used for auto-attestation resolution.
+#   $3 = staging project root for named-plan attestation.
+# No-op when MODE is empty (legacy path stays byte-equivalent to v2.43.0).
+# Raise MODE to the project's committed floor before the side effects run
+# (issue #238). A project that ships a root .mode has made that setting a
+# reviewed part of the repo; a new slug plan must not start below it. Without
+# this, `init-session.sh <name>` created a plan with no .mode at all, and the
+# project's attestation requirement became a flag the agent chose at plan
+# creation time.
+#
+# inject-plan.sh enforces the same floor at read time, so this is not the
+# guard. It exists so the effective policy is VISIBLE in the plan directory
+# rather than only inside the resolver, and so the new plan gets the nonce and
+# the auto-attestation that autonomous mode needs to inject at all.
+#
+# An explicit --autonomous/--gated is never lowered: gated stays gated.
+inherit_root_mode() {
+    _root_mode="${PWD}/.mode"
+    [ -f "${_root_mode}" ] || return 0
+    [ "$MODE" = "gated" ] && return 0
+    if grep -q 'gate' "${_root_mode}" 2>/dev/null; then
+        MODE='gated'
+        return 0
+    fi
+    if grep -q 'autonomous' "${_root_mode}" 2>/dev/null; then
+        MODE='autonomous'
+    fi
+    return 0
+}
+
+apply_v3_mode() {
+    _mode_dir="$1"
+    _mode_plan="$2"
+    [ -z "$MODE" ] && return 0
+
+    ATTESTATION_OK=0
+    ATTESTATION_COMMAND="attest-plan.sh"
+    ATTESTATION_REASON="task_plan.md was not available for attestation"
+
+    # Replace Unix control files via a verified directory descriptor.
+    case "$(/usr/bin/uname -s 2>/dev/null || /bin/uname -s 2>/dev/null || uname -s 2>/dev/null)" in
+        Linux|Darwin|FreeBSD|OpenBSD|NetBSD)
+            py=""
+            for candidate in "${PWF_TRUSTED_PYTHON:-}" "${PYTHON_BIN:-}" /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
+                case "$candidate" in /*) ;; *) continue ;; esac
+                if [ -f "$candidate" ] && [ -x "$candidate" ]; then py="$candidate"; break; fi
+            done
+            [ -n "$py" ] || { printf '[planning-with-files] Trusted Python 3 required.\n' >&2; exit 1; }
+            "$py" -I -B - "$_mode_dir" "$MODE" "${3:-.}" <<'PWF_MODE_PY'
+import errno
+import os
+import secrets
+import stat
+import sys
+from contextlib import ExitStack
+
+def run(stack):
+    directory, mode, root = sys.argv[1:]
+    relative = os.path.relpath(directory, root)
+    if relative == ".." or relative.startswith("../"):
+        raise ValueError("outside project")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(root, flags)
+    stack.callback(os.close, fd)
+    for part in relative.split(os.sep):
+        if part == ".":
+            continue
+        fd = os.open(part, flags, dir_fd=fd)
+        stack.callback(os.close, fd)
+    updates = {".stop_blocks": b"0\n", ".nonce": (secrets.token_hex(8) + "\n").encode("ascii"),
+               ".mode": b"autonomous gate\n" if mode == "gated" else b"autonomous\n"}
+    stale = (".gate_last_complete", ".gate_last_progress", ".gate_last_ledger")
+    def validate(name):
+        try:
+            info = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid()):
+            raise ValueError("unsafe sidecar")
+    for name in (*updates, *stale):
+        validate(name)
+    def replace(name):
+        data = updates[name]
+        tmp = ".pwf-mode-" + secrets.token_hex(16)
+        created = False
+        try:
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+            created = True
+            with os.fdopen(out, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            validate(name)
+            os.replace(tmp, name, src_dir_fd=fd, dst_dir_fd=fd)
+        finally:
+            if created:
+                try:
+                    os.unlink(tmp, dir_fd=fd)
+                except FileNotFoundError:
+                    pass
+    replace(".stop_blocks")
+    for name in stale:
+        try:
+            validate(name)
+            os.unlink(name, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+    replace(".nonce")
+    replace(".mode")  # A hook that sees the new gate must see its fresh state.
+    try:
+        os.fsync(fd)
+    except OSError as error:
+        # Some filesystems allow file sync but do not implement directory sync.
+        if error.errno not in (errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise
+
+try:
+    with ExitStack() as stack:
+        run(stack)
+except (OSError, ValueError):
+    print("[planning-with-files] Unsafe or unavailable mode state; initialization refused.", file=sys.stderr)
+    sys.exit(1)
+PWF_MODE_PY
+            ;;
+        *)
+            for path in "$_mode_dir/.stop_blocks" "$_mode_dir/.nonce" "$_mode_dir/.mode"; do
+                if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+                    printf 'Unsafe mode file: %s\n' "$path" >&2
+                    exit 1
+                fi
+            done
+            # (a) reset the gate block counter and drop the prior run's markers.
+            printf '0\n' > "${_mode_dir}/.stop_blocks"
+            rm -f "${_mode_dir}/.gate_last_complete" "${_mode_dir}/.gate_last_progress" \
+                "${_mode_dir}/.gate_last_ledger" 2>/dev/null || true
+
+            # (b) write a fresh 16-hex nonce for delimiter framing.
+            gen_nonce > "${_mode_dir}/.nonce"
+
+            # write the mode marker. gated implies autonomous, so it carries both tokens.
+            if [ "$MODE" = "gated" ]; then
+                printf 'autonomous gate\n' > "${_mode_dir}/.mode"
+            else
+                printf 'autonomous\n' > "${_mode_dir}/.mode"
+            fi
+
+            ;;
+    esac
+
+    # Named plans are attested in the private staging root before publication.
+    # Root mode clears both inherited selectors for legacy ./task_plan.md.
+    _attest="${SCRIPT_DIR}/${ATTESTATION_COMMAND}"
+    if [ ! -f "${_attest}" ]; then
+        ATTESTATION_REASON="${ATTESTATION_COMMAND} was not found beside init-session.sh"
+        return 0
+    fi
+    if [ ! -f "${_mode_plan}" ]; then
+        return 0
+    fi
+
+    if [ "$SLUG_MODE" -eq 1 ]; then
+        if _attest_output="$(PWF_PLAN_ROOT="$3" PLAN_ID="${PLAN_ID}" sh "${_attest}" 2>&1)"; then
+            ATTESTATION_OK=1
+            ATTESTATION_REASON=""
+            return 0
+        else
+            _attest_rc=$?
+        fi
+    else
+        if _attest_output="$(PWF_PLAN_ROOT="" PLAN_ID="" sh "${_attest}" 2>&1)"; then
+            ATTESTATION_OK=1
+            ATTESTATION_REASON=""
+            return 0
+        else
+            _attest_rc=$?
+        fi
+    fi
+
+    _attest_reason="$(
+        printf '%s\n' "${_attest_output}" |
+            sed -n '/[^[:space:]]/ { s/[[:space:]][[:space:]]*/ /g; s/^ //; s/ $//; p; q; }' |
+            cut -c1-300
+    )"
+    if [ -n "${_attest_reason}" ]; then
+        ATTESTATION_REASON="${_attest_reason}"
+    else
+        ATTESTATION_REASON="${ATTESTATION_COMMAND} exited with code ${_attest_rc}"
+    fi
+    return 0
+}
+
+print_v3_mode_status() {
+    _status_dir="$1"
+    _marker="$(cat "${_status_dir}/.mode")"
+    if [ "${ATTESTATION_OK:-0}" -eq 1 ]; then
+        printf 'Mode: %s (attested, gate counter reset)\n' "${_marker}"
+    else
+        printf 'Mode: %s (NOT attested: %s; run %s before the first hook fire)\n' \
+            "${_marker}" "${ATTESTATION_REASON:-attestation failed}" "${ATTESTATION_COMMAND:-attest-plan.sh}"
+    fi
+}
+
+write_quick_task_plan() {
+    cat > "$1" << 'EOF'
+# Task Plan
 
 ## Goal
-
-State the intended end result in one clear sentence.
-
-[One sentence describing the end state]
+[Requested result and boundaries]
 
 ## Next Step
-
-Record the single action that should happen next. Update it whenever the active phase or immediate action changes.
-
-[The single next action. Update whenever phase status changes.]
+[One safe action]
 
 ## Current Phase
-
-Name the phase currently being worked on.
-
 Phase 1
 
 ## Phases
 
-Break the task into three to seven verifiable phases. Use only `pending`, `in_progress`, or `complete` for each status and update the value when work advances.
+### Phase 1: Deliver and verify
+- [ ] [One measurable outcome]
+- Expected evidence: [Check and required result]
+- **Status:** in_progress
+
+## Follow-up
+[What remains, if anything]
+EOF
+}
+
+write_default_task_plan() {
+    cat > "$1" << 'EOF'
+# Task Plan: [Brief Description]
+
+## Goal
+[One sentence describing the end state]
+
+## Next Step
+[The single next action. Update whenever phase status changes.]
+
+## Current Phase
+Phase 1
+
+## Phases
 
 ### Phase 1: Requirements & Discovery
-
 - [ ] Understand user intent
-- [ ] Identify constraints and requirements
-- [ ] Document findings in findings.md
+- [ ] Identify constraints
+- [ ] Document in findings.md
 - **Status:** in_progress
 
 ### Phase 2: Planning & Structure
-
-- [ ] Define technical approach
-- [ ] Create project structure if needed
-- [ ] Document decisions with rationale
+- [ ] Define approach
+- [ ] Create project structure
 - **Status:** pending
 
 ### Phase 3: Implementation
-
-- [ ] Execute the plan step by step
-- [ ] Write code to files before executing
-- [ ] Test incrementally
+- [ ] Execute the plan
+- [ ] Write to files before executing
 - **Status:** pending
 
 ### Phase 4: Testing & Verification
-
-- [ ] Verify all requirements met
-- [ ] Document test results in progress.md
-- [ ] Fix any issues found
+- [ ] Verify requirements met
+- [ ] Document test results
 - **Status:** pending
 
 ### Phase 5: Delivery
-
-- [ ] Review all output files
-- [ ] Ensure deliverables are complete
+- [ ] Review outputs
 - [ ] Deliver to user
 - **Status:** pending
 
-## Key Questions
-
-Record important questions and replace them with answers as they are resolved.
-
-1. [Question to answer]
-2. [Question to answer]
-
 ## Decisions Made
-
-Record significant choices and the reason for each one.
-
 | Decision | Rationale |
 |----------|-----------|
-|          |           |
 
 ## Errors Encountered
-
-Record each distinct error, the attempt number, and the resolution. Change the approach before retrying a failed action.
-
-| Error | Attempt | Resolution |
-|-------|---------|------------|
-|       | 1       |            |
-
-## Notes
-
-- Update phase status as work progresses: `pending` to `in_progress` to `complete`.
-- Re-read the goal and next step before major decisions.
-- Log errors promptly so failed approaches are not repeated.
+| Error | Resolution |
+|-------|------------|
 EOF
-    echo "Created task_plan.md"
-else
-    echo "task_plan.md already exists, skipping"
-fi
+}
 
-# Create findings.md if it doesn't exist
-if [ ! -f "findings.md" ]; then
-    cat > findings.md << 'EOF'
+write_default_findings() {
+    cat > "$1" << 'EOF'
 # Findings & Decisions
 
 ## Requirements
@@ -129,21 +471,21 @@ if [ ! -f "findings.md" ]; then
 ## Resources
 -
 EOF
-    echo "Created findings.md"
-else
-    echo "findings.md already exists, skipping"
-fi
+}
 
-# Create progress.md if it doesn't exist
-if [ ! -f "progress.md" ]; then
-    cat > progress.md << EOF
+CHECKPOINT_GUIDANCE='After a correction, phase change, error, check or handoff, append one checkpoint line at the end. Include current scope, superseded actions, outcome, tested inputs, latest result, evidence source and next action.'
+
+write_default_progress() {
+    local date_value="$1"
+    local target="$2"
+    cat > "$target" << EOF
 # Progress Log
 
-## Session: $DATE
+## Session: $date_value
 
 ### Current Status
 - **Phase:** 1 - Requirements & Discovery
-- **Started:** $DATE
+- **Started:** $date_value
 
 ### Actions Taken
 -
@@ -155,12 +497,294 @@ if [ ! -f "progress.md" ]; then
 ### Errors
 | Error | Resolution |
 |-------|------------|
-EOF
-    echo "Created progress.md"
-else
-    echo "progress.md already exists, skipping"
-fi
 
-echo ""
-echo "Planning files initialized!"
-echo "Files: task_plan.md, findings.md, progress.md"
+$CHECKPOINT_GUIDANCE
+EOF
+}
+
+write_analytics_progress() {
+    local date_value="$1"
+    local target="$2"
+    cat > "$target" << EOF
+# Progress Log
+
+## Session: $date_value
+
+### Current Status
+- **Phase:** 1 - Data Discovery
+- **Started:** $date_value
+
+### Actions Taken
+-
+
+### Query Log
+| Query | Result Summary | Interpretation |
+|-------|---------------|----------------|
+
+### Errors
+| Error | Resolution |
+|-------|------------|
+
+$CHECKPOINT_GUIDANCE
+EOF
+}
+
+copy_template() {
+    # Keep noclobber on the final write. The sentinel preserves final newlines
+    # when reading the complete template through shell command substitution.
+    local contents
+    contents="$(cat "$1" && printf .)" || return 1
+    printf '%s' "${contents%.}" > "$2"
+}
+
+create_files_in() (
+    set -C # create without clobbering existing files
+    local target_dir="$1"
+    local plan_path="$target_dir/task_plan.md"
+    local findings_path="$target_dir/findings.md"
+    local progress_path="$target_dir/progress.md"
+    for path in "$plan_path" "$findings_path" "$progress_path"; do
+        if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
+            printf 'Unsafe planning file: %s\n' "$path" >&2
+            exit 1
+        fi
+    done
+
+    if [ ! -f "$plan_path" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            write_quick_task_plan "$plan_path"
+        elif [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_task_plan.md" ]; then
+            copy_template "$TEMPLATE_DIR/analytics_task_plan.md" "$plan_path"
+        else
+            write_default_task_plan "$plan_path"
+        fi
+        echo "Created $plan_path"
+    else
+        echo "$plan_path already exists, skipping"
+    fi
+
+    if [ ! -f "$findings_path" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            cat > "$findings_path" << 'EOF'
+# Findings & Decisions
+
+[Record constraints, decisions and sources.]
+EOF
+        elif [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_findings.md" ]; then
+            copy_template "$TEMPLATE_DIR/analytics_findings.md" "$findings_path"
+        else
+            write_default_findings "$findings_path"
+        fi
+        echo "Created $findings_path"
+    else
+        echo "$findings_path already exists, skipping"
+    fi
+
+    if [ ! -f "$progress_path" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            cat > "$progress_path" << EOF
+# Progress Log
+
+## Session: $DATE
+
+$CHECKPOINT_GUIDANCE
+EOF
+        elif [ "$TEMPLATE" = "analytics" ]; then
+            write_analytics_progress "$DATE" "$progress_path"
+        else
+            write_default_progress "$DATE" "$progress_path"
+        fi
+        echo "Created $progress_path"
+    else
+        echo "$progress_path already exists, skipping"
+    fi
+)
+
+publish_named_plan() (
+    set -e  # Bash clears errexit in command substitutions by default.
+    # Keep system tools first and allow absolute external tool profiles (e.g.
+    # Nix). Relative entries change meaning after cd; project directories and
+    # symlinks into them must never supply publication or cleanup utilities.
+    physical_project="$(pwd -P)"
+    remaining="${PATH:-}:"
+    PATH=/usr/bin:/bin
+    have_publication_tools() {
+        for utility in mktemp cp mkdir mv rmdir rm; do
+            command -v "$utility" >/dev/null 2>&1 || return 1
+        done
+        return 0
+    }
+    while [ -n "$remaining" ] && ! have_publication_tools; do
+        entry="${remaining%%:*}"
+        remaining="${remaining#*:}"
+        case "$entry" in /*) ;; *) continue ;; esac
+        case ":$PATH:" in *":$entry:"*) continue ;; esac
+        physical_entry="$(CDPATH= cd -P -- "$entry" 2>/dev/null && pwd -P)" || continue
+        case "$physical_entry" in
+            ""|*:*|"$physical_project"|"${physical_project%/}"/*) continue ;;
+        esac
+        case ":$PATH:" in
+            *":$physical_entry:"*) ;;
+            *) PATH="$PATH:$physical_entry" ;;
+        esac
+    done
+    export PATH
+    # cd retains the kernel's directory reference across child commands. Check
+    # the physical directory after entering it, including contained symlink
+    # targets. All destination writes and cleanup below are relative to it.
+    CDPATH= cd -P -- "$PLAN_ROOT"
+    physical_plans="$(pwd -P)"
+    case "$physical_plans" in
+        "$physical_project"|"${physical_project%/}"/*) ;;
+        *) echo "Error: planning directory is outside the project." >&2; exit 1 ;;
+    esac
+    check_pointer() {
+        if [ -L .active_plan ] || { [ -e .active_plan ] && [ ! -f .active_plan ]; }; then
+            echo "Error: active plan pointer is not a safe file inside the project." >&2
+            exit 1
+        fi
+    }
+    check_pointer
+    reserved=""
+    owned_claim=""
+    pointer_stage="$(mktemp -d .init.XXXXXXXX)"
+    cleanup_publication() {
+        rm -rf -- "$pointer_stage"
+        if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi
+        if [ -n "$owned_claim" ]; then rm -f -- "$owned_claim"; fi
+    }
+    trap cleanup_publication EXIT
+    trap 'exit 1' HUP INT TERM
+    counter=2
+    retry_missing=1
+    while :; do
+        claim=".init-claim-$PLAN_ID"
+        # Some mkdir implementations report success to two simultaneous
+        # callers. Take a shell noclobber claim before creating this name.
+        if [ ! -d "$PLAN_ID" ] && [ ! -e "$claim" ] && [ ! -L "$claim" ]; then
+            if (set -C; : > "$claim") 2>/dev/null; then
+                owned_claim="$claim"
+                # A writer could have finished between the first check and
+                # acquisition. Only initialize a directory created by this run.
+                if [ ! -d "$PLAN_ID" ]; then
+                    mkdir "$PLAN_ID" || exit 1
+                    reserved="$PLAN_ID"
+                    break
+                fi
+                rm -f -- "$owned_claim"
+                owned_claim=""
+            elif [ ! -e "$claim" ] && [ ! -L "$claim" ] && [ ! -d "$PLAN_ID" ]; then
+                # Retry once if a failed contender released the claim. A
+                # persistent filesystem error must not consume unbounded IDs.
+                if [ "$retry_missing" -eq 1 ]; then
+                    retry_missing=0
+                    continue
+                fi
+                echo "Error: could not reserve named plan ${PLAN_ID}." >&2
+                exit 1
+            fi
+        fi
+        PLAN_ID="${BASE_ID}-${counter}"
+        counter=$((counter + 1))
+        retry_missing=1
+    done
+    (
+        CDPATH= cd -P -- "$PLAN_ID"
+        [ "$(pwd -P)" = "${physical_plans%/}/$PLAN_ID" ] || exit 1
+        pending="$(mktemp -d .init.XXXXXXXX)"
+        published=""
+        cleanup_files() {
+            if [ ! -f task_plan.md ]; then
+                for file in $published; do rm -f -- "$file"; done
+            fi
+            rm -rf -- "$pending"
+        }
+        trap cleanup_files EXIT
+        trap 'exit 1' HUP INT TERM
+        # The source can be on a different filesystem. Copy privately first,
+        # then publish local files by rename. The resolver discovers the plan
+        # only when the complete task_plan.md arrives last.
+        cp -R "$staged_plan" "$pending/ready"
+        for file in findings.md progress.md .mode .nonce .stop_blocks .attestation task_plan.md; do
+            source_file="$pending/ready/$file"
+            [ -f "$source_file" ] || continue
+            if ! mv -i "$source_file" . </dev/null || [ -e "$source_file" ]; then
+                echo "Error: could not publish $file in named plan ${PLAN_ID}." >&2
+                exit 1
+            fi
+            published="$published $file"
+        done
+        [ -f task_plan.md ] || exit 1
+    )
+    reserved=""
+    check_pointer
+    printf '%s\n' "$PLAN_ID" > "$pointer_stage/.active_plan"
+    mv -f "$pointer_stage/.active_plan" .
+    printf '%s\n' "$PLAN_ID"
+)
+
+if [ "$SLUG_MODE" -eq 1 ]; then
+    SLUG="$(slugify "$PROJECT_NAME")"
+    if [ -z "$SLUG" ]; then
+        SLUG="untitled-$(short_uuid)"
+    fi
+    BASE_ID="${DATE}-${SLUG}"
+    PLAN_ID="$BASE_ID"
+    PLAN_ROOT="${PWD}/.planning"
+    PLAN_SELECTOR="${SCRIPT_DIR}/set-active-plan.sh"
+    if [ ! -f "${PLAN_SELECTOR}" ]; then
+        echo "Error: set-active-plan.sh is required to create a named plan safely." >&2
+        exit 1
+    fi
+    mkdir -p "${PLAN_ROOT}"
+    # Verify the physical planning root and the existing pointer before
+    # creating anything below it. A symlink or junction that escapes the
+    # project must not redirect init writes, and a linked or non-regular
+    # pointer must be refused before a plan directory exists on disk. The
+    # selector's check is constant time; --list would parse every plan.
+    if ! sh "${PLAN_SELECTOR}" --verify-root; then
+        exit 1
+    fi
+    # Prepare in the operating system's private temporary directory while
+    # retaining the original cwd for tools resolved through a relative PATH.
+    # In particular, .planning is never traversed for this staging or cleanup.
+    stage_root="$(mktemp -d /tmp/pwf-init.XXXXXXXX)"
+    trap 'rm -rf -- "$stage_root"' EXIT
+    trap 'exit 1' HUP INT TERM
+    staged_plan="$stage_root/.planning/$PLAN_ID"
+    mkdir -p "$staged_plan"
+
+    echo "Initializing planning files for: ${PROJECT_NAME:-untitled} (template: $TEMPLATE)"
+    create_files_in "$staged_plan" >/dev/null
+    inherit_root_mode
+    apply_v3_mode "$staged_plan" "$staged_plan/task_plan.md" "$stage_root"
+    PLAN_ID="$(publish_named_plan)"
+    PLAN_DIR="$PLAN_ROOT/$PLAN_ID"
+    echo "PLAN_ID=$PLAN_ID"
+    for filename in task_plan.md findings.md progress.md; do
+        echo "Created $PLAN_DIR/$filename"
+    done
+    echo ""
+    echo "Active plan recorded: ${PLAN_ROOT}/.active_plan"
+    echo "Pin this terminal to the plan for parallel sessions:"
+    echo "  export PLAN_ID=$PLAN_ID"
+    if [ -n "$MODE" ]; then
+        print_v3_mode_status "$staged_plan"
+    fi
+else
+    # Quick mode must never attest an earlier task as the new outcome.
+    if [ "$TEMPLATE" = "quick" ] && [ -n "$MODE" ] && [ -e task_plan.md ]; then
+        echo "Existing task_plan.md. Review it before attesting, or name a new quick plan." >&2
+        exit 1
+    fi
+    PROJECT_NAME="${PROJECT_NAME:-project}"
+    echo "Initializing planning files for: $PROJECT_NAME (template: $TEMPLATE)"
+    create_files_in "$(pwd)"
+    apply_v3_mode "." "./task_plan.md"
+    echo ""
+    echo "Planning files initialized!"
+    echo "Files: task_plan.md, findings.md, progress.md"
+    if [ -n "$MODE" ]; then
+        print_v3_mode_status "$(pwd)"
+    fi
+fi

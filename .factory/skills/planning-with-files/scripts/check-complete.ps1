@@ -36,9 +36,9 @@ if ($PlanFile -ne "") {
     $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
     $resolver = Join-Path $scriptDir "resolve-plan-dir.ps1"
     $resolvedDir = ""
-    if (Test-Path $resolver) {
+    if (Test-Path -LiteralPath $resolver) {
         try {
-            $resolvedDir = (& $resolver 2>$null | Select-Object -First 1)
+            $resolvedDir = (& $resolver -IncludePinnedRoot 2>$null | Select-Object -First 1)
             if ($null -eq $resolvedDir) { $resolvedDir = "" }
             if (-not $resolvedDir -and ((& $resolver -CheckAmbiguity) -eq "PWF_PLAN_AMBIGUOUS_V1")) {
                 if ($Validate) { Write-Output '[planning-with-files] Plan format invalid: select one plan before validation.'; exit 1 }
@@ -48,14 +48,19 @@ if ($PlanFile -ne "") {
             $resolvedDir = ""
         }
     }
-    if ($resolvedDir -ne "" -and (Test-Path (Join-Path $resolvedDir "task_plan.md"))) {
+    if ($resolvedDir -ne "" -and (Test-Path -LiteralPath (Join-Path $resolvedDir "task_plan.md") -PathType Leaf)) {
         $PlanFile = Join-Path $resolvedDir "task_plan.md"
         $PlanDir = $resolvedDir
     } else {
-        if ($PhaseCounts -and ($env:PLAN_ID -or $env:PWF_PLAN_ROOT)) { exit 0 }
-        if ($Validate -and ($env:PLAN_ID -or $env:PWF_PLAN_ROOT)) {
-            Write-Output '[planning-with-files] Plan format invalid: an explicit plan selector did not resolve.'
-            exit 1
+        # A rejected selector must not report or gate the cwd's unrelated plan.
+        if ($env:PLAN_ID -or $env:PWF_PLAN_ROOT) {
+            if ($PhaseCounts) { exit 0 }
+            if ($Validate) {
+                Write-Output '[planning-with-files] Plan format invalid: an explicit plan selector did not resolve.'
+                exit 1
+            }
+            Write-Output '[planning-with-files] An explicit PLAN_ID or PWF_PLAN_ROOT did not resolve to a plan; no completion state was read and no other plan was substituted.'
+            exit 0
         }
         $PlanFile = "task_plan.md"
         $PlanDir = "."
@@ -257,7 +262,7 @@ function Write-AdvisoryReport {
         Write-Output '[planning-with-files] Plan format error: phase completion unavailable.'
     } elseif ($COMPLETE -eq $TOTAL -and $TOTAL -gt 0) {
         if ($Gate) { return }
-        Write-Host ('[planning-with-files] ALL PHASES COMPLETE (' + $COMPLETE + '/' + $TOTAL + '). If the user has additional work, add new phases to task_plan.md before starting.')
+        Write-Host ('[planning-with-files] ALL PHASES COMPLETE (' + $COMPLETE + '/' + $TOTAL + '). Phase count only. Verify each deliverable against current evidence. If the user has additional work, add new phases to task_plan.md before starting.')
     } else {
         Write-Host ('[planning-with-files] Task in progress (' + $COMPLETE + '/' + $TOTAL + ' phases complete). Update progress.md before stopping.')
         if ($uncheckedPhase) {
@@ -296,8 +301,8 @@ if ($PlanDir -ne $rootForMode -and $PlanDir -ne ".") {
 $gatedMode = $false
 foreach ($candidateMode in @($modeFile, $rootModeFile)) {
     if (-not $candidateMode) { continue }
-    if (-not (Test-Path $candidateMode)) { continue }
-    $modeContent = Get-Content $candidateMode -Raw -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $candidateMode)) { continue }
+    $modeContent = Get-Content -LiteralPath $candidateMode -Raw -ErrorAction SilentlyContinue
     if ($null -ne $modeContent -and $modeContent -match "gate") {
         $gatedMode = $true
         break

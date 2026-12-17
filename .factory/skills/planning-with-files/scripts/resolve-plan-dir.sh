@@ -22,6 +22,13 @@ if [ "${1:-}" = "--check-ambiguity" ]; then
     CHECK_AMBIGUITY=1
     shift
 fi
+# Checkers need to distinguish a validated project pin with a legacy
+# plan from a rejected pin. Preserve the empty legacy result by default.
+INCLUDE_PINNED_ROOT=0
+if [ "${1:-}" = "--include-pinned-root" ]; then
+    INCLUDE_PINNED_ROOT=1
+    shift
+fi
 PLAN_ROOT="${1:-${PWD}/.planning}"
 
 # --- PWF_PLAN_ROOT: absolute plan-root binding (issue #212). ---
@@ -340,6 +347,7 @@ resolve_latest_dir() {
 # Count conservatively, just like injection: slug-valid live plan files.
 # The legacy root joins the count only when session isolation is armed.
 PLAN_AMBIGUOUS=0
+HAS_NAMED_PLAN=0
 if [ -z "${PLAN_ID:-}" ]; then
     PLAN_COUNT=0
     if [ -d "${PLAN_ROOT}/sessions" ] && [ -f "${PWF_ROOT_PIN:-.}/task_plan.md" ]; then
@@ -350,6 +358,7 @@ if [ -z "${PLAN_ID:-}" ]; then
         [ -L "$plan_candidate_dir" ] && continue
         [ -f "$plan_candidate" ] || continue
         slug_is_valid "${plan_candidate_dir##*/}" || continue
+        HAS_NAMED_PLAN=1
         PLAN_COUNT=$((PLAN_COUNT + 1))
         if [ "$PLAN_COUNT" -gt 1 ]; then PLAN_AMBIGUOUS=1; break; fi
     done
@@ -366,4 +375,10 @@ if [ -n "${PLAN_ID:-}" ]; then
 fi
 if resolve_from_active_file; then exit 0; fi
 if resolve_latest_dir; then exit 0; fi
+# A failed named selection must never silently become a legacy one.
+if [ "$INCLUDE_PINNED_ROOT" = "1" ] && [ -n "$PWF_ROOT_PIN" ] \
+    && [ "$HAS_NAMED_PLAN" = "0" ] && [ ! -e "$ACTIVE_FILE" ] && [ ! -L "$ACTIVE_FILE" ] \
+    && [ -f "$PWF_ROOT_PIN/task_plan.md" ]; then
+    printf '%s\n' "$PWF_ROOT_PIN"
+fi
 exit 0

@@ -3,7 +3,7 @@
 #        .\init-session.ps1 -PlanDir             # isolated plan with generated slug
 #        .\init-session.ps1 -Autonomous        # v3 autonomous mode (opt-in)
 #        .\init-session.ps1 -Gated             # v3 gated mode (opt-in, implies autonomous)
-# Templates: default, analytics
+# Templates: default, quick, analytics
 #
 # v3 modes (opt-in): -Autonomous / -Gated write a .mode marker next to the plan,
 # reset the .stop_blocks gate counter, clear stale gate markers, write a fresh
@@ -25,18 +25,21 @@ param(
     [string]$Template = "default",
     [switch]$PlanDir,
     [switch]$Autonomous,
-    [switch]$Gated
+    [switch]$Gated,
+    [switch]$Quick
 )
 
 function Show-InitSessionUsage {
     @"
 Usage: .\init-session.ps1 [-Template TYPE] [project-name]
+       .\init-session.ps1 -Quick [project-name]
        .\init-session.ps1 -PlanDir
        .\init-session.ps1 -Autonomous
        .\init-session.ps1 -Gated
 
 Options:
-  -Template TYPE   Use the default or analytics template.
+  -Template TYPE   Use the default, quick or analytics template.
+  -Quick           Plan and verify one outcome in one phase.
   -PlanDir         Create an isolated plan directory without a name.
   -Autonomous      Enable autonomous mode and plan attestation.
   -Gated           Enable autonomous mode with the completion gate.
@@ -163,8 +166,14 @@ function Format-AttestationFailureReason {
 }
 
 # Validate template
-if ($Template -ne "default" -and $Template -ne "analytics") {
-    Write-Host "Unknown template: $Template (available: default, analytics). Using default."
+if ($Quick) {
+    if ($Template -notin "default", "quick") {
+        [Console]::Error.WriteLine("Cannot combine -Quick with -Template $Template.")
+        exit 1
+    }
+    $Template = "quick"
+} elseif ($Template -notin "default", "quick", "analytics") {
+    Write-Host "Unknown template: $Template (available: default, quick, analytics). Using default."
     $Template = "default"
 }
 
@@ -225,6 +234,11 @@ if ($UsePlanDir) {
 }
 
 $TaskPlanPath = Join-Path $TargetDir "task_plan.md"
+# Quick mode must never attest an earlier task as the new outcome.
+if (-not $UsePlanDir -and $Template -eq "quick" -and $Mode -and (Test-Path -LiteralPath $TaskPlanPath)) {
+    [Console]::Error.WriteLine("Existing task_plan.md. Review it before attesting, or name a new quick plan.")
+    exit 1
+}
 $FindingsPath = Join-Path $TargetDir "findings.md"
 $ProgressPath = Join-Path $TargetDir "progress.md"
 if ($UsePlanDir) {
@@ -246,7 +260,30 @@ try {
 # Create task_plan.md if it doesn't exist
 if (-not (Test-Path -LiteralPath $TaskPlanPath)) {
     $AnalyticsPlan = Join-Path $TemplateDir "analytics_task_plan.md"
-    if ($Template -eq "analytics" -and (Test-Path $AnalyticsPlan)) {
+    if ($Template -eq "quick") {
+        @"
+# Task Plan
+
+## Goal
+[Requested result and boundaries]
+
+## Next Step
+[One safe action]
+
+## Current Phase
+Phase 1
+
+## Phases
+
+### Phase 1: Deliver and verify
+- [ ] [One measurable outcome]
+- Expected evidence: [Check and required result]
+- **Status:** in_progress
+
+## Follow-up
+[What remains, if anything]
+"@ | Out-File -LiteralPath $TaskPlanPath -Encoding UTF8 -ErrorAction Stop
+    } elseif ($Template -eq "analytics" -and (Test-Path $AnalyticsPlan)) {
         Copy-Item -LiteralPath $AnalyticsPlan -Destination $TaskPlanPath -ErrorAction Stop
     } else {
         @"
@@ -306,7 +343,13 @@ Phase 1
 # Create findings.md if it doesn't exist
 if (-not (Test-Path -LiteralPath $FindingsPath)) {
     $AnalyticsFindings = Join-Path $TemplateDir "analytics_findings.md"
-    if ($Template -eq "analytics" -and (Test-Path $AnalyticsFindings)) {
+    if ($Template -eq "quick") {
+        @"
+# Findings & Decisions
+
+[Record constraints, decisions and sources.]
+"@ | Out-File -LiteralPath $FindingsPath -Encoding UTF8 -ErrorAction Stop
+    } elseif ($Template -eq "analytics" -and (Test-Path $AnalyticsFindings)) {
         Copy-Item -LiteralPath $AnalyticsFindings -Destination $FindingsPath -ErrorAction Stop
     } else {
         @"
@@ -337,7 +380,16 @@ if (-not (Test-Path -LiteralPath $FindingsPath)) {
 
 # Create progress.md if it doesn't exist
 if (-not (Test-Path -LiteralPath $ProgressPath)) {
-    if ($Template -eq "analytics") {
+    $CheckpointGuidance = 'After a correction, phase change, error, check or handoff, append one checkpoint line at the end. Include current scope, superseded actions, outcome, tested inputs, latest result, evidence source and next action.'
+    if ($Template -eq "quick") {
+        @"
+# Progress Log
+
+## Session: $DATE
+
+$CheckpointGuidance
+"@ | Out-File -LiteralPath $ProgressPath -Encoding UTF8 -ErrorAction Stop
+    } elseif ($Template -eq "analytics") {
         @"
 # Progress Log
 
@@ -357,6 +409,8 @@ if (-not (Test-Path -LiteralPath $ProgressPath)) {
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+$CheckpointGuidance
 "@ | Out-File -LiteralPath $ProgressPath -Encoding UTF8 -ErrorAction Stop
     } else {
         @"
@@ -378,6 +432,8 @@ if (-not (Test-Path -LiteralPath $ProgressPath)) {
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+$CheckpointGuidance
 "@ | Out-File -LiteralPath $ProgressPath -Encoding UTF8 -ErrorAction Stop
     }
     Write-Host "Created $ProgressDisplay"

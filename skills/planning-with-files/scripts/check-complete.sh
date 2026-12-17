@@ -61,7 +61,7 @@ else
     RESOLVER="${SCRIPT_DIR}/resolve-plan-dir.sh"
     RESOLVED_DIR=""
     if [ -f "${RESOLVER}" ]; then
-        RESOLVED_DIR="$(sh "${RESOLVER}" 2>/dev/null)"
+        RESOLVED_DIR="$(sh "${RESOLVER}" --include-pinned-root 2>/dev/null)"
         if [ -z "$RESOLVED_DIR" ] && [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
             [ "$VALIDATE" -eq 1 ] && { echo "[planning-with-files] Plan format invalid: select one plan before validation." >&2; exit 1; }
             exit 0
@@ -269,7 +269,7 @@ advisory_report() {
         echo "[planning-with-files] Plan format or read error: phase completion unavailable."
     elif [ "$COMPLETE" -eq "$TOTAL" ] && [ "$TOTAL" -gt 0 ]; then
         [ "$GATE" -eq 1 ] && return 0
-        echo "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). If the user has additional work, add new phases to task_plan.md before starting."
+        echo "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). Phase count only. Verify each deliverable against current evidence. If the user has additional work, add new phases to task_plan.md before starting."
     else
         echo "[planning-with-files] Task in progress ($COMPLETE/$TOTAL phases complete). Update progress.md before stopping."
         if [ "$UNCHECKED_PHASE" -eq 1 ]; then

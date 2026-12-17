@@ -1,15 +1,95 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Check if all phases in task_plan.md are complete
-# Always exits 0 — uses stdout for status reporting
-# Used by Stop hook to report task completion status
+# Default invocation: advisory echo, always exits 0 (Stop hook status report).
+# With --phase-counts: read-only numeric report for adapters (total complete).
+# With --validate: read-only creation check; exits 1 for an untrackable plan.
+# With --gate: deliberate completion gate, opt-in per plan via <plan-dir>/.mode.
+# Used by Stop hook to report task completion status.
+#
+# Plan-file resolution (v2.40+):
+#   1. $1 (explicit path) — first non-flag positional argument
+#   2. resolve-plan-dir.sh: $PLAN_ID env → .planning/.active_plan → newest mtime
+#   3. Legacy ./task_plan.md
+#
+# This restores slug-mode parity: the Stop hook and any caller invoking with
+# zero args now respects the active plan dir instead of silently defaulting to
+# the legacy root path.
+#
+# Gate mode (v3, --gate flag):
+#   The gate is OFF unless ALL of these hold (design "Gate decision table"):
+#     1. <plan-dir>/.mode exists and contains "gate" (explicit opt-in)
+#     2. an in_progress phase exists (not merely complete<total)
+#     3. the Stop hook input JSON on stdin does not set stop_hook_active=true
+#     4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
+#     5. phase status counts, progress.md, or worker ledgers changed since the last block
+#   When all hold, it emits a single-line block-decision JSON on stdout and
+#   exits 0. Otherwise it reports incomplete plans and exits 0; completed
+#   plans stay silent in --gate mode, including legacy plans without .mode.
+#   Without --gate, the explicit advisory report is unchanged.
+#
+# Stdin handling: the Claude Code Stop hook pipes a JSON payload on stdin. To
+# avoid hanging when nothing is piped, stdin is read ONLY when fd 0 is not a
+# TTY ([ -t 0 ]). Hook-piped input is EOF-terminated, so the read returns; an
+# interactive terminal (TTY) is skipped entirely. No data on stdin is treated
+# as stop_hook_active=false.
 
-# issue #195: per-invocation opt-out (PLANNING_DISABLED=1) for one-shot/CI
-# sessions that share a cwd with a plan but never opted into it.
-[ "${PLANNING_DISABLED:-}" = "1" ] && exit 0
+GATE=0
+VALIDATE=0
+PHASE_COUNTS_ONLY=0
+PLAN_FILE=""
+for _arg in "$@"; do
+    case "$_arg" in
+        --gate) GATE=1 ;;
+        --phase-counts) PHASE_COUNTS_ONLY=1 ;;
+        --validate) VALIDATE=1 ;;
+        *)
+            if [ -z "$PLAN_FILE" ]; then
+                PLAN_FILE="$_arg"
+            fi
+            ;;
+    esac
+done
 
-PLAN_FILE="${1:-task_plan.md}"
+# Hook opt-out does not turn an explicitly requested format check into success.
+[ "${PLANNING_DISABLED:-}" = "1" ] && [ "$VALIDATE" -eq 0 ] && exit 0
+
+PLAN_DIR=""
+if [ -n "${PLAN_FILE}" ]; then
+    PLAN_DIR="$(dirname "${PLAN_FILE}")"
+else
+    SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd 2>/dev/null)" || SCRIPT_DIR="."
+    RESOLVER="${SCRIPT_DIR}/resolve-plan-dir.sh"
+    RESOLVED_DIR=""
+    if [ -f "${RESOLVER}" ]; then
+        RESOLVED_DIR="$(sh "${RESOLVER}" --include-pinned-root 2>/dev/null)"
+        if [ -z "$RESOLVED_DIR" ] && [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
+            [ "$VALIDATE" -eq 1 ] && { echo "[planning-with-files] Plan format invalid: select one plan before validation." >&2; exit 1; }
+            exit 0
+        fi
+    fi
+    if [ -n "${RESOLVED_DIR}" ] && [ -f "${RESOLVED_DIR}/task_plan.md" ]; then
+        PLAN_FILE="${RESOLVED_DIR}/task_plan.md"
+        PLAN_DIR="${RESOLVED_DIR}"
+    elif [ -n "${PLAN_ID:-}" ] || [ -n "${PWF_PLAN_ROOT:-}" ]; then
+        # Explicit selectors are bindings, not hints (issue #237). The shared
+        # resolver rejected one, so the legacy cwd fallback below must not run:
+        # answering a mistyped pin with the ROOT plan's completion state is the
+        # same wrong-plan harm the binding removes, and here it would decide
+        # whether an autonomous run is allowed to stop.
+        [ "$PHASE_COUNTS_ONLY" -eq 1 ] && exit 0
+        echo "[planning-with-files] An explicit PLAN_ID or PWF_PLAN_ROOT did not resolve to a plan; no completion state was read and no other plan was substituted."
+        exit "$VALIDATE"
+    else
+        PLAN_FILE="task_plan.md"
+        PLAN_DIR="."
+    fi
+fi
 
 if [ ! -f "$PLAN_FILE" ]; then
+    [ "$VALIDATE" -eq 1 ] && { echo "[planning-with-files] Plan format invalid: task_plan.md was not found." >&2; exit 1; }
+    # Automatic gate checks have nothing to report without a plan (header:
+    # "plans stay silent in --gate mode"); the explicit report keeps its notice.
+    if [ "$GATE" -eq 1 ] || [ "$PHASE_COUNTS_ONLY" -eq 1 ]; then exit 0; fi
     echo "[planning-with-files] No task_plan.md found — no active planning session."
     exit 0
 fi
@@ -20,15 +100,20 @@ PLAN_COUNTS=$(LC_ALL=C awk '
             if (in_phase) {
                 if (status_count != 1) invalid = 1
                 else {
-                    if (phase_status == "complete" && has_open_task) has_active_status = 1
-                    else if (phase_status != "in_progress") counts[phase_status]++
+                    if (phase_status == "complete" && has_open_item) {
+                        has_active_status = 1
+                        unchecked_phase = 1
+                    } else if (phase_status != "in_progress") counts[phase_status]++
                 }
                 if (has_active_status) {
                     counts["in_progress"]++
-                    if (active_heading == "") active_heading = heading
+                    if (active_heading == "") {
+                        active_heading = heading
+                        active_has_open_item = (status_count == 1 && phase_status == "complete" && has_open_item)
+                    }
                 }
             }
-            in_phase = 0; status_count = 0; phase_status = ""; has_active_status = 0; has_open_task = 0
+            in_phase = 0; status_count = 0; phase_status = ""; has_active_status = 0; has_open_item = 0
         }
         # Mask inline HTML comments while preserving offsets for the phase writer.
         function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
@@ -142,30 +227,268 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         }
         !/^ ? ? ?### Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
         in_phase {
-            if (open_task) has_open_task = 1
             read_status($0)
+            if (open_task) has_open_item = 1
         }
         END {
             finish_phase()
-            printf "%d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), active_heading
+            printf "%d %d %d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), unchecked_phase, active_has_open_item, active_heading
         }
-    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1"
-read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN <<EOF
+    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1 0 0"
+read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN UNCHECKED_PHASE ACTIVE_HAS_OPEN_ITEM <<EOF
 $PLAN_COUNTS
 EOF
 
-# Report status (always exit 0 — incomplete task is a normal state)
-if [ "$UNKNOWN" -ne 0 ]; then
-    echo "[planning-with-files] Plan format or read error: phase completion unavailable."
-elif [ "$COMPLETE" -eq "$TOTAL" ] && [ "$TOTAL" -gt 0 ]; then
-    echo "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). If the user has additional work, add new phases to task_plan.md before starting."
-else
-    echo "[planning-with-files] Task in progress ($COMPLETE/$TOTAL phases complete). Update progress.md before stopping."
-    if [ "$IN_PROGRESS" -gt 0 ]; then
-        echo "[planning-with-files] $IN_PROGRESS phase(s) still in progress."
+if [ "$PHASE_COUNTS_ONLY" -eq 1 ]; then
+    if [ "$TOTAL" -gt 0 ] && [ "$UNKNOWN" -eq 0 ] && [ "$INVALID" -eq 0 ]; then
+        printf '%d %d\n' "$TOTAL" "$COMPLETE"
     fi
-    if [ "$PENDING" -gt 0 ]; then
-        echo "[planning-with-files] $PENDING phase(s) pending."
-    fi
+    exit 0
 fi
+
+if [ "$VALIDATE" -eq 1 ]; then
+    if [ "$TOTAL" -eq 0 ] || [ "$INVALID" -ne 0 ] || [ "$UNKNOWN" -ne 0 ]; then
+        echo "[planning-with-files] Plan format invalid: use ### Phase headings with exactly one native status per phase."
+        exit 1
+    fi
+    printf '[planning-with-files] Plan format valid (%d phases).\n' "$TOTAL"
+    exit 0
+fi
+
+# issue #191: no "### Phase" headings -> not a phase-structured plan. Report
+# nothing rather than a false "0/0 phases complete" status. With TOTAL=0 the
+# gate can never legitimately block (IN_PROGRESS is also 0), so exit is safe.
+if [ "$TOTAL" -eq 0 ] && [ "$UNKNOWN" -eq 0 ]; then
+    exit 0
+fi
+
+# Explicit status reports retain completion text. Automatic gate checks have
+# nothing to report on success; keep evaluating all gate guards before here.
+advisory_report() {
+    if [ "$UNKNOWN" -ne 0 ]; then
+        echo "[planning-with-files] Plan format or read error: phase completion unavailable."
+    elif [ "$COMPLETE" -eq "$TOTAL" ] && [ "$TOTAL" -gt 0 ]; then
+        [ "$GATE" -eq 1 ] && return 0
+        echo "[planning-with-files] ALL PHASES COMPLETE ($COMPLETE/$TOTAL). Phase count only. Verify each deliverable against current evidence. If the user has additional work, add new phases to task_plan.md before starting."
+    else
+        echo "[planning-with-files] Task in progress ($COMPLETE/$TOTAL phases complete). Update progress.md before stopping."
+        if [ "$UNCHECKED_PHASE" -eq 1 ]; then
+            echo "[planning-with-files] A phase marked complete still has unchecked checklist items. Verify the remaining work or update the phase status."
+        fi
+        if [ "$IN_PROGRESS" -gt 0 ]; then
+            echo "[planning-with-files] $IN_PROGRESS phase(s) still in progress."
+        fi
+        if [ "$PENDING" -gt 0 ]; then
+            echo "[planning-with-files] $PENDING phase(s) pending."
+        fi
+    fi
+}
+
+# ---- Default (advisory) path: byte-equivalent to v2.43 ----
+if [ "$GATE" -ne 1 ]; then
+    advisory_report
+    exit 0
+fi
+
+# ---- Gate path (--gate). Resolves to advisory unless every guard says block. ----
+
+# Guard 1: gated mode. A .mode file must contain "gate". Absent or other
+# content means advisory mode (legacy behavior preserved).
+#
+# The project's root .mode is a FLOOR, not a default that slug scope replaces
+# (issue #238). Reading only <plan-dir>/.mode let a slug plan with no .mode
+# drop a project-committed gate, the same way it dropped the attestation
+# requirement in inject-plan.sh. "gate" from EITHER file arms the gate; a slug
+# may raise strictness, never lower it. In root scope PLAN_DIR already IS the
+# project root, so the second source stays empty and behavior is unchanged.
+MODE_FILE="${PLAN_DIR}/.mode"
+ROOT_MODE_FILE=""
+_root_for_mode="${PWF_PLAN_ROOT:-.}"
+if [ "${PLAN_DIR}" != "${_root_for_mode}" ] && [ "${PLAN_DIR}" != "." ]; then
+    ROOT_MODE_FILE="${_root_for_mode}/.mode"
+fi
+GATED=0
+if [ -f "${MODE_FILE}" ] && grep -q "gate" "${MODE_FILE}" 2>/dev/null; then
+    GATED=1
+fi
+if [ "${GATED}" -eq 0 ] && [ -n "${ROOT_MODE_FILE}" ] && [ -f "${ROOT_MODE_FILE}" ] \
+    && grep -q "gate" "${ROOT_MODE_FILE}" 2>/dev/null; then
+    GATED=1
+fi
+if [ "${GATED}" -eq 0 ]; then
+    advisory_report
+    exit 0
+fi
+
+# Guard 3: stop_hook_active. Read the Stop hook JSON from stdin only when fd 0
+# is not a TTY (see header). A true value means we are already inside a forced
+# continuation; allow the stop to avoid runaway recursion.
+STDIN_JSON=""
+if [ ! -t 0 ]; then
+    STDIN_JSON="$(cat 2>/dev/null)"
+fi
+# Anchor on the VALUE: "stop_hook_active" immediately followed (allowing
+# whitespace and the colon) by true. A bare glob like *stop_hook_active*true*
+# false-positives on '{"stop_hook_active": false, "other": true}', which would
+# silently disable the gate. Newlines are collapsed so the match works whether
+# the payload is pretty-printed or single-line.
+STOP_HOOK_ACTIVE="$(
+    printf '%s' "${STDIN_JSON}" \
+        | tr '\n' ' ' \
+        | sed -n 's/.*"stop_hook_active"[[:space:]]*:[[:space:]]*true.*/FOUND/p'
+)"
+if [ "${STOP_HOOK_ACTIVE}" = "FOUND" ]; then
+    advisory_report
+    exit 0
+fi
+
+# Guard 2: an in_progress phase must exist. Merely complete<total is a normal
+# state and must NOT block (issue #178 lesson).
+if [ "$IN_PROGRESS" -le 0 ]; then
+    advisory_report
+    exit 0
+fi
+
+CAP="${PWF_GATE_CAP:-20}"
+case "${CAP}" in
+    ''|*[!0-9]*) CAP=20 ;;
+esac
+[ "${CAP}" -ge 0 ] 2>/dev/null || CAP=20
+if [ "${CAP}" -eq 0 ]; then
+    advisory_report
+    exit 0
+fi
+
+gate_state_unavailable() {
+    advisory_report
+    echo "[planning-with-files] gate state unavailable -- allowing stop."
+    exit 0
+}
+
+safe_gate_state() {
+    [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }
+}
+
+read_gate_state() {
+    safe_gate_state "$1" || return 1
+    [ ! -f "$1" ] || cat "$1" 2>/dev/null
+}
+
+write_gate_state() (
+    safe_gate_state "$1" || exit 1
+    _temp="$(mktemp "$1.XXXXXX")" || exit 1
+    trap 'rm -f "$_temp"' EXIT
+    printf '%s\n' "$2" > "$_temp" || exit 1
+    chmod =rw "$_temp" 2>/dev/null || true
+    safe_gate_state "$1" && mv -f "$_temp" "$1"
+) 2>/dev/null
+
+gate_line_count() {
+    [ ! -L "$1" ] && [ -f "$1" ] || { printf '0'; return; }
+    LC_ALL=C awk 'END { print NR + 0 }' 2>/dev/null < "$1" || printf '0'
+}
+
+BLOCKS_FILE="${PLAN_DIR}/.stop_blocks"
+COMPLETE_FILE="${PLAN_DIR}/.gate_last_complete"
+MARKER_FILE="${PLAN_DIR}/.gate_last_progress"
+
+# Sidecars are shared with PowerShell. Accept CRLF from earlier initializers.
+CR="$(printf '\r')"
+BLOCKS="$(read_gate_state "${BLOCKS_FILE}")" || gate_state_unavailable
+BLOCKS="${BLOCKS%"${CR}"}"
+case "${BLOCKS}" in
+    ''|*[!0-9]*) BLOCKS=0 ;;
+esac
+# POSIX arithmetic treats a leading zero as octal.
+while [ "${BLOCKS#0}" != "${BLOCKS}" ]; do BLOCKS="${BLOCKS#0}"; done
+BLOCKS="${BLOCKS:-0}"
+[ "${BLOCKS}" -ge 0 ] 2>/dev/null || gate_state_unavailable
+
+MARKER_PREV="$(read_gate_state "${MARKER_FILE}")" || gate_state_unavailable
+MARKER_PREV="${MARKER_PREV%"${CR}"}"
+case "${MARKER_PREV}" in *[!0-9|]*) MARKER_PREV="" ;; esac
+
+COMPLETE_PREV="$(read_gate_state "${COMPLETE_FILE}")" || gate_state_unavailable
+COMPLETE_PREV="${COMPLETE_PREV%"${CR}"}"
+case "${COMPLETE_PREV}" in
+    ''|*[!0-9]*) COMPLETE_PREV="" ;;
+esac
+# Preserve existing budgets on upgrade or reopening. At the cap, still record
+# a lower count so recompleting a reopened phase earns a new budget.
+if [ "${COMPLETE}" != "${COMPLETE_PREV}" ]; then
+    if [ -n "${COMPLETE_PREV}" ] && [ "${COMPLETE}" -gt "${COMPLETE_PREV}" ] 2>/dev/null; then
+        write_gate_state "${BLOCKS_FILE}" 0 || gate_state_unavailable
+        BLOCKS=0
+    fi
+    write_gate_state "${COMPLETE_FILE}" "${COMPLETE}" || gate_state_unavailable
+fi
+
+PROGRESS_LINES="$(gate_line_count "${PLAN_DIR}/progress.md")"
+LEDGER_NOW=0
+for LEDGER in "${PLAN_DIR}"/ledger-*.jsonl; do
+    LEDGER_NOW=$((LEDGER_NOW + $(gate_line_count "${LEDGER}")))
+done
+PROGRESS_NOW="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_NOW}"
+if [ "${BLOCKS}" -gt 0 ] &&
+    ! printf '%s\n' "${MARKER_PREV}" | grep -Eq '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$'; then
+    # Older versions recorded only worker ledger lines. Treat the other fields
+    # as unchanged on this check and establish a baseline for subsequent ones.
+    LEDGER_PREV="$(read_gate_state "${PLAN_DIR}/.gate_last_ledger" || true)"
+    LEDGER_PREV="${LEDGER_PREV%"${CR}"}"
+    case "${LEDGER_PREV}" in
+        ''|*[!0-9]*) LEDGER_PREV=0 ;;
+    esac
+    MARKER_PREV="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_PREV}"
+    write_gate_state "${MARKER_FILE}" "${MARKER_PREV}" || gate_state_unavailable
+fi
+
+# Guard 4: block-count cap.
+if [ "${BLOCKS}" -ge "${CAP}" ]; then
+    advisory_report
+    echo "[planning-with-files] gate cap reached ($BLOCKS/$CAP) — allowing stop."
+    exit 0
+fi
+
+# Guard 5: stall detection.
+if [ "${BLOCKS}" -gt 0 ] && [ "${PROGRESS_NOW}" = "${MARKER_PREV}" ]; then
+    advisory_report
+    echo "[planning-with-files] no progress since last gate block — allowing stop."
+    exit 0
+fi
+
+# All guards passed: block the stop.
+# json_escape: escape a string for safe inclusion in a JSON string literal.
+# Escapes backslash and double-quote, then neutralizes every bare control
+# character JSON forbids (0x01-0x1F) by mapping it to a space. A phase heading
+# may carry a literal tab or other control byte; left raw it produces invalid
+# JSON ("Bad control character in string literal") that the Stop hook rejects.
+json_escape() {
+    printf "%s" "$1" \
+        | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' \
+        | tr '\001-\037' ' '
+}
+
+# first_in_progress_phase: heading text of the first phase whose Status is
+# in_progress. Reads the plan top-to-bottom, remembers the most recent
+# "### " heading, and prints it (with the "### " prefix stripped) at the first
+# in_progress status line. Plain text only — no plan body beyond the heading.
+first_in_progress_phase() {
+    printf '%s\n' "$PLAN_COUNTS" | sed -n '2s/^ *### //p'
+}
+
+PHASE_NAME="$(first_in_progress_phase)"
+if [ -z "${PHASE_NAME}" ]; then
+    PHASE_NAME="unknown phase"
+fi
+PHASE_ESCAPED="$(json_escape "${PHASE_NAME}")"
+
+PHASE_STATE="is in_progress"
+[ "$ACTIVE_HAS_OPEN_ITEM" -eq 1 ] && PHASE_STATE="has unchecked checklist items"
+
+NEW_BLOCKS=$((BLOCKS + 1))
+write_gate_state "${MARKER_FILE}" "${PROGRESS_NOW}" &&
+    write_gate_state "${BLOCKS_FILE}" "${NEW_BLOCKS}" || gate_state_unavailable
+
+printf '{"decision":"block","reason":"[planning-with-files] Gated plan incomplete: phase '\''%s'\'' %s (%s/%s complete, gate block %s/%s). Finish or update the plan, then stop."}\n' \
+    "${PHASE_ESCAPED}" "${PHASE_STATE}" "${COMPLETE}" "${TOTAL}" "${NEW_BLOCKS}" "${CAP}"
 exit 0

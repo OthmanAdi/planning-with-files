@@ -3,6 +3,7 @@
 #
 # Usage:
 #   ./init-session.sh                              # legacy: root-level task_plan.md, findings.md, progress.md
+#   ./init-session.sh --quick "Review"            # one phase for one verifiable outcome
 #   ./init-session.sh [--template TYPE]            # legacy with template choice
 #   ./init-session.sh "Backend Refactor"           # slug mode: .planning/<date>-backend-refactor/
 #   ./init-session.sh --plan-dir                   # slug mode with auto-generated untitled-<short> name
@@ -32,7 +33,8 @@ Usage: init-session.sh [OPTIONS] [PROJECT NAME]
 Initialize task_plan.md, findings.md, and progress.md for a planning session.
 
 Options:
-  -t, --template TYPE  Use the default or analytics template.
+  -t, --template TYPE  Use the default, quick or analytics template.
+      --quick          Plan and verify one outcome in one phase.
       --plan-dir       Create an isolated plan directory without a name.
       --autonomous     Enable autonomous mode and plan attestation.
       --gated          Enable autonomous mode with the completion gate.
@@ -41,6 +43,7 @@ EOF
 }
 
 TEMPLATE="default"
+QUICK=0
 PROJECT_NAME=""
 USE_PLAN_DIR=0
 MODE=""
@@ -50,6 +53,10 @@ while [ $# -gt 0 ]; do
         --template|-t)
             TEMPLATE="$2"
             shift 2
+            ;;
+        --quick)
+            QUICK=1
+            shift
             ;;
         --plan-dir)
             USE_PLAN_DIR=1
@@ -94,8 +101,14 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 SKILL_ROOT="$(dirname "$SCRIPT_DIR")"
 TEMPLATE_DIR="$SKILL_ROOT/templates"
 
-if [ "$TEMPLATE" != "default" ] && [ "$TEMPLATE" != "analytics" ]; then
-    echo "Unknown template: $TEMPLATE (available: default, analytics). Using default."
+if [ "$QUICK" -eq 1 ]; then
+    if [ "$TEMPLATE" != "default" ] && [ "$TEMPLATE" != "quick" ]; then
+        echo "Cannot combine --quick with --template $TEMPLATE." >&2
+        exit 1
+    fi
+    TEMPLATE="quick"
+elif [ "$TEMPLATE" != "default" ] && [ "$TEMPLATE" != "analytics" ] && [ "$TEMPLATE" != "quick" ]; then
+    echo "Unknown template: $TEMPLATE (available: default, quick, analytics). Using default."
     TEMPLATE="default"
 fi
 
@@ -361,6 +374,31 @@ print_v3_mode_status() {
     fi
 }
 
+write_quick_task_plan() {
+    cat > "$1" << 'EOF'
+# Task Plan
+
+## Goal
+[Requested result and boundaries]
+
+## Next Step
+[One safe action]
+
+## Current Phase
+Phase 1
+
+## Phases
+
+### Phase 1: Deliver and verify
+- [ ] [One measurable outcome]
+- Expected evidence: [Check and required result]
+- **Status:** in_progress
+
+## Follow-up
+[What remains, if anything]
+EOF
+}
+
 write_default_task_plan() {
     cat > "$1" << 'EOF'
 # Task Plan: [Brief Description]
@@ -435,6 +473,8 @@ write_default_findings() {
 EOF
 }
 
+CHECKPOINT_GUIDANCE='After a correction, phase change, error, check or handoff, append one checkpoint line at the end. Include current scope, superseded actions, outcome, tested inputs, latest result, evidence source and next action.'
+
 write_default_progress() {
     local date_value="$1"
     local target="$2"
@@ -457,6 +497,8 @@ write_default_progress() {
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+$CHECKPOINT_GUIDANCE
 EOF
 }
 
@@ -482,6 +524,8 @@ write_analytics_progress() {
 ### Errors
 | Error | Resolution |
 |-------|------------|
+
+$CHECKPOINT_GUIDANCE
 EOF
 }
 
@@ -507,7 +551,9 @@ create_files_in() (
     done
 
     if [ ! -f "$plan_path" ]; then
-        if [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_task_plan.md" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            write_quick_task_plan "$plan_path"
+        elif [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_task_plan.md" ]; then
             copy_template "$TEMPLATE_DIR/analytics_task_plan.md" "$plan_path"
         else
             write_default_task_plan "$plan_path"
@@ -518,7 +564,13 @@ create_files_in() (
     fi
 
     if [ ! -f "$findings_path" ]; then
-        if [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_findings.md" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            cat > "$findings_path" << 'EOF'
+# Findings & Decisions
+
+[Record constraints, decisions and sources.]
+EOF
+        elif [ "$TEMPLATE" = "analytics" ] && [ -f "$TEMPLATE_DIR/analytics_findings.md" ]; then
             copy_template "$TEMPLATE_DIR/analytics_findings.md" "$findings_path"
         else
             write_default_findings "$findings_path"
@@ -529,7 +581,15 @@ create_files_in() (
     fi
 
     if [ ! -f "$progress_path" ]; then
-        if [ "$TEMPLATE" = "analytics" ]; then
+        if [ "$TEMPLATE" = "quick" ]; then
+            cat > "$progress_path" << EOF
+# Progress Log
+
+## Session: $DATE
+
+$CHECKPOINT_GUIDANCE
+EOF
+        elif [ "$TEMPLATE" = "analytics" ]; then
             write_analytics_progress "$DATE" "$progress_path"
         else
             write_default_progress "$DATE" "$progress_path"
@@ -712,6 +772,11 @@ if [ "$SLUG_MODE" -eq 1 ]; then
         print_v3_mode_status "$staged_plan"
     fi
 else
+    # Quick mode must never attest an earlier task as the new outcome.
+    if [ "$TEMPLATE" = "quick" ] && [ -n "$MODE" ] && [ -e task_plan.md ]; then
+        echo "Existing task_plan.md. Review it before attesting, or name a new quick plan." >&2
+        exit 1
+    fi
     PROJECT_NAME="${PROJECT_NAME:-project}"
     echo "Initializing planning files for: $PROJECT_NAME (template: $TEMPLATE)"
     create_files_in "$(pwd)"

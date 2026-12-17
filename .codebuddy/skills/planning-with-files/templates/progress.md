@@ -55,4 +55,4 @@ Use this table when resuming to confirm the current phase, destination, goal, fi
 
 ---
 
-*Update this file after completing a phase, running validation, or encountering an error.*
+After a correction, phase change, error, check or handoff, append one checkpoint line at the end. Include current scope, superseded actions, outcome, tested inputs, latest result, evidence source and next action.

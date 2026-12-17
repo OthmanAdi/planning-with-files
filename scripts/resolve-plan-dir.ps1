@@ -14,7 +14,10 @@
 
 param(
     [string]$PlanRoot = (Join-Path (Get-Location) ".planning"),
-    [switch]$CheckAmbiguity
+    [switch]$CheckAmbiguity,
+    # Preserve the empty legacy result by default. Checkers opt in so
+    # a validated project pin is distinct from a rejected selector.
+    [switch]$IncludePinnedRoot
 )
 
 $projectRoot = (Get-Location).Path
@@ -179,6 +182,7 @@ $activeFile = Join-Path $PlanRoot ".active_plan"
 # The optional probe distinguishes ambiguity from a legacy-root fallback.
 # Multiple named plans require PLAN_ID even without a sessions directory.
 $planCount = 0
+$hasNamedPlan = $false
 if (-not $env:PLAN_ID) {
     if ((Test-Path -LiteralPath (Join-Path $PlanRoot "sessions") -PathType Container) -and
         (Test-Path -LiteralPath (Join-Path $projectRoot "task_plan.md") -PathType Leaf)) {
@@ -192,6 +196,7 @@ if (-not $env:PLAN_ID) {
             if (Test-LinkedDirectory $entry) { continue }
             if ((Test-ValidSlug $entry.Name) -and
                 (Test-Path -LiteralPath (Join-Path $entry.FullName "task_plan.md") -PathType Leaf)) {
+                $hasNamedPlan = $true
                 $planCount++
                 if ($planCount -gt 1) { break }
             }
@@ -253,7 +258,13 @@ if (Test-Path -LiteralPath $PlanRoot -PathType Container) {
         Select-Object -First 1
     if ($latest) {
         Write-Output $latest.FullName
+        exit 0
     }
 }
 
+# A failed named selection must never silently become a legacy one.
+if ($IncludePinnedRoot -and $env:PWF_PLAN_ROOT -and -not $hasNamedPlan -and -not $activeItem -and
+    (Test-Path -LiteralPath (Join-Path $projectRoot "task_plan.md") -PathType Leaf)) {
+    Write-Output $projectRoot
+}
 exit 0
