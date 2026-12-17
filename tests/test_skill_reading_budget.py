@@ -44,3 +44,13 @@ def test_skill_body_stays_within_reading_budget(relative):
         "Refresh `## Next Step`",
     ):
         assert marker in beginning, f"{relative}: {marker!r} is missing from the first 900 words"
+
+
+@pytest.mark.parametrize("relative", SKILLS)
+def test_three_file_loop_precedes_optional_verification(relative):
+    body = (ROOT / relative).read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    opening = " ".join(body.split()[:260])
+    for name in ("task_plan.md", "findings.md", "progress.md", "Next Step"):
+        assert name in opening
+    assert "verify-plan.py" not in opening
+    assert "unresolved" in body

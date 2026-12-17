@@ -33,12 +33,25 @@ metadata:
 
 # Planning with Files
 
-For a trivial lookup or edit, work directly. For a requested quick plan, give the steps in chat unless the user wants it saved. For one saved outcome, add `--quick` (PowerShell `-Quick`) to the initializer below. Keep one phase, one acceptance check and one next step. Use a full plan for dependencies, uncertain work or handoffs, even in one file.
+Work directly on simple requests. Give quick plans in chat unless the user wants one saved. For one saved outcome use `--quick` (PowerShell `-Quick`) with one phase and one check. Use a full plan for dependencies, uncertainty or handoffs.
 
-## Start, resume, or check status
+## Keep the work on course
 
-- **Start or resume.** Use the Claude plugin's `/planning-with-files:plan` (aliases `/pwf` and `/start`) when available, or follow the steps below from the installed skill. Resolve and reuse the assigned plan first. Create files only for a new task.
-- **Check status.** Use the Claude plugin's `/planning-with-files:status`, Pi's `/plan-status` with the extension, or the installed `check-complete` helper with the selected plan's absolute path. Read its output for phase progress and unfinished items. An advisory exit code of zero alone says nothing about completion. Status is read-only. Report a missing plan without creating one.
+1. **Plan.** Select the assigned task before opening files. In `task_plan.md` keep the goal, constraints, phases and one current `## Next Step`. Give each promised result a concrete example you can check. Reuse an existing plan.
+2. **Work.** Before a major decision or resume, re-read the plan. Compare it with the latest user directions and the actual work. Check what already exists before rebuilding it or calling it missing.
+3. **Save.** Put durable discoveries in `findings.md` while the source is available. Append what changed, the latest check and the next action to `progress.md`. Update the phase and next step together. Keep the notes short enough to use after a reset.
+
+## When a request changes
+
+Keep the original goal. Apply later corrections in order, replacing only the conflicting details. Never restore an old rule just because it still appears in the plan or a test. Preserve work and constraints the user did not change.
+
+For a new request, record **one decision** in the existing notes before moving on.
+
+- **Accepted.** Add the observable result and its check to the relevant phase. A compatible addition can preserve existing behavior. Do not invent a ban.
+- **Deferred.** Name the actual conflicting constraint or the user's decision to defer it.
+- **Unresolved.** Record the question and hold the affected claim. Ask only if the answer changes what you should deliver.
+
+Then return to the original task. Before a handoff, reconcile each decision with what actually works. A remembered change can still be unimplemented.
 
 ## Safety and consent
 
@@ -50,23 +63,21 @@ Report an attestation mismatch or a required missing digest before relying on th
 
 ## Select one plan before reading or writing
 
-1. Use the installed `scripts/resolve-plan-dir.sh` or `scripts/resolve-plan-dir.ps1`. If `PWF_PLAN_ROOT` is set, validate it as an absolute, existing project root. Otherwise use the current project directory. A rejected root pin or a non-empty `PLAN_ID` that resolves to nothing ends recovery. Correct the pin before reading or changing any plan.
-2. With no `PLAN_ID`, probe using `--check-ambiguity` (PowerShell `-CheckAmbiguity`). If it prints `PWF_PLAN_AMBIGUOUS_V1`, stop and get a task-specific `PLAN_ID`. A directory printed by the regular resolver selects that task. Use root files only for unambiguous legacy work in the validated root, with no named plan or explicit plan ID. If selection is uncertain, report it and preserve the files.
-3. Read the selected `task_plan.md` for goal, current phase and next action, `progress.md` for the last result, and `findings.md` for research. Inspect actual changes, including staged, untracked and committed work where applicable. A root decoy cannot override a selected named plan. Resolve paths from the selected directory even when the shell runs elsewhere.
+1. Run the installed `scripts/resolve-plan-dir.sh` or `scripts/resolve-plan-dir.ps1` from the project. Validate `PWF_PLAN_ROOT` as an absolute existing project root if set. Stop on an invalid root or unresolved explicit `PLAN_ID`. Never substitute another task.
+2. With no `PLAN_ID`, probe using `--check-ambiguity` (PowerShell `-CheckAmbiguity`). If it prints `PWF_PLAN_AMBIGUOUS_V1`, stop and get a task-specific `PLAN_ID`. Use the directory printed by the regular resolver. Only fall back to unambiguous legacy root files with no named plan or explicit ID.
+3. Read `task_plan.md`, `progress.md` and `findings.md` from that directory, even when the shell runs elsewhere. Inspect actual changes, including staged, untracked and committed work where applicable.
 
 After compaction or a handoff, resolve the same task again and read all three files before acting. Previews can hide failures. On OpenCode, `pwf_select` overrides shell selection. Match `pwf_status` to the helper's directory or stop.
 
-**Keep the original goal and corrections together.** For durable work, the owner records the confirmed request and one observable check per promised outcome. Use the installed `scripts/verify-plan.py` with `--expect-dir` set to the absolute selected folder. Start a new record with `init tests delivery --goal "confirmed brief"`, using meaningful IDs. Retain the returned scope digest outside the editable project. Reuse an existing record with `brief`. See the [verification guide](verification.md).
-
-**When scope changes**, the latest user request governs. Before continuing, preserve it with `correct ID --text "confirmed change" --scope DIGEST`. Use `--add` for a new outcome. Preserve unaffected requirements and retire conflicting approvals. If the host already recorded the change, inspect it instead of recording it twice. Turn every significant correction into a test that would have failed on the old behavior. Keep the original tests. Never copy secrets or silently import chat history.
-
-Set the printed `PLAN_ID` in each agent host's environment before launching it for a concurrent task, or use separate worktrees. A shared `.planning/.active_plan` pointer or session attachment does not bind that host to a task. One authorized owner maintains the plan and shared summaries. Workers use the assigned plan and report through their own files or ledgers.
+Set the printed `PLAN_ID` in each agent host's environment before launching it for a concurrent task, or use separate worktrees. A shared `.planning/.active_plan` pointer or session attachment does not bind that host to a task. Only the authorized owner updates the plan and shared summaries. Workers use the assigned plan and report through their own files or ledgers.
 
 Refresh `## Next Step` in `task_plan.md` whenever the phase status or immediate action changes. Give one action a different agent can take safely.
 
 ## Create and validate
 
-Set `PWF_SKILL_DIR` (PowerShell `$env:PWF_SKILL_DIR`) to the directory of this installed skill. Scripts, templates, and references are in the installation. The files created for a task belong in its project. Run the initializer from the validated project root. Pass a task name to create an isolated `.planning/<id>/` directory, then keep the exact printed ID. Omit the name only for a new legacy root plan.
+Use the Claude plugin's `/planning-with-files:plan` (aliases `/pwf` and `/start`) when available, or follow these steps. Create files only for a new task.
+
+Set `PWF_SKILL_DIR` (PowerShell `$env:PWF_SKILL_DIR`) to the installed skill directory. Run from the validated project root. A name creates `.planning/<id>/`. Keep the printed ID. Omit the name only for legacy root work.
 
 ```sh
 sh "$PWF_SKILL_DIR/scripts/init-session.sh" "Task name"
@@ -85,27 +96,29 @@ For an existing translated plan, use the installed checker that matches its head
 
 Preserve each native `### Phase N: Name` heading and exactly one `**Status:** pending`, `**Status:** in_progress`, or `**Status:** complete` line per phase. A standalone `## Phases` checklist or numbered summary cannot substitute for these markers. Validate before substantive work and after changing phase structure. Validation checks the plan format. Check completion and deliverable evidence separately.
 
-Preserve existing plans. If an existing plan fails validation, report the issue to its owner before any change. If the helpers cannot run for a new plan, copy the shipped [task plan](templates/task_plan.md), [findings](templates/findings.md), and [progress](templates/progress.md) templates exactly into the intended task directory without overwriting existing files. Keep the native structure when filling them in and disclose that native validation was unavailable.
+Report an invalid existing plan to its owner before changing it. If initialization is unavailable, copy the shipped [task plan](templates/task_plan.md), [findings](templates/findings.md), and [progress](templates/progress.md) templates without overwriting files. Preserve their structure and disclose any missing validation.
 
-## Work and hand off
+## Check the work
 
-- Re-read the selected plan before major decisions. Use `task_plan.md` for phases and decisions, `findings.md` for durable research, and `progress.md` for session changes, test results, and errors that affect the next decision. Capture important findings while the source is available.
-- Check an item off after verifying its result. Leave unfinished or unverified items unchecked. Mark a phase complete only when its work is verified and all checklist items are resolved. Record skipped or deferred work and the reason outside the checklist, with any follow-up.
-- When the user requests more work after completion, add phases and log the new session.
-- At handoff, check the latest attempt for each outcome. Later edits can invalidate an earlier pass. State what is stale or unconfirmed. A complete plan does not establish a passing check. See the [examples](examples.md).
+- Compare each promise with the actual output, including earlier working behavior. For a correction, try a case that distinguishes the old rule from the new one. Check any failing test's expectation against the latest decision before changing code or the test. Do not weaken a check to turn it green.
+- If an edit failed or was cut off, inspect the file and retry a smaller change when authorized. Don't record a proposed edit as applied. After a repeat failure, change approach based on evidence or explain the blocker.
+- Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
+- At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. A failed result stays failed until rechecked. Respect read-only and stop requests.
 
-## Verify the result
+## Status and optional verification
 
-- A passing suite can miss the original goal. Check the actual deliverable against each promise and every applicable correction. Use the verifier's `check` for authorized checks. Read the host's `guard` result for the agreed directory, scope and outcome IDs. A nonzero guard exit or incomplete coverage blocks a verified claim, regardless of the model's answer.
-- A changed input needs a recheck. For a failed check, take one bounded fix and recheck when authorized and making progress. After a repeat failure, require a different approach backed by evidence. An explicit stop, unclear scope, interrupted check, exhausted budget or missing permission means hand off the gap and next safe action. Never run a suggestion automatically.
-- If the helper is unavailable, keep the original goal and dated corrections in the selected notes and inspect results manually. Report what remains unverified. Append the current scope, outcome, tested inputs, result, source and next action at the end of `progress.md`. Respect read-only and stop requests.
+For read-only status use the Claude plugin's `/planning-with-files:status`, Pi's `/plan-status` with the extension, or `check-complete` on the selected absolute plan path. Report missing files without creating them. An advisory zero exit or a completed plan cannot establish delivery. See the [examples](examples.md).
 
-## Optional modes
+For repeatable checks, follow the [verification guide](verification.md). The three planning files work on their own. If tracking is enabled, use the installed `scripts/verify-plan.py` with `--expect-dir` set to the absolute task directory. The owner uses `init tests delivery --goal "confirmed brief"` with meaningful IDs. Retain the accepted scope digest outside the editable project. Read `brief` on resume.
 
-Legacy mode is the default and Stop is advisory. Explicitly opt into autonomous mode with `init-session.sh --autonomous` or `init-session.ps1 -Autonomous`, or gated mode with `--gated` or `-Gated`. These store the mode beside the selected plan. Autonomous mode reduces repeated plan injection, summarizes worker ledgers, and attests the plan at initialization. Re-attest intentionally reviewed edits. Gated mode adds a bounded Stop continuation request on supported host routes. It allows Stop when work stalls or the cap is reached and never executes commands in Markdown. Continue.dev and Kiro have no PWF continuation. See [modes and host capabilities](reference.md#planning-modes-and-host-capabilities).
+Record a confirmed change once with `correct ID --text "confirmed change" --scope DIGEST`. Use `--add` for an additional outcome. If the host already recorded it, inspect it instead of recording it twice. Use `check --scope` only for authorized commands with the accepted digest. Never import chat history to reconstruct scope.
 
-## Find a saved plan or use an advanced command
+A green `guard` result covers only declared checks. Compare those IDs with the request and all accepted changes. For an unresolved scope decision use `guard --unresolved` and hand off. Otherwise fix or recheck one bounded step when authorized, within budget and making progress. A stop request overrides retries.
 
-Run `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) from the project you want to inspect. Use `--list --json` or `-List -Json` for optional structured paths and state. Inventory does not select a task. Review finished plans with the user and archive only the IDs they approve. See the [inventory format and worker handoff](plan-inventory.md) and [list, switch, archive, or restore](reference.md#list-switch-archive-or-restore).
+## Optional modes and tools
 
-On the Claude plugin, use `/plan-attest` or `/plan-doctor` for attestation or diagnostics. On skill-only installs use the corresponding helper. For Claude `/plan-goal` and `/plan-loop`, or the safe manual fallback, consult the [host commands and recipes](reference.md#host-commands-and-recipes). Scheduling and cancellation require host support and confirmation. Each tick must recheck the captured task binding before using the plan and leave files alone when idle. See the reference for [consented history reads](reference.md#local-session-history) and [trust and troubleshooting](reference.md#trust-and-troubleshooting).
+Legacy Stop is advisory. Opt in at initialization with `--autonomous` or `--gated` (PowerShell `-Autonomous` or `-Gated`). Autonomous mode reduces repeated injection, summarizes worker ledgers and attests the plan. Re-attest only reviewed edits. Gated mode adds bounded continuation on supported hosts. It releases on stalls or the cap. Continue.dev and Kiro have no PWF continuation. See [modes and hosts](reference.md#planning-modes-and-host-capabilities).
+
+Use `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) for read-only inventory. Add `--json` or `-Json` for [structured output](plan-inventory.md). Inventory does not select a task. [Archive or restore](reference.md#list-switch-archive-or-restore) only IDs the user approves.
+
+Claude plugin tools include `/plan-attest`, `/plan-doctor` and `/plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Scheduling and cancellation require host support and confirmation. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).

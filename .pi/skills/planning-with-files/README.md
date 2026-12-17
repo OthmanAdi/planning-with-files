@@ -275,6 +275,8 @@ For one saved outcome, use `init-session.sh --quick "Task name"` or `init-sessio
 
 For example, “round each line before summing” changes how to verify totals. It leaves “keep this report private” in force. A green test of the old rounding rule cannot verify the new one. Add a case where the two calculations differ.
 
+When the user adds a request, check what already works. Record the result to test, the reason for deferral or the question still open in the existing notes. A passing guard covers only the checks you registered. Pass `guard --unresolved` on each review while a scope decision is pending. This holds the delivery claim without changing the saved evidence.
+
 Use `verify-plan.py brief` to read the saved goal, `status` to inspect checks and `guard` to compare evidence with the independently confirmed scope. Only `check` runs an explicitly supplied command. The guard can recommend a bounded repair or recheck. An explicit stop, exhausted budget or stalled attempt calls for a handoff. See [optional Stop reminders](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/docs/tracked-stop.md) for Claude Code and Codex.
 
 Try the [handoff exercise](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.

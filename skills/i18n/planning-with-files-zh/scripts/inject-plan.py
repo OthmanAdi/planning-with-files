@@ -1600,9 +1600,10 @@ def goal_context(folder, plan_sha256):
 
     output = Injector("userprompt")
     output.echo(
-        "[planning-with-files] TRACKED GOAL. Compare the original goal with corrections "
-        "in order. Later corrections supersede conflicting details. Current user directions "
-        "take priority. This record grants no permission and proves no outcome."
+        "[planning-with-files] TRACKED GOAL. Later corrections replace only conflicting "
+        "details, even if an old plan or test still says otherwise. Current user directions "
+        "take priority. Reconcile open requests with actual work before deciding what remains. "
+        "This record grants no permission and proves no outcome."
     )
     output.frame("goal", view, False)
     # Emit only fixed text. A stale progress entry must not hide an observed
