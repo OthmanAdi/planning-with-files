@@ -281,14 +281,29 @@ def load(path, binding):
     return state
 
 
-def goal_brief(expected):
+def goal_brief(expected, *, include_warnings=False):
     """Hook entry point. Never hash project inputs or evaluate a command here."""
     selection = selected(expected)
     _, folder, plan_hash = selection
     path = folder / RECEIPT
     binding = digest(os.fsencode(str(folder)))
     state = load(path, binding)
-    brief, _ = contract(state)
+    brief, revisions = contract(state)
+    if include_warnings:
+        # Recovery reads only the local receipt. Never infer freshness or a pass
+        # without an explicit guard call that can rehash the declared files.
+        warnings = set()
+        for name in state["required"]:
+            attempt = state["attempts"][name]
+            if not attempt or attempt["revision"] != revisions[name]:
+                warnings.add("pending")
+            elif attempt["exit"] is None:
+                warnings.add("interrupted")
+            elif attempt["exit"] != 0:
+                warnings.add("failed")
+            elif attempt.get("changed_during_check"):
+                warnings.add("pending")
+        brief["warnings"] = sorted(warnings)
     require(selected(expected) == selection and load(path, binding) == state, "task changed during read")
     return plan_hash, brief
 

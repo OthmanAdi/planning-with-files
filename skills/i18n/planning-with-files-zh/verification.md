@@ -43,7 +43,9 @@ Review the returned history and retain the new digest. The old totals check stil
 - `brief` reads the original goal and ordered changes without running checks or reading test inputs. Apply changes in order. A newer instruction replaces only the part it changes. Reconcile conflicting notes with the live request before acting. Stop if the task or scope pin disagrees.
 - `--json status` shows the evidence per outcome. On a tracked goal, `checks` summarizes the latest software checks and `pending` lists checks that failed, went stale or did not cover the current rule. A plan-only edit sets `plan_changed` without invalidating unchanged software checks. A change to what the user wants must be recorded with `correct` or `retire`. A saved approval never authorizes a new action.
 
-Automatic recovery can include the bounded goal record in the selected planning context on supported Claude and Codex routes. Re-read all three planning files and `brief` before resuming consequential work. Other hosts can call the same CLI. The helper does not consult chat history.
+A result can say `checks: passed` and `verified: false` at the same time. For example, an earlier totals test passed, but the new rounding rule still needs a check. Look at `pending` and `covers_current_rule` before reporting.
+
+Automatic recovery can include the bounded goal record in the selected planning context on supported Claude and Codex routes. Re-read all three planning files and `brief` before resuming consequential work. If a recorded attempt failed, was interrupted or has not yet covered a correction, the reminder flags that gap without opening project inputs. It never certifies a pass. Other hosts can call the same CLI. The helper does not consult chat history.
 
 ## Decide whether to proceed
 
@@ -70,9 +72,10 @@ Only publish a positive result from a successful guard exit and a valid response
 
 ```powershell
 $env:PLAN_ID = "2026-12-17-report"
-$task = Join-Path (Get-Location) ".planning/$env:PLAN_ID"
-$v = Join-Path $env:PWF_SKILL_DIR "scripts/verify-plan.py"
 $py = python -I -c "import sys; print(sys.executable)"
+$root = & $py -I -c "from pathlib import Path; print(Path.cwd().resolve())"
+$task = Join-Path $root ".planning/$env:PLAN_ID"
+$v = Join-Path $env:PWF_SKILL_DIR "scripts/verify-plan.py"
 $initial = & $py -I $v --expect-dir $task --json init totals privacy --goal "Private report with accurate totals"
 if ($LASTEXITCODE -ne 0) { throw "Initialization failed" }
 $scope = ($initial | ConvertFrom-Json).scope
@@ -82,6 +85,21 @@ $scope = ($initial | ConvertFrom-Json).scope
 & $py -I $v --expect-dir $task --json guard --scope $scope --require totals privacy
 if ($LASTEXITCODE -ne 0) { Write-Output "Verification incomplete" }
 ```
+
+After the owner confirms the new rounding rule, keep the updated digest. Inspect the returned history before using it. Then update the test and run the affected checks again.
+
+```powershell
+$change = & $py -I $v --expect-dir $task --json correct totals --scope $scope --text "Round each line to cents before summing."
+if ($LASTEXITCODE -ne 0) { throw "Correction was not recorded" }
+$changed = $change | ConvertFrom-Json
+$changed.corrections
+# After confirming the recorded change matches the request
+$scope = $changed.scope
+```
+
+## Optional Stop reminder
+
+For Claude Code and Codex plugin hosts, set `PWF_GUARD_DIR`, `PWF_GUARD_SCOPE` and `PWF_GUARD_REQUIRE` in the launching environment using the trusted directory, accepted digest and space-separated IDs. Claude also needs a trusted absolute `PWF_TRUSTED_PYTHON`. Update these pins after a correction. With all three pins set, Stop only advises on incomplete verification and allows the session to end, including for a gated plan. Silence is never proof. A portal that must enforce a verdict should run `guard` itself and show that structured result.
 
 ## Boundaries and compatibility
 

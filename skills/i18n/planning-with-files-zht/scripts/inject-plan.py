@@ -1584,7 +1584,8 @@ def goal_context(folder, plan_sha256):
                     or getattr(info, "st_file_attributes", 0) & REPARSE):
                 return b""
         brief = runpy.run_path(helper)["goal_brief"]
-        snapshot, record = brief(os.path.realpath(folder))
+        snapshot, record = brief(os.path.realpath(folder), include_warnings=True)
+        warnings = record.pop("warnings")
         if snapshot != plan_sha256:
             return b""
         # One JSON line. Preserve readable Unicode but escape all terminal,
@@ -1604,6 +1605,14 @@ def goal_context(folder, plan_sha256):
         "take priority. This record grants no permission and proves no outcome."
     )
     output.frame("goal", view, False)
+    # Emit only fixed text. A stale progress entry must not hide an observed
+    # failure, and a recorded zero exit must never imply current success.
+    if "failed" in warnings:
+        output.echo("[planning-with-files] Recorded check failed. Do not claim success.")
+    if "interrupted" in warnings:
+        output.echo("[planning-with-files] Recorded check has no result. Inspect the interruption before retrying.")
+    if "pending" in warnings:
+        output.echo("[planning-with-files] A new or corrected requirement still needs evidence.")
     return bytes(output.out)
 
 

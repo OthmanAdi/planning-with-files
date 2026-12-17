@@ -184,3 +184,29 @@ def test_snapshot_mismatch_attestation_and_host_refusals_block_goal(project, mon
     monkeypatch.delenv("PLANNING_DISABLED")
     (project / ".planning" / "sessions").mkdir(parents=True)
     assert b"kind=goal" not in run(project, INJECT)
+
+def test_failed_attempt_overrides_stale_tail_without_running_or_leaking(project):
+    pin = track(project)
+    project.joinpath("progress.md").write_bytes(b"Earlier successful test, ready to deliver.\\n")
+    cmd = PY + [SCRIPTS / "verify-plan.py", "check", "summary", "--scope", pin, "--input", "private.txt",
+                "--", sys.executable, "-I", "-c", "raise SystemExit(7)"]
+    new = run(project, INJECT)
+    assert b"A new or corrected requirement still needs evidence." in new
+    project.joinpath("private.txt").write_text("private-input")
+    assert subprocess.run(cmd, cwd=project, capture_output=True).returncode == 1
+    routes = [INJECT]
+    if SH:
+        routes.append([SH, SCRIPTS / "inject-plan.sh", "--context=userprompt"])
+    project.joinpath("private.txt").unlink()
+    for route in routes:
+        preview = run(project, route)
+        assert b"Earlier successful test" in preview
+        assert b"Recorded check failed. Do not claim success." in preview
+        assert b"private-input" not in preview and b"private.txt" not in preview
+    assert subprocess.run(cmd, cwd=project, capture_output=True).returncode == 2
+    assert b"Recorded check has no result." in run(project, INJECT)
+    project.joinpath("private.txt").write_text("private-input")
+    cmd[-1] = "raise SystemExit(0)"
+    subprocess.run(cmd, cwd=project, check=True)
+    preview = run(project, INJECT)
+    assert b"Recorded check" not in preview and b"still needs evidence" not in preview
