@@ -260,7 +260,10 @@ if [ -f "$PLAN_FILE" ]; then
     echo ""
     if [ -f "$PROGRESS_FILE" ]; then
         PROGRESS_CONTEXT=$("$PWF_PYTHON" -I -X utf8 "${HOOK_DIR}/context_frame.py" progress "$PROGRESS_FILE" --tail 20 2>&1)
-        [ $? -eq 0 ] && printf '%s\n' "$PROGRESS_CONTEXT"
+        if [ $? -eq 0 ]; then
+            printf '%s\n' "$PROGRESS_CONTEXT"
+            echo "[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success."
+        fi
     fi
     echo ""
     echo "[planning-with-files] Read findings.md for research context. Continue from the current phase."

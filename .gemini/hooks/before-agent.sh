@@ -1,35 +1,26 @@
 #!/bin/bash
-# planning-with-files: BeforeAgent hook for Gemini CLI
-# Injects task_plan.md context into the user prompt once per turn.
-# Receives JSON on stdin, must output ONLY JSON to stdout.
-
-INPUT=$(cat)
-
-# issue #329: per-invocation opt-out (PLANNING_DISABLED=1)
+# Gemini expects exactly one JSON object. The bundled isolated reader enforces
+# task selection, session isolation and attestation before exposing plan data.
+cat >/dev/null
 [ "${PLANNING_DISABLED:-}" = "1" ] && { echo '{}'; exit 0; }
 
-PLAN_FILE="task_plan.md"
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)" || { echo '{}'; exit 0; }
+# python3 may be a Windows Store alias. Use the first working interpreter.
+for PYTHON in python3 python; do
+    PLAN=$($PYTHON -I -X utf8 "$HOOK_DIR/inject-plan.py" --context=plan 2>/dev/null) || continue
+    case "$PLAN" in
+        "[planning-with-files] DATA ONLY."*) ;;
+        *"PLAN TAMPERED"*|*"requires attested plan"*)
+            echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Plan attestation failed. Verify the selected plan with its owner before continuing."}}'
+            exit 0 ;;
+        *) echo '{}'; exit 0 ;;
+    esac
+    CONTEXT="$PLAN"
 
-if [ ! -f "$PLAN_FILE" ]; then
-    echo '{}'
-    exit 0
-fi
-
-CONTEXT=$(head -30 "$PLAN_FILE" 2>/dev/null || echo "")
-
-if [ -z "$CONTEXT" ]; then
-    echo '{}'
-    exit 0
-fi
-
-PYTHON=$(command -v python3 || command -v python)
-if [ -n "$PYTHON" ]; then
-    ESCAPED=$($PYTHON -I -X utf8 -c "import sys,json; print(json.dumps(sys.stdin.read(), ensure_ascii=False))" <<< "$CONTEXT" 2>/dev/null)
-    if [ -n "$ESCAPED" ] && [ "$ESCAPED" != "\"\"" ]; then
-        printf '%s\n' "{\"hookSpecificOutput\":{\"additionalContext\":$ESCAPED}}"
-        exit 0
-    fi
-fi
-
+    printf '%s' "$CONTEXT" | $PYTHON -I -X utf8 -c '
+import json, sys
+print(json.dumps({"hookSpecificOutput": {"additionalContext": sys.stdin.read()}}))
+' 2>/dev/null && exit 0
+    break
+done
 echo '{}'
-exit 0

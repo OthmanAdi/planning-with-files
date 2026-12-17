@@ -217,6 +217,8 @@ class InjectByteStabilityTests(SlugFixtureBase):
         stdout = self.assert_twice_identical("userprompt")
         self.assertIn("===BEGIN-PWF-DATA kind=progress nonce=", stdout)
         self.assertIn("=== RUN LEDGER ===", stdout)
+        self.assertIn("verify current results before claiming success", stdout)
+        self.assertNotIn("Read the selected progress.md", stdout)
         # The structured summary REPLACES the raw progress tail (security A1.5).
         self.assertNotIn("RAWPROGRESS", stdout)
 
@@ -352,6 +354,37 @@ class NoRawWallClockTests(unittest.TestCase):
             stdout,
             f"{route}: expected the normalized epoch-zero form in the tail",
         )
+
+    def test_progress_preview_warns_when_a_failure_falls_outside_the_tail(self) -> None:
+        # A summary below the test table may describe an earlier revision.
+        (self.tmp / "progress.md").write_text(
+            "V8 FAILED\n" + "detail\n" * 20 + "V7 passed\n", encoding="utf-8"
+        )
+        routes = {
+            "Claude shell": ["sh", str(INJECT_PLAN), "--context=userprompt"],
+            "Claude Python": [sys.executable, "-I", str(INJECT_PLAN.with_suffix(".py")), "--context=userprompt"],
+            "Codex": ["sh", str(CODEX_HOOK)],
+            "Hermes": [sys.executable, "-c", _HERMES_PROBE],
+            "Cursor shell": ["sh", str(CURSOR_HOOK)],
+        }
+        for exe in ("pwsh", "powershell"):
+            if shutil.which(exe):
+                routes[f"Cursor {exe}"] = [
+                    exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(CURSOR_HOOK.with_suffix(".ps1"))
+                ]
+        for name, command in routes.items():
+            with self.subTest(route=name):
+                result = self._run(command)
+                self.assertEqual(0, result.returncode, result.stderr)
+                output = result.stdout
+                self.assertIn("V7 passed", output)
+                self.assertNotIn("V8 FAILED", output)
+                if not name.startswith("Cursor"):
+                    self.assertRegex(output, r"kind=progress nonce=.*truncated=true")
+                    self.assertIn("===END-PWF-DATA kind=progress", output)
+                    output = output.split("===END-PWF-DATA kind=progress")[-1]
+                self.assertIn("Preview may omit failures", output)
+                self.assertIn("verify current results before claiming success", output)
 
     def test_canonical_inject_plan_normalizes_wall_clock(self) -> None:
         result = self._run(["sh", str(INJECT_PLAN), "--context=userprompt"])

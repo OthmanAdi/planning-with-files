@@ -137,8 +137,8 @@ case "$EVENT" in
             # sys.path and a repository's own secrets.py or hashlib.py cannot
             # be imported by a hook. -B: never write bytecode into the
             # plugin cache. PWF_SHELL_PWD hands the twin this shell's own
-            # $PWD spelling so both routes derive the same turn-marker and
-            # progress-guard slots; MSYS2_ENV_CONV_EXCL keeps Git Bash from
+            # $PWD spelling for POSIX cache keys. Windows instead uses the
+            # canonical native path. MSYS2_ENV_CONV_EXCL keeps Git Bash from
             # rewriting it into a Windows path on the way.
             #
             # The twin's stdout is deliberately not captured: $(...) costs
@@ -221,12 +221,16 @@ active_plan_dir() {
         printf '%s\n' "$_resolved"
         return 0
     fi
-    # Explicit selectors are bindings, not hints (issue #237). The shared
-    # resolver emits nothing when it rejected one, and the legacy-root fallback
-    # below would answer for a plan the operator never named. v3.15.0 closed
-    # this on the script and Codex routes; the plugin dispatcher reads the same
-    # resolver and needed the same guard.
-    if [ -n "${PLAN_ID:-}" ] || [ -n "${PWF_PLAN_ROOT:-}" ]; then
+    # A rejected task ID cannot fall back to a root plan (#237). The resolver
+    # also emits nothing for a valid pinned project with only a legacy plan.
+    # Reuse injector preflight to distinguish the two without reading the cwd.
+    [ -z "${PLAN_ID:-}" ] || return 0
+    if [ -n "${PWF_PLAN_ROOT:-}" ]; then
+        [ -z "$_resolved" ] || return 0
+        _eligible=$(sh "$INJECT_PLAN" --context=preflight 2>/dev/null) || return 0
+        if [ "$_eligible" = "PWF_PLAN_ELIGIBLE_V1" ] && [ -f "$PWF_PLAN_ROOT/task_plan.md" ]; then
+            printf '%s\n' "$PWF_PLAN_ROOT"
+        fi
         return 0
     fi
     if [ -f task_plan.md ]; then
@@ -261,6 +265,20 @@ turn_marker_path() {
     case "$_tm_plan" in
         /*|[A-Za-z]:*|\\\\*) _tm_key_src="$_tm_plan" ;;
         *) _tm_key_src="${PWD}/${_tm_plan}" ;;
+    esac
+    # /tmp can point to different directories on different Git Bash launches.
+    # Match the Python twin's native path when the shell fallback runs there.
+    case "${OSTYPE:-}" in
+        msys*|cygwin*)
+            if find_python; then
+                _tm_key_src=$("$FOUND_PYTHON" -I -c '
+import os, sys
+path = os.path.normcase(os.path.realpath(os.path.abspath(sys.argv[1])))
+sys.stdout.buffer.write(path.encode("utf-8", "surrogateescape"))
+' "$_tm_plan" 2>/dev/null) || return 1
+                [ -n "$_tm_key_src" ] || return 1
+            fi
+            ;;
     esac
     # Two sessions sharing one plan must not silence each other's first nudge,
     # so the host's session id joins the key whenever it names one.

@@ -68,5 +68,6 @@ echo "=== recent progress ==="
 # Timestamp normalization matches scripts/inject-plan.sh (KV-cache stability, v2.40).
 tail -20 "$PROGRESS_FILE" 2>/dev/null | sed -E 's/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z/T00:00:00Z/g; s/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})/T00:00:00\2/g'
 echo ""
+[ -f "$PROGRESS_FILE" ] && echo "[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success."
 echo "[planning-with-files] Read findings.md for research context. Continue from the current phase."
 exit 0

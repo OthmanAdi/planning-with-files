@@ -86,6 +86,7 @@ if (Test-Path -LiteralPath $planFile -PathType Leaf) {
                 $line = $_ -replace 'T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z', 'T00:00:00Z'
                 $line -replace 'T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})', 'T00:00:00$2'
             }
+        Write-Output "[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success."
     }
     Write-Output ""
     Write-Output "[planning-with-files] Read findings.md for research context. Continue from the current phase."

@@ -269,6 +269,10 @@ Suppose your agent checked a package README, edited the source and lost its sess
 | `findings.md` | Why the package README is generated from the source |
 | `progress.md` | Which revision passed and which attempt was interrupted |
 
+For one saved outcome, use `init-session.sh --quick "Task name"` or `init-session.ps1 -Quick "Task name"`. Both create one phase, an acceptance check and a next step. For work with dependencies or several handoffs, omit the quick flag.
+
+[Local verification](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/skills/planning-with-files/verification.md) tracks repeatable checks against the selected plan and the files you name. A failed retry, an interruption or a later edit can invalidate a pass. Run `verify-plan.py status` for the latest evidence. It never reruns a check. Only the explicit `check` command starts a process, using arguments you supply.
+
 Try the [handoff exercise](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](https://github.com/OthmanAdi/planning-with-files/blob/v3.33.0/secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.
 
 See the [benchmarks and their limits](#benchmark-results) for historical comparisons.
@@ -908,11 +912,10 @@ Pi runtime modes:
 
 ## Key Rules
 
-1. **Create Plan First** — Never start without `task_plan.md`
-2. **The 2-Action Rule** — Save findings after every 2 view/browser operations
-3. **Log ALL Errors** — They help avoid repetition
-4. **Never Repeat Failures** — Track attempts, mutate approach
-
+1. Work directly on simple requests. Save a plan when a task needs continuity.
+2. On resume, select one task and read all three files. A preview can omit failures.
+3. When the request changes, retire conflicting actions and preserve unaffected work.
+4. Verify each outcome. End the progress log with the latest result, its source and the next safe action.
 
 ## Acknowledgments
 

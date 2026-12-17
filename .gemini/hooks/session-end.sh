@@ -1,31 +1,37 @@
 #!/bin/bash
-# planning-with-files: SessionEnd hook for Gemini CLI
-# Checks all phases are complete before session ends.
-# Receives JSON on stdin, must output ONLY JSON to stdout.
-
-INPUT=$(cat)
-
-# issue #329: per-invocation opt-out (PLANNING_DISABLED=1)
+# Gemini SessionEnd reports counts only. Never invoke the completion gate.
+cat >/dev/null
 [ "${PLANNING_DISABLED:-}" = "1" ] && { echo '{}'; exit 0; }
 
-PLAN_FILE="task_plan.md"
-SCRIPT_DIR="${GEMINI_PROJECT_DIR:-.}/.gemini/skills/planning-with-files/scripts"
-
-if [ ! -f "$PLAN_FILE" ]; then
-    echo '{}'
-    exit 0
-fi
-
-# Run check-complete script
-if [ -f "$SCRIPT_DIR/check-complete.sh" ]; then
-    RESULT=$(sh "$SCRIPT_DIR/check-complete.sh" 2>/dev/null || true)
-    if [ -n "$RESULT" ]; then
-        PYTHON=$(command -v python3 || command -v python)
-        ESCAPED=$($PYTHON -I -X utf8 -c "import sys,json; print(json.dumps(sys.stdin.read(), ensure_ascii=False))" <<< "$RESULT" 2>/dev/null || echo "\"\"")
-        printf '%s\n' "{\"systemMessage\":$ESCAPED}"
-        exit 0
+# Apply the same selection, session and attestation rules as BeforeAgent.
+# Only the fixed reminder or the advisory count leaves this hook.
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)" || { echo '{}'; exit 0; }
+for PYTHON in python3 python; do
+    PLAN=$($PYTHON -I -X utf8 "$HOOK_DIR/inject-plan.py" --context=plan 2>/dev/null) || continue
+    case "$PLAN" in
+        "[planning-with-files] DATA ONLY."*) ;;
+        *) break ;;
+    esac
+    SCRIPT_DIR="${GEMINI_PROJECT_DIR:-.}/.gemini/skills/planning-with-files/scripts"
+    [ -f "$SCRIPT_DIR/check-complete.sh" ] || break
+    # Pass a pinned task explicitly, even on a partial installation without
+    # the shell resolver. Without a pin, let the installed resolver select.
+    ROOT="${PWF_PLAN_ROOT:-.}"
+    if [ -n "${PLAN_ID:-}" ]; then
+        set -- "$ROOT/.planning/$PLAN_ID/task_plan.md"
+    elif [ -f "$SCRIPT_DIR/resolve-plan-dir.sh" ]; then
+        set --
+    elif [ ! -d "$ROOT/.planning" ]; then
+        set -- "$ROOT/task_plan.md"
+    else
+        break
     fi
-fi
-
+    RESULT=$(sh "$SCRIPT_DIR/check-complete.sh" "$@" 2>/dev/null) || break
+    [ -n "$RESULT" ] || break
+    printf '%s' "$RESULT" | $PYTHON -I -X utf8 -c '
+import json, sys
+print(json.dumps({"systemMessage": sys.stdin.read()}))
+' 2>/dev/null && exit 0
+    break
+done
 echo '{}'
-exit 0

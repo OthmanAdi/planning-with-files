@@ -1,19 +1,18 @@
 #!/bin/bash
-# planning-with-files: AfterTool hook for Gemini CLI
-# Reminds the agent to update progress after file writes.
-# Reads stdin JSON, outputs JSON to stdout.
-
-INPUT=$(cat)
-
-# issue #329: per-invocation opt-out (PLANNING_DISABLED=1)
+# Gemini AfterTool emits a reminder only for an accessible plan.
+cat >/dev/null
 [ "${PLANNING_DISABLED:-}" = "1" ] && { echo '{}'; exit 0; }
 
-PLAN_FILE="task_plan.md"
-
-if [ ! -f "$PLAN_FILE" ]; then
-    echo '{}'
+# Apply the same selection, session and attestation rules as BeforeAgent.
+# Only the fixed reminder or the advisory count leaves this hook.
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)" || { echo '{}'; exit 0; }
+for PYTHON in python3 python; do
+    PLAN=$($PYTHON -I -X utf8 "$HOOK_DIR/inject-plan.py" --context=plan 2>/dev/null) || continue
+    case "$PLAN" in
+        "[planning-with-files] DATA ONLY."*) ;;
+        *) break ;;
+    esac
+    echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Update the selected progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}}'
     exit 0
-fi
-
-echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Update progress.md with what you just did. Check off verified items in task_plan.md before marking the phase complete."}}'
-exit 0
+done
+echo '{}'

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .constants import PROGRESS_TAIL_LINES, READ_PREVIEW_LINES
-from .context_frame import frame_bytes, read_regular_bytes, select_lines, verified_frame
+from .context_frame import read_regular_bytes, verified_frame
 from .hook_state import add_reminder, pop_reminders, state_key
 from .paths import (
     MULTIPLE_PLANS_NOTICE,
@@ -22,7 +22,7 @@ from .paths import (
     resolve_plan,
     resolve_plan_dir,
 )
-from .planning_files import evaluate_gate, normalize_wall_clock
+from .planning_files import evaluate_gate
 from .session_binding import bind, binding_root, current_binding, current_session_id, scoped_hook
 from .tools import validated_plan_path
 
@@ -186,7 +186,7 @@ def _locate(
 def build_user_prompt_context(project_dir: Path, plan_dir: Path | None = None) -> str:
     """Frame the active plan for injection.
 
-    Legacy root plans produce the exact bytes previous releases produced.
+    Legacy root plans use the same frame as named plans without a plan label.
     Slug plans (``.planning/<id>/``) add one line naming the resolved plan so
     slug-over-root shadowing stays visible, read their attestation from
     ``<id>/.attestation`` and their mode marker from ``<id>/.mode``.
@@ -210,13 +210,11 @@ def build_user_prompt_context(project_dir: Path, plan_dir: Path | None = None) -
     except (OSError, UnicodeError, ValueError) as exc:
         return f"[planning-with-files] context blocked: {exc}"
     try:
-        progress_bytes = select_lines(
-            read_regular_bytes(plan_dir / "progress.md"), tail=PROGRESS_TAIL_LINES
+        parts.append(verified_frame("progress", plan_dir / "progress.md", tail=PROGRESS_TAIL_LINES))
+        parts.append(
+            "[planning-with-files] Preview may omit failures. Read the selected "
+            "progress.md and verify current results before claiming success."
         )
-        normalized = normalize_wall_clock(
-            progress_bytes.decode("utf-8", errors="replace")
-        ).encode("utf-8")
-        parts.append(frame_bytes("progress", normalized))
     except (FileNotFoundError, OSError, UnicodeError, ValueError):
         pass
     try:

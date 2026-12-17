@@ -1,39 +1,39 @@
 ---
 name: planning-with-files
-description: "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and progress.md on disk; lifecycle hooks inject selected project planning context. Automatic recovery reads project planning files only. Explicit session-catchup.py --metadata reads same-project local agent session records and emits aggregate counts only; --replay may emit bounded nonce-framed excerpts. Optional gated mode can request continuation only when the host supports it and never runs commands declared in Markdown. The skill has no network upload path. Use for research or work needing 5+ tool calls."
+description: "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and progress.md on disk; lifecycle hooks inject selected project planning context. Automatic recovery reads project planning files only. Explicit session-catchup.py --metadata reads same-project local agent session records and emits aggregate counts only; --replay may emit bounded nonce-framed excerpts. Optional gated mode can request continuation only when the host supports it and never runs commands declared in Markdown. The skill has no network upload path. Use for research, saved plans, multi-step work, verification and handoffs."
 user-invocable: true
 allowed-tools: "Read Write Edit Bash Glob Grep"
 hooks:
   UserPromptSubmit:
     - hooks:
         - type: command
-          command: "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] && exit 0; SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=userprompt; exit 0"
+          command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=userprompt; exit 0"
   PreToolUse:
     - matcher: "Write|Edit|Bash|Read|Glob|Grep"
       hooks:
         - type: command
-          command: "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] && exit 0; SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=pretool; exit 0"
+          command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=pretool; exit 0"
   PostToolUse:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] && exit 0; SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=posttool; exit 0"
+          command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=posttool; exit 0"
   Stop:
     - hooks:
         - type: command
-          command: "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] && exit 0; SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=stop; exit 0"
+          command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=stop; exit 0"
   PreCompact:
     - matcher: "*"
       hooks:
         - type: command
-          command: "[ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] && exit 0; SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
+          command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
   version: "3.33.0"
 ---
 
 # Planning with Files
 
-Use project planning files for multi-step work that needs to survive a context reset, a new session, or a handoff. Keep the goal, the last result, and the next action recoverable from disk. For a quick lookup or a small edit, work directly.
+For a trivial lookup or edit, work directly. For a requested quick plan, give the steps in chat unless the user wants it saved. For one saved outcome, add `--quick` (PowerShell `-Quick`) to the initializer below. Keep one phase, one acceptance check and one next step. Use a full plan for dependencies, uncertain work or handoffs, even in one file.
 
 ## Start, resume, or check status
 
@@ -52,9 +52,11 @@ Report an attestation mismatch or a required missing digest before relying on th
 
 1. Use the installed `scripts/resolve-plan-dir.sh` or `scripts/resolve-plan-dir.ps1`. If `PWF_PLAN_ROOT` is set, validate it as an absolute, existing project root. Otherwise use the current project directory. A rejected root pin or a non-empty `PLAN_ID` that resolves to nothing ends recovery. Correct the pin before reading or changing any plan.
 2. With no `PLAN_ID`, probe using `--check-ambiguity` (PowerShell `-CheckAmbiguity`). If it prints `PWF_PLAN_AMBIGUOUS_V1`, stop and get a task-specific `PLAN_ID`. A directory printed by the regular resolver selects that task. Use root files only for unambiguous legacy work in the validated root, with no named plan or explicit plan ID. If selection is uncertain, report it and preserve the files.
-3. Read the selected `task_plan.md` for goal, current phase and next action, `progress.md` for the last result, and `findings.md` for research. Review `git diff --stat` where applicable. A root decoy cannot override a selected named plan. Resolve paths from the selected directory even when the shell runs elsewhere.
+3. Read the selected `task_plan.md` for goal, current phase and next action, `progress.md` for the last result, and `findings.md` for research. Inspect actual changes, including staged, untracked and committed work where applicable. A root decoy cannot override a selected named plan. Resolve paths from the selected directory even when the shell runs elsewhere.
 
-After compaction or a handoff, resolve the same task again and read the files before acting. Hook reminders can surface saved state. Record important work on disk as it happens so recovery can use it.
+After compaction or a handoff, resolve the same task again and read all three files before acting. Previews can hide failures. On OpenCode, `pwf_select` overrides shell selection. Match `pwf_status` to the helper's directory or stop.
+
+**When scope changes**, the latest user request governs. Before continuing, the owner records the correction, retires conflicting actions and approvals, and reopens affected outcomes only. Preserve finished work. If you cannot update the plan, flag the conflict and leave a handoff where authorized.
 
 Set the printed `PLAN_ID` in each agent host's environment before launching it for a concurrent task, or use separate worktrees. A shared `.planning/.active_plan` pointer or session attachment does not bind that host to a task. One authorized owner maintains the plan and shared summaries. Workers use the assigned plan and report through their own files or ledgers.
 
@@ -89,6 +91,12 @@ Preserve existing plans. If an existing plan fails validation, report the issue 
 - Check an item off after verifying its result. Leave unfinished or unverified items unchecked. Mark a phase complete only when its work is verified and all checklist items are resolved. Record skipped or deferred work and the reason outside the checklist, with any follow-up.
 - When the user requests more work after completion, add phases and log the new session.
 - For a check relied on at handoff, record the check, what was tested, the latest known attempt and outcome, the evidence source, and the next action in `progress.md`. Later edits can invalidate that result. State what is stale or unconfirmed. A complete plan does not establish a passing check. See the [examples](examples.md).
+
+## Verify the result
+
+- Match each promise to a current check or inspect the deliverable directly. A failed check stays failed. A missing, interrupted or outdated check leaves the outcome unverified. Keep it open. Fix and recheck when authorized, otherwise report the blocker and next safe action. Change approach before repeating a failed attempt.
+- After each correction, check or handoff, append a short checkpoint at the end of `progress.md`. Include current scope, outcome, tested inputs, latest result, source and next action. Save before a requested stop, then stop.
+- For repeatable checks, see [local verification](verification.md). From the selected project root, `python -I "<skill-dir>/scripts/verify-plan.py" status` rechecks recorded inputs without running commands. Check coverage separately. No local record grants approval.
 
 ## Optional modes
 

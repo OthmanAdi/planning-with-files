@@ -108,6 +108,11 @@ AGENTS_EXTRA_TEMPLATES = [
     "templates/task_plan_autonomous.md",
 ]
 
+DIRECT_INIT_SCRIPTS = [
+    "scripts/init-session.sh", "scripts/init-session.ps1",
+    "scripts/attest-plan.sh", "scripts/attest-plan.ps1",
+]
+
 # ─── IDE sync manifests ───────────────────────────────────────────
 # Each IDE maps: canonical_source_file -> target_path (relative to repo root)
 # Only files listed here are synced. Everything else is untouched.
@@ -126,8 +131,10 @@ def _build_manifest(base, *, ref_style="flat", template_dirs=None,
         extra_scripts: scripts beyond the shared SCRIPTS list (e.g. the hook
             dispatch targets in HOOK_DISPATCH_SCRIPTS)
     """
-    manifest = {}
     b = Path(base)
+    # This optional workflow has no host dependency. Keep the guide next
+    # to SKILL.md, including on hosts with their own reference layout.
+    manifest = {s: str(b / s) for s in ("verification.md", "scripts/verify-plan.py")}
 
     # Templates
     if template_dirs is None:
@@ -222,7 +229,6 @@ IDE_MANIFESTS = {
     ".continue": _build_manifest(
         ".continue/skills/planning-with-files",
         ref_style="flat",
-        template_dirs=[],  # Continue has no templates dir
         include_scripts=True,
         # .continue/prompts/ is IDE-specific, not synced
     ),
@@ -245,7 +251,7 @@ IDE_MANIFESTS = {
         ".opencode/skills/planning-with-files",
         ref_style="flat",
         include_scripts=False,
-        extra_scripts=HOOK_DISPATCH_SCRIPTS + LISTING_SCRIPTS + STOP_CHECK_SCRIPTS,
+        extra_scripts=HOOK_DISPATCH_SCRIPTS + LISTING_SCRIPTS + STOP_CHECK_SCRIPTS + DIRECT_INIT_SCRIPTS,
     ),
 
     # Mastracode: templates/references maintained under .mastracode/; only the
@@ -255,17 +261,16 @@ IDE_MANIFESTS = {
         ref_style="skip",
         template_dirs=[],
         include_scripts=False,
-        extra_scripts=HOOK_DISPATCH_SCRIPTS + LISTING_SCRIPTS + STOP_CHECK_SCRIPTS + ["plan-inventory.md"],
+        extra_scripts=HOOK_DISPATCH_SCRIPTS + LISTING_SCRIPTS + STOP_CHECK_SCRIPTS + DIRECT_INIT_SCRIPTS + ["plan-inventory.md"],
     ),
 
-    # Hermes owns its Python lifecycle adapter and its skill bundle. Only
-    # this standalone helper pair is added to its canonical sync inventory.
+    # Keep Hermes lifecycle and catchup native. Standalone commands use the shared helpers.
     ".hermes": _build_manifest(
         ".hermes/skills/planning-with-files",
-        ref_style="skip",
+        ref_style="flat",
         template_dirs=[],
         include_scripts=False,
-        extra_scripts=LISTING_SCRIPTS + ["plan-inventory.md"],
+        extra_scripts=LISTING_SCRIPTS + STOP_CHECK_SCRIPTS + DIRECT_INIT_SCRIPTS + ["scripts/resolve-plan-dir.sh"],
     ),
 
     # Kiro: maintained under .kiro/ (skill + wrappers); not synced from canonical scripts/.
@@ -342,10 +347,13 @@ def _build_agents_manifest():
 
 
 IDE_MANIFESTS[".agents"] = _build_agents_manifest()
+# Gemini hooks may be installed without the standalone skill scripts.
+IDE_MANIFESTS[".gemini"]["scripts/inject-plan.py"] = ".gemini/hooks/inject-plan.py"
 
 # The plugin fallback resolves helpers beside the root injector. Keep the new
 # standalone adapter and its loop asset in the same verified inventory.
 IDE_MANIFESTS["."] = {
+    "scripts/verify-plan.py": "scripts/verify-plan.py",
     "scripts/inject-plan.sh": "scripts/inject-plan.sh",
     "scripts/inject-plan.py": "scripts/inject-plan.py",
     "scripts/skill-hook.sh": "scripts/skill-hook.sh",

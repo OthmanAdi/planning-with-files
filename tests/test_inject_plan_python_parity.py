@@ -548,6 +548,61 @@ class InjectorParityTests(ParityCase):
 
 
 class DispatcherParityTests(ParityCase):
+    @unittest.skipUnless(os.name == "nt", "Git Bash temporary mount aliases")
+    def test_windows_aliases_share_progress_and_turn_state_for_one_plan_only(self):
+        # Two Git Bash sessions can spell the same project /tmp/project and
+        # /tmp/pwf-cli-123/project. A separate CLI can also reuse /tmp/project
+        # for a different folder. Simulate the spelling passed to the twin.
+        self.caches["py"] = self.caches["sh"]
+        first = {"PWF_SHELL_PWD": "/tmp/project"}
+        second = {"PWF_SHELL_PWD": "/tmp/pwf-cli-123/project"}
+        plan = self.slug("selected") / "task_plan.md"
+        other = self.base / "other"
+        write(other / ".planning" / "selected" / "task_plan.md", "# Other plan\n")
+        self.assertIn(b"Task Plan: selected", self.run_event("py", "user-prompt-submit", extra=first))
+        self.assertNotIn(b"PLAN REGRESSED", self.run_event("py", "user-prompt-submit", cwd=other, extra=first))
+        write(plan, "# Lost previous work\n")
+        self.assertIn(b"PLAN REGRESSED", self.run_event("sh", "user-prompt-submit"))
+        self.assertNotIn(b"PLAN REGRESSED", self.run_event("py", "user-prompt-submit", extra=second))
+        self.assertEqual(2, len(list((self.caches["py"] / "pwf-prog").glob("*.prog"))))
+
+        self.assertIn(b"Update progress.md", self.run_event("py", "post-tool-use", extra=first))
+        self.assertIn(b"Update progress.md", self.run_event("py", "post-tool-use", cwd=other, extra=first))
+        self.assertEqual(b"", self.run_event("py", "post-tool-use", extra=second))
+        self.assertEqual(b"", self.run_event("sh", "post-tool-use"))
+        self.assertEqual(2, len(list((self.caches["py"] / "pwf-turn").iterdir())))
+
+    def test_pinned_legacy_root_after_compaction_and_write(self):
+        self.legacy_root(plan="# DECOY\n")
+        pinned = self.project / "selected project"
+        write(pinned / "task_plan.md", "# PINNED LEGACY PLAN\n")
+        write(pinned / "progress.md", "SAVED RESULT\n")
+        extra = {"PWF_PLAN_ROOT": str(pinned)}
+        events = ("session-start", "post-tool-use")
+        out = self.assert_event_parity(extra=extra, events=events)
+        self.assertIn(b"PINNED LEGACY PLAN", out["session-start"])
+        self.assertIn(b"SAVED RESULT", out["session-start"])
+        self.assertNotIn(b"DECOY", out["session-start"])
+        self.assertIn(b"Update progress.md", out["post-tool-use"])
+        self.assertEqual({"post-tool-use": b""}, self.assert_event_parity(
+            extra=extra, events=("post-tool-use",)))
+
+    def test_root_pin_cannot_override_a_failed_task_binding(self):
+        self.legacy_root(plan="# DECOY\n")
+        pinned = self.project / "nested"
+        write(pinned / "task_plan.md", "# ROOT\n")
+        for name in ("red", "blue"):
+            write(pinned / ".planning" / name / "task_plan.md", "# " + name)
+        for extra in (
+            {"PWF_PLAN_ROOT": "nested"},
+            {"PWF_PLAN_ROOT": str(pinned / "missing")},
+            {"PWF_PLAN_ROOT": str(pinned), "PLAN_ID": "missing"},
+            {"PWF_PLAN_ROOT": str(pinned)},  # multiple named plans
+        ):
+            with self.subTest(extra=extra):
+                out = self.assert_event_parity(extra=extra, events=("session-start", "post-tool-use"))
+                self.assertEqual({"session-start": b"", "post-tool-use": b""}, out)
+
     def test_all_events_on_a_legacy_plan_with_json_hostile_bytes(self):
         # The emoji is outside the BMP: gawk in a UTF-8 locale on Windows used
         # to walk it as two UTF-16 units and emit a lone surrogate. The

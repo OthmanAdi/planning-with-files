@@ -7,6 +7,7 @@ an additionalContext field, so neither event should carry plan recitation.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -36,7 +37,7 @@ def shell_python_is_usable() -> bool:
         [
             str(BASH),
             "-c",
-            'PY=$(command -v python3 || command -v python); [ -n "$PY" ] && "$PY" -I -c "import json"',
+            'python3 -I -c "import json" || python -I -c "import json"',
         ],
         capture_output=True,
         text=True,
@@ -61,11 +62,15 @@ class GeminiHookContractTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_hook(self, name: str, input_data: str = "{}") -> dict:
+    def run_hook(self, name: str, input_data: str = "{}", **pins) -> dict:
+        env = {k: v for k, v in os.environ.items()
+               if not k.startswith(("PLAN", "PWF_", "GEMINI_"))}
+        env.update(pins, PYTHONUTF8="1", GEMINI_PROJECT_DIR=self.cwd.as_posix(),
+                   XDG_CACHE_HOME=(self.cwd / "cache").as_posix())
         result = subprocess.run(
             [str(BASH), str(GEMINI_HOOKS / name)],
             cwd=str(self.cwd),
-            env=dict(os.environ, PYTHONUTF8="1"),
+            env=env,
             input=input_data,
             capture_output=True,
             text=True,
@@ -118,6 +123,96 @@ class GeminiHookContractTests(unittest.TestCase):
         context = payload["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Gemini schema fixture", context)
         self.assertIn("align hooks", context)
+
+    def test_recovery_hooks_use_only_the_selected_attested_plan(self):
+        if not shell_python_is_usable():
+            self.skipTest("shell Python is not usable")
+        planning = self.cwd / ".planning"
+        for name in ("assigned", "other"):
+            directory = planning / name
+            directory.mkdir(parents=True)
+            (directory / "task_plan.md").write_text(
+                f"# {name} work\n" + "line\n" * 29 + "BEYOND_PREVIEW\n", encoding="utf-8"
+            )
+            (directory / "progress.md").write_text("PRIVATE_LOG", encoding="utf-8")
+        (planning / ".active_plan").write_text("other\n", encoding="utf-8")
+        selected = planning / "assigned"
+        (selected / ".mode").write_text("autonomous\n", encoding="utf-8")
+        digest = hashlib.sha256((selected / "task_plan.md").read_bytes()).hexdigest()
+        attestation = selected / ".attestation"
+
+        for name in ("session-start.sh", "before-agent.sh"):
+            with self.subTest(hook=name):
+                self.assertEqual({}, self.run_hook(name))  # ambiguous
+                self.assertEqual({}, self.run_hook(name, PLAN_ID="unknown"))
+                self.assertEqual({}, self.run_hook(name, PWF_PLAN_ROOT="relative"))
+                attestation.write_text("0" * 64, encoding="utf-8")
+                blocked = self.run_hook(name, PLAN_ID="assigned")
+                self.assertNotIn("assigned work", json.dumps(blocked))
+                self.assertNotIn("Gemini schema fixture", json.dumps(blocked))
+                self.assertNotIn("other work", json.dumps(blocked))
+                attestation.write_text(digest, encoding="utf-8")
+                payload = self.run_hook(name, PLAN_ID="assigned")
+                context = payload["hookSpecificOutput"]["additionalContext"]
+                self.assertNotIn("Gemini schema fixture", context)
+                self.assertNotIn("other work", context)
+                self.assertNotIn("BEYOND_PREVIEW", context)
+                self.assertNotIn("PRIVATE_LOG", context)
+                if name == "before-agent.sh":
+                    self.assertIn("assigned work", context)
+                    self.assertIn("===BEGIN-PWF-DATA kind=plan ", context)
+                else:
+                    self.assertIn("progress.md", context)
+
+    def test_write_and_end_hooks_follow_a_named_task_and_withhold_on_refusal(self):
+        if not shell_python_is_usable():
+            self.skipTest("shell Python is not usable")
+        scripts = self.cwd / ".gemini/skills/planning-with-files/scripts"
+        scripts.mkdir(parents=True)
+        for helper in ("check-complete.sh", "resolve-plan-dir.sh"):
+            shutil.copyfile(REPO / "scripts" / helper, scripts / helper)
+        (self.cwd / "task_plan.md").unlink()
+        planning = self.cwd / ".planning"
+        selected = planning / "assigned"
+        selected.mkdir(parents=True)
+        plan = selected / "task_plan.md"
+        plan.write_text(
+            "# PRIVATE_TITLE\n### Phase 1: Work\n**Status:** complete\n", encoding="utf-8"
+        )
+        (selected / ".mode").write_text("gate\n", encoding="utf-8")
+        attestation = selected / ".attestation"
+        attestation.write_text(hashlib.sha256(plan.read_bytes()).hexdigest(), encoding="utf-8")
+
+        for name in ("after-tool.sh", "session-end.sh"):
+            with self.subTest(hook=name):
+                output = self.run_hook(name, PLAN_ID="assigned")
+                self.assertNotIn("PRIVATE_TITLE", json.dumps(output))
+                if name == "after-tool.sh":
+                    self.assertIn("progress.md", output["hookSpecificOutput"]["additionalContext"])
+                else:
+                    self.assertEqual({"systemMessage"}, set(output))
+                    self.assertIn("1/1", output["systemMessage"])
+
+        (self.cwd / "task_plan.md").write_text(
+            "### Phase 1: unrelated\n**Status:** in_progress\n", encoding="utf-8"
+        )
+        (planning / "other").mkdir()
+        (planning / "other/task_plan.md").write_text("# OTHER", encoding="utf-8")
+        (planning / ".active_plan").write_text("other\n", encoding="utf-8")
+        self.assertIn("1/1", self.run_hook("session-end.sh", PLAN_ID="assigned")["systemMessage"])
+        for name in ("after-tool.sh", "session-end.sh"):
+            self.assertEqual({}, self.run_hook(name))
+            self.assertEqual({}, self.run_hook(name, PLAN_ID="missing"))
+        (planning / "sessions").mkdir()
+        for name in ("after-tool.sh", "session-end.sh"):
+            self.assertEqual({}, self.run_hook(name, PLAN_ID="assigned", PWF_SESSION_ID="new"))
+        (planning / "sessions/new.attached").touch()
+        for name in ("after-tool.sh", "session-end.sh"):
+            self.assertTrue(self.run_hook(name, PLAN_ID="assigned", PWF_SESSION_ID="new"))
+        attestation.write_text("0" * 64, encoding="utf-8")
+        for name in ("after-tool.sh", "session-end.sh"):
+            self.assertEqual({}, self.run_hook(name, PLAN_ID="assigned", PWF_SESSION_ID="new"))
+        self.assertFalse((selected / ".stop_blocks").exists())
 
     def test_after_tool_nudge_is_agent_context_not_user_message(self) -> None:
         payload = self.run_hook(

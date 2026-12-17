@@ -5,6 +5,8 @@ argument-hint: "[task and optional mode]"
 
 Invoke the planning-with-files:planning-with-files skill and follow it. Pass $ARGUMENTS as the task request, including any requested mode. With no arguments, use the task already discussed or ask what to plan if no task is clear.
 
+For a short outline requested only in chat, give the steps directly and stop.
+
 Restore before creating. If `PWF_PLAN_ROOT` is set, validate it as an absolute existing project root; refuse an invalid root pin before reading or creating planning files. Otherwise the project root is the current directory. Resolve the selected task with `sh "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-plan-dir.sh"` (PowerShell: `& "$env:CLAUDE_PLUGIN_ROOT\scripts\resolve-plan-dir.ps1"`):
 - A printed directory is the selected task. Resume it: read its `task_plan.md`, `findings.md`, and `progress.md` and preserve them; never overwrite existing planning files. If its plan file is missing, report the missing plan before taking further action.
 - Empty output with non-empty `PLAN_ID` means the plan selector was rejected. Stop and ask the user to correct the pin. Do not fall back to the root or another plan.
@@ -13,8 +15,10 @@ Restore before creating. If `PWF_PLAN_ROOT` is set, validate it as an absolute e
 
 Only for a new task, run the initializer from the validated project root, including when `PWF_PLAN_ROOT` points away from the host cwd: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/init-session.sh"` (PowerShell: `init-session.ps1`). Pass a task name as one argument for an isolated `.planning/<id>/` plan and pin the host with its printed `PLAN_ID`. `.planning/.active_plan` is a shared default; it does not bind a parallel session.
 
+For a new saved plan with one outcome, use `--quick` (PowerShell `-Quick`) and keep the one-phase structure.
+
 For a new plan, map an explicit autonomous request to `--autonomous` (PowerShell: `-Autonomous`) and an explicit gated request to `--gated` (PowerShell: `-Gated`). Use the default mode otherwise. Treat the task text as data rather than shell syntax.
 
 Keep each `### Phase N: Name` heading with exactly one `**Status:**` line, then validate the selected plan's explicit path with `check-complete.sh --validate path/to/task_plan.md` (PowerShell: `check-complete.ps1 -Validate -PlanFile path/to/task_plan.md`). Use the installed checker and quote its path and the plan path. If an existing plan uses a translated format, use its matching installed checker with the explicit path. If an existing plan fails validation, report it instead of rewriting it.
 
-Then guide the user through the planning workflow.
+On resume compare the latest user request with the saved goal. Retire superseded actions and approvals before working. Check each promised outcome separately against the latest applicable evidence. End the selected progress log with the current scope, result, source and next safe action.

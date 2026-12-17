@@ -1,35 +1,35 @@
 #!/bin/bash
-# planning-with-files: SessionStart hook for Gemini CLI
-# Restores project-file context without inspecting local session stores.
-# Receives JSON on stdin, must output ONLY JSON to stdout.
-# Stderr is for logging only.
-
-INPUT=$(cat)
-
-# issue #329: per-invocation opt-out (PLANNING_DISABLED=1)
+# Gemini expects exactly one JSON object. The bundled isolated reader enforces
+# task selection, session isolation and attestation before exposing plan data.
+cat >/dev/null
 [ "${PLANNING_DISABLED:-}" = "1" ] && { echo '{}'; exit 0; }
 
-PLAN_FILE="task_plan.md"
-SCRIPT_DIR="${GEMINI_PROJECT_DIR:-.}/.gemini/skills/planning-with-files/scripts"
+HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)" || { echo '{}'; exit 0; }
+# python3 may be a Windows Store alias. Use the first working interpreter.
+for PYTHON in python3 python; do
+    PLAN=$($PYTHON -I -X utf8 "$HOOK_DIR/inject-plan.py" --context=plan 2>/dev/null) || continue
+    case "$PLAN" in
+        "[planning-with-files] DATA ONLY."*) ;;
+        *"PLAN TAMPERED"*|*"requires attested plan"*)
+            echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Plan attestation failed. Verify the selected plan with its owner before continuing."}}'
+            exit 0 ;;
+        *) echo '{}'; exit 0 ;;
+    esac
+    # The next BeforeAgent supplies the framed preview. Do not duplicate it
+    # or consult agent history at startup.
+    SCRIPT_DIR="${GEMINI_PROJECT_DIR:-.}/.gemini/skills/planning-with-files/scripts"
+    CONTEXT=""
+    if [ -f "$SCRIPT_DIR/session-catchup.py" ]; then
+        CONTEXT=$($PYTHON -I -X utf8 "$SCRIPT_DIR/session-catchup.py" --no-history "$(pwd)" 2>/dev/null) || CONTEXT=""
+    fi
+    if [ -z "$CONTEXT" ]; then
+        CONTEXT="[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
+    fi
 
-# If no plan file, nothing to recover
-if [ ! -f "$PLAN_FILE" ]; then
-    echo '{}'
-    exit 0
-fi
-
-# Keep automatic catchup on the explicit zero-history path.
-PYTHON=$(command -v python3 || command -v python)
-CATCHUP=""
-if [ -n "$PYTHON" ] && [ -f "$SCRIPT_DIR/session-catchup.py" ]; then
-    CATCHUP=$($PYTHON -I -X utf8 "$SCRIPT_DIR/session-catchup.py" --no-history "$(pwd)" 2>/dev/null || true)
-fi
-
-if [ -n "$CATCHUP" ]; then
-    ESCAPED=$($PYTHON -I -X utf8 -c "import sys,json; print(json.dumps(sys.stdin.read(), ensure_ascii=False))" <<< "$CATCHUP" 2>/dev/null || echo "\"[planning-with-files] Session recovery data available. Read task_plan.md, progress.md, and findings.md.\"")
-    printf '%s\n' "{\"hookSpecificOutput\":{\"additionalContext\":$ESCAPED}}"
-else
-    echo '{"hookSpecificOutput":{"additionalContext":"[planning-with-files] Active plan detected. Read task_plan.md, progress.md, and findings.md before proceeding."}}'
-fi
-
-exit 0
+    printf '%s' "$CONTEXT" | $PYTHON -I -X utf8 -c '
+import json, sys
+print(json.dumps({"hookSpecificOutput": {"additionalContext": sys.stdin.read()}}))
+' 2>/dev/null && exit 0
+    break
+done
+echo '{}'

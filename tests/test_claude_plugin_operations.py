@@ -234,27 +234,46 @@ class ClaudePluginLauncherTests(unittest.TestCase):
 
 @unittest.skipUnless(SH, "Git/POSIX sh is required for Claude hook tests")
 class ClaudePluginExactlyOnceTests(unittest.TestCase):
-    def test_skill_hooks_are_noops_in_plugin_context(self) -> None:
+    def test_plugin_root_can_mean_a_standalone_skill_or_the_plugin(self) -> None:
+        # Claude Code 2.1.348 also sets CLAUDE_PLUGIN_ROOT on a plain skill
+        # and leaves CLAUDE_SKILL_DIR unset. Prove which helper ran, including
+        # when both the plugin and standalone install paths are present.
         hooks = _frontmatter(SKILL)["hooks"]
-        commands = [
-            hook["command"]
-            for groups in hooks.values()
-            for group in groups
-            for hook in group["hooks"]
-        ]
-        self.assertEqual(5, len(commands))
-        for command in commands:
-            self.assertTrue(command.startswith('[ -n "${CLAUDE_PLUGIN_ROOT:-}" ] && exit 0;'))
-            result = subprocess.run(
-                [SH, "-c", command],
-                env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(ROOT)},
-                text=True,
-                capture_output=True,
-                timeout=15,
-                check=False,
-            )
-            self.assertEqual(0, result.returncode, result.stderr)
-            self.assertEqual("", result.stdout)
+        self.assertEqual(hooks, _frontmatter(ROOT / ".pi" / SKILL.relative_to(ROOT))["hooks"])
+        self.assertEqual(5, len(hooks))
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            skill = base / "skill with spaces"
+            fallback = base / ".claude" / "skills" / "planning-with-files"
+            for directory, label in ((skill, "selected"), (fallback, "fallback")):
+                (directory / "scripts").mkdir(parents=True)
+                shutil.copyfile(SKILL, directory / "SKILL.md")
+                (directory / "scripts" / "skill-hook.sh").write_bytes(
+                    f'printf "{label} %s" "$1"\n'.encode()
+                )
+            env = dict(os.environ, HOME=str(base), USERPROFILE=str(base))
+            env.pop("CLAUDE_SKILL_DIR", None)
+            for event, groups in hooks.items():
+                command = groups[0]["hooks"][0]["command"]
+                for plugin_root, skill_dir, active in (
+                    (str(skill), "", True),
+                    (str(ROOT), str(skill), False),
+                    (skill.name, "", False),  # reject project-relative roots
+                    (str(base / "absent"), "", False),  # never mix installations
+                ):
+                    with self.subTest(event=event, plugin_root=plugin_root):
+                        host = dict(env, CLAUDE_PLUGIN_ROOT=plugin_root)
+                        if skill_dir:
+                            host["CLAUDE_SKILL_DIR"] = skill_dir
+                        result = subprocess.run(
+                            [SH, "-c", command], cwd=base, env=host, text=True,
+                            capture_output=True, timeout=15, check=False,
+                        )
+                        self.assertEqual(0, result.returncode, result.stderr)
+                        if active:
+                            self.assertRegex(result.stdout, r"^selected --event=[a-z]+$")
+                        else:
+                            self.assertEqual("", result.stdout)
 
     def test_standalone_skill_hook_remains_activation_scoped(self) -> None:
         command = _frontmatter(SKILL)["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]

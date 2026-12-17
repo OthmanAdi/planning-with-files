@@ -111,10 +111,12 @@ If files are missing, they may have been created in:
    ```
 
 3. **Check that an active plan exists:**
-   The hooks resolve `.planning/.active_plan` first and fall back to legacy `task_plan.md`. If no plan exists, they stay silent by design.
+   If you use `PWF_PLAN_ROOT`, check that it names an existing absolute project directory. A project with only a root-level `task_plan.md` can use that pin. If several named plans exist, set `PLAN_ID` to the intended folder name before starting Claude Code. An invalid ID prevents recovery even if a root plan exists.
 
 4. **Inspect hook ownership:**
-   Plugin installs register `hooks/hooks.json` at startup. Standalone skill hooks register only after `/planning-with-files` is invoked for that session. Use `/hooks` and Claude debug logs to confirm that only the intended route is active.
+   Plugin installs register `hooks/hooks.json` at startup. A standalone skill registers its hooks when you invoke `/planning-with-files`. Invoke it again after `/clear` and read the selected planning files before resuming.
+
+   Use one route per session. The plugin's bundled skill defers to the plugin dispatcher. A separately installed standalone copy can register a second set of hooks if you invoke it while the plugin is active. If reminders repeat, check `/hooks` and the debug log. With the plugin enabled, use `/planning-with-files:plan` and leave the separate copy inactive.
 
 5. **Check for configuration errors:**
    Run Claude Code with debug mode:
