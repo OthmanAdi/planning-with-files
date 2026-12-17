@@ -65,6 +65,16 @@ This read-only call returns `action: handoff`, `verified: false` and exit 1. It 
 
 `declared_checks_passed` describes the registered checks for their current revisions. `request_coverage` is `unresolved` with the flag and `unassessed` otherwise. The helper cannot discover a request the host never registered. At handoff compare the user's requests with the actual outputs and point to a check for each one. Distinguish an existing feature that needs testing from one that still needs implementation.
 
+## Check what a green result could miss
+
+For a consequential handoff, start from the user's words before reading the previous verdict. Use the original constraints, confirmed changes and public interface to predict a result. Choose a case that a plausible mistake would get wrong. Then inspect the actual output.
+
+For example, the user wants a count above a table and requires each row to keep exactly the same fields. Check the count on an empty table and a populated one. Compare the row fields too. The restriction on rows leaves room for the count above them. A test that checks only rows can pass without ever showing the count.
+
+You can do this yourself. If an independent review is authorized, give the reviewer the requirements and approved examples first. Keep the implementation and earlier verdict out of that first pass. Review any proposed checks before running them through the trusted project workflow.
+
+For a missing promise, add the outcome and its check. For a weak test of an existing promise, strengthen the test and rerun it with the relevant inputs. Until then, name the gap in `progress.md` and leave the affected claim open.
+
 ## Decide whether to proceed
 
 Give `guard` the trusted directory, accepted scope and exact active outcome set. Its result has two separate parts. `verified` describes the declared evidence. `action` recommends at most one next step. No retry or repair runs automatically.
