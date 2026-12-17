@@ -1,76 +1,63 @@
-# Continue Setup
+# Continue setup
 
-How to use planning-with-files with Continue (VS Code / JetBrains).
+Use the [Continue prompt](https://docs.continue.dev/customize/deep-dives/prompts) in VS Code or JetBrains. It pairs `prompts/planning-with-files.prompt` with the helper scripts and templates under `skills/planning-with-files/` in the same `.continue` directory.
 
----
+## Installation
 
-## What This Integration Adds
-
-- Project-level skill: `.continue/skills/planning-with-files/`
-- Project-level slash command prompt: `.continue/prompts/planning-with-files.prompt` (Markdown)
-
-Continue supports both **project-level** (`<repo>/.continue/...`) and **global** (`~/.continue/...`) locations.
-
----
-
-## Installation (Project-level, recommended)
-
-In your project root:
+Clone the repository outside your project. Keep the same shell open for the copy step.
 
 ```bash
 git clone https://github.com/OthmanAdi/planning-with-files.git
-cp -r planning-with-files/.continue .continue
+PWF_SOURCE="$PWD/planning-with-files/.continue"
 ```
 
-Restart Continue (or reload the IDE) so it picks up the new files.
+Choose one location. Review any existing copies of this skill and prompt before replacing them.
 
----
+### Project installation
 
-## Installation (Global)
-
-Copy the skill and prompt into your global Continue directory:
+Change to the root of the project you trust. These commands also work if you already have a `.continue` directory.
 
 ```bash
-git clone https://github.com/OthmanAdi/planning-with-files.git
-mkdir -p ~/.continue/skills ~/.continue/prompts
-cp -r planning-with-files/.continue/skills/planning-with-files ~/.continue/skills/
-cp planning-with-files/.continue/prompts/planning-with-files.prompt ~/.continue/prompts/
+mkdir -p "$PWD/.continue/skills" "$PWD/.continue/prompts"
+cp -R "$PWF_SOURCE/skills/planning-with-files" "$PWD/.continue/skills/"
+cp "$PWF_SOURCE/prompts/planning-with-files.prompt" "$PWD/.continue/prompts/"
+PWF_SKILL_DIR="$PWD/.continue/skills/planning-with-files"
 ```
 
-Restart Continue (or reload the IDE) so it picks up the new files.
+### Global installation
 
----
+```bash
+mkdir -p "$HOME/.continue/skills" "$HOME/.continue/prompts"
+cp -R "$PWF_SOURCE/skills/planning-with-files" "$HOME/.continue/skills/"
+cp "$PWF_SOURCE/prompts/planning-with-files.prompt" "$HOME/.continue/prompts/"
+PWF_SKILL_DIR="$HOME/.continue/skills/planning-with-files"
+```
 
 ## Usage
 
-1. In Continue chat, run:
-   - `/planning-with-files`
-2. The prompt will guide you to:
-   - Ensure `task_plan.md`, `findings.md`, `progress.md` exist in your repo root
-   - Update these files throughout the task
+Reload the IDE and type `/planning-with-files` in Continue. Include the task and, if Continue cannot identify the prompt's location, the absolute path to the skill you installed. A global prompt should always use the global scripts, even when the project contains another copy.
 
----
+Continue has no planning lifecycle hooks. Resume the selected plan, reread `task_plan.md` before decisions and update the planning files as you work. Named plans live under `.planning/<id>/` in your project. A legacy plan uses the project root.
 
-## Helper Scripts (Optional)
+## Helper scripts
 
-From your project root:
+From the target project root, use the `PWF_SKILL_DIR` assignment for your install above. In a new shell, repeat that assignment first. Create a named plan only for a new task.
 
 ```bash
-# Create task_plan.md / findings.md / progress.md (if missing)
-bash .continue/skills/planning-with-files/scripts/init-session.sh
-
-# Verify all phases marked complete (expects task_plan.md format)
-bash .continue/skills/planning-with-files/scripts/check-complete.sh
-
-# Explicit same-project record aggregation (if you also use Claude Code)
-python3 .continue/skills/planning-with-files/scripts/session-catchup.py --metadata "$(pwd)"
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" "Task name"
 ```
 
-Use `--replay` only for a deliberate bounded nonce-framed replay. Bare invocation and automatic hooks do not inspect agent session stores.
+Save the printed `PLAN_ID`. To check progress on that plan, substitute its exact ID below and read the reported phase counts. The default check is advisory.
 
----
+```bash
+export PLAN_ID='paste-the-printed-id-here'
+sh "$PWF_SKILL_DIR/scripts/check-complete.sh" "$PWD/.planning/$PLAN_ID/task_plan.md"
+```
 
-## Notes & Limitations
+Only on explicit request, read same-project local agent session records for aggregate counts.
 
-- Continue does not run Claude Code hooks (PreToolUse/PostToolUse/Stop). The workflow is manual: re-read `task_plan.md` before decisions and update it after each phase.
-- The three planning files are tool-agnostic and can be used across Claude Code, Cursor, Gemini CLI, and Continue.
+```bash
+python3 -I "$PWF_SKILL_DIR/scripts/session-catchup.py" --metadata "$PWD"
+```
+
+Use `--replay` only for an explicitly requested, bounded nonce-framed replay. Bare invocation does not inspect agent session stores.

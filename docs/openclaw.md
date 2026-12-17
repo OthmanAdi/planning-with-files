@@ -1,110 +1,68 @@
-# OpenClaw Setup
+# OpenClaw setup
 
-How to use planning-with-files with [OpenClaw](https://openclaw.ai).
+Install the skill in the active [OpenClaw](https://openclaw.ai) workspace or share it across workspaces. The skill includes templates, helper scripts and the planning workflow.
 
----
+## Install from ClawHub
 
-## What This Integration Adds
-
-- Workspace skill: `skills/planning-with-files/` in your project root
-- Full templates, scripts, and reference documentation
-- Cross-platform support (macOS, Linux, Windows)
-
-OpenClaw supports three skill locations (in precedence order):
-1. **Workspace skills** (highest priority): `<workspace>/skills/`
-2. **Managed/local skills**: `~/.openclaw/skills/`
-3. **Bundled skills** (lowest priority): shipped with install
-
----
-
-## Installation (via ClawHub — recommended)
-
-Install directly from the ClawHub marketplace:
+Use the [OpenClaw skills CLI](https://docs.openclaw.ai/cli/skills) with the owner and slug from the [Planning with Files listing](https://clawhub.ai/othmanadi/skills/planning-with-files).
 
 ```bash
-claw install othmanadi/planning-with-files
+openclaw skills install @othmanadi/planning-with-files
 ```
 
-Or download the zip from [clawhub.ai/othmanadi/planning-with-files](https://clawhub.ai/othmanadi/planning-with-files) and extract to your workspace `skills/` folder.
+The default destination is the active agent's workspace `skills/` directory. Add `--agent <id>` to target a specific agent or `--global` for the shared managed skills directory. A workspace copy takes precedence over a shared copy.
 
----
+If you use the separate [ClawHub CLI](https://docs.openclaw.ai/clawhub/cli), run `clawhub install @othmanadi/planning-with-files` from the target workspace instead.
 
-## Installation (Workspace, manual)
+## Install from a local checkout
 
-Copy from the GitHub repo to your project:
+For a manual install, clone the repository outside the workspace and choose one destination. The source directory contains the English skill.
 
 ```bash
-# Clone the repo
 git clone https://github.com/OthmanAdi/planning-with-files.git
-
-# Copy the skill files to your workspace
-mkdir -p skills/planning-with-files
-cp -r planning-with-files/skills/planning-with-files/* skills/planning-with-files/
-
-# Clean up
-rm -rf planning-with-files
+openclaw skills install ./planning-with-files/skills/planning-with-files
 ```
 
----
+For a shared install, add `--global` to the second command. To use a downloaded archive, extract it first and pass the directory containing `SKILL.md`.
 
-## Installation (Global)
-
-Install to your local OpenClaw skills directory:
+## Verify the installation
 
 ```bash
-# Clone the repo
-git clone https://github.com/OthmanAdi/planning-with-files.git
-
-# Copy to global OpenClaw skills
-mkdir -p ~/.openclaw/skills/planning-with-files
-cp -r planning-with-files/skills/planning-with-files/* ~/.openclaw/skills/planning-with-files/
-
-# Clean up
-rm -rf planning-with-files
+openclaw skills info planning-with-files
 ```
 
----
-
-## Verify Installation
-
-```bash
-# Check OpenClaw status and loaded skills
-openclaw status
-```
-
----
+Check the reported location and eligibility for the intended agent. If you selected an agent during installation, pass the same `--agent <id>` here. With a remote Gateway, the reported inventory belongs to that Gateway.
 
 ## Usage
 
-1. Start an OpenClaw session in your project directory
-2. For complex tasks, the skill will guide you to create:
-   - `task_plan.md` — Phase tracking and decisions
-   - `findings.md` — Research and discoveries
-   - `progress.md` — Session log and test results
-3. Follow the workflow: plan first, update after each phase
+Start a new OpenClaw session and ask it to use planning-with-files for your task. Resume an existing plan before creating one. Track phases in `task_plan.md`, research in `findings.md` and test results in `progress.md`. A named plan keeps all three files together under `.planning/<id>/` in the project.
 
----
+## Helper scripts
 
-## Helper Scripts
-
-From your project root:
+Run the helpers from the project root. For a workspace install where the project is the workspace, use the path below. For a shared install or a different project, set `PWF_SKILL_DIR` to the absolute skill directory you verified above.
 
 ```bash
-# Initialize all planning files
-bash skills/planning-with-files/scripts/init-session.sh
-
-# Or on Windows PowerShell
-powershell -ExecutionPolicy Bypass -File skills/planning-with-files/scripts/init-session.ps1
-
-# Verify all phases are complete
-bash skills/planning-with-files/scripts/check-complete.sh
+PWF_SKILL_DIR="$PWD/skills/planning-with-files"
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" "Task name"
 ```
 
----
+In PowerShell, the equivalent for a new task is
 
-## Configuration (Optional)
+```powershell
+$env:PWF_SKILL_DIR = Join-Path $PWD 'skills/planning-with-files'
+& "$env:PWF_SKILL_DIR/scripts/init-session.ps1" "Task name"
+```
 
-Configure the skill in `~/.openclaw/openclaw.json`:
+Use the exact ID printed by the initializer to check the plan. Read the phase counts in the output. The default check is advisory.
+
+```bash
+export PLAN_ID='paste-the-printed-id-here'
+sh "$PWF_SKILL_DIR/scripts/check-complete.sh" "$PWD/.planning/$PLAN_ID/task_plan.md"
+```
+
+## Optional configuration
+
+To enable the skill explicitly, merge this setting into `~/.openclaw/openclaw.json`.
 
 ```json5
 {
@@ -117,12 +75,3 @@ Configure the skill in `~/.openclaw/openclaw.json`:
   }
 }
 ```
-
----
-
-## Notes
-
-- OpenClaw snapshots eligible skills when a session starts
-- Workspace skills take precedence over bundled skills
-- The skill works on all platforms: macOS, Linux, and Windows
-- Planning files are tool-agnostic and work across Claude Code, Cursor, and other IDEs

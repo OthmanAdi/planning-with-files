@@ -8,21 +8,25 @@ Follow these 5 steps to use the planning-with-files pattern.
 
 **When:** Before starting any work on a complex task
 
-**Action:** Invoke the skill (e.g., `/plan` or `/planning-with-files:start`) and describe what you want to accomplish. The AI will create all three planning files in your project directory:
+With the Claude Code plugin, run `/planning-with-files:plan` or `/planning-with-files:start` and describe your task. The [built-in plan command](https://code.claude.com/docs/en/commands) opens Claude Code's own Plan Mode. For a standalone Claude skill, use `/planning-with-files`.
+
+Resume the selected plan if it exists. For a new task, the skill creates three files in the selected plan directory.
 
 - `task_plan.md` — Phases and progress tracking
 - `findings.md` — Research and discoveries
 - `progress.md` — Session log and test results
 
-If you invoke the skill without a task description, the AI will ask you what you'd like to plan.
+If the task is already clear from the conversation, you can invoke the command without repeating it.
 
-**Manual alternative:** If you prefer to create files yourself:
+For a manual setup, stay in the project root and set `PWF_SKILL_DIR` to the absolute path of your installed skill. The examples below use the [standalone Claude installation](installation.md#4-standalone-installation-skill-only). To create a new legacy plan in the root, omit the task name.
+
 ```bash
+PWF_SKILL_DIR="$HOME/.claude/skills/planning-with-files"
 # List the available options without creating files or changing the active plan
-./scripts/init-session.sh --help
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" --help
 
-# Use the init script
-./scripts/init-session.sh
+# Create the three root files
+sh "$PWF_SKILL_DIR/scripts/init-session.sh"
 # Then fill in the Goal section in task_plan.md
 ```
 
@@ -87,18 +91,18 @@ tasks in the same repository, use an isolated plan directory so each topic has
 its own `task_plan.md`, `findings.md`, and `progress.md`:
 
 ```bash
-./scripts/init-session.sh backend-refactor
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" backend-refactor
 # Copy the printed PLAN_ID=… value exactly (including any -2/-3 reuse suffix).
 BACKEND_PLAN_ID='paste-the-printed-PLAN_ID-here'
-./scripts/init-session.sh production-incident
-./scripts/set-active-plan.sh "$BACKEND_PLAN_ID"
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" production-incident
+# Select the first plan for helpers and hosts launched from this shell.
+export PLAN_ID="$BACKEND_PLAN_ID"
 ```
 
 Do not rebuild the first plan's ID from today's date or the slug alone. The
 initializer prints the real `PLAN_ID`, and reusing a name appends `-2`, `-3`,
-and so on. The active-plan pointer above is shared and suits sequential
-switching while exactly one plan exists; the resolver reads that pointer
-only then. With two or more plans an unset `PLAN_ID` is ambiguous and
+and so on. The initializer updates a shared active-plan pointer. The resolver
+uses it only when exactly one named plan exists. With two or more plans an unset `PLAN_ID` is ambiguous and
 resolves to nothing, so each host must export `PLAN_ID=<printed id>` and
 update it when switching; the pin overrides the pointer. For concurrent
 sessions, set a different `PLAN_ID` in each host's environment before
@@ -137,13 +141,7 @@ remaining risks, and rollback notes in the topic handoff.
 
 ## Step 4: Re-read Before Decisions
 
-**When:** Before making major decisions (automatic with hooks in Claude Code)
-
-**Action:** The PreToolUse hook automatically reads `task_plan.md` before Write/Edit/Bash operations
-
-**Manual reminder (if not using hooks):** Before important choices, read `task_plan.md` to refresh your goals
-
-**Why:** After many tool calls, original goals can be forgotten. Re-reading brings them back into attention.
+Before major decisions, read the selected `task_plan.md`, `findings.md` and `progress.md` in full. Compare the next step with the latest request and the current work. Claude Code hooks can show a preview that omits earlier failures or later corrections.
 
 ---
 
@@ -155,14 +153,13 @@ remaining risks, and rollback notes in the topic handoff.
 
 1. **Check `task_plan.md`**: All phases should have `**Status:** complete`
 2. **Check `progress.md`**: All phases should be logged with actions taken
-3. **Run completion check** (if using hooks, this happens automatically):
+3. **Check the selected plan.** For the manual root plan above, use this command. For a named plan, replace the last argument with `"$PWD/.planning/$PLAN_ID/task_plan.md"` after setting the exact ID.
+
    ```bash
-   ./scripts/check-complete.sh
+   sh "$PWF_SKILL_DIR/scripts/check-complete.sh" "$PWD/task_plan.md"
    ```
 
-**If not complete:** The Stop hook (or script) will prevent stopping. Continue working until all phases are done.
-
-**If complete:** Deliver your work! All three planning files document your process.
+Read the phase counts and unfinished items. The default check is advisory and can exit successfully with work still open. Opt-in gated mode can request continuation on supported hosts. Verify each promised result against the deliverable and report any gaps.
 
 The planning files are working memory, not a tracked deliverable: they are gitignored and are not archived automatically. See [After Completion: What Happens to the Plan Files](workflow.md#after-completion-what-happens-to-the-plan-files) for the intended lifecycle and how to keep a completed plan if you want one.
 

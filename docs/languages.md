@@ -1,17 +1,17 @@
 # Language variants
 
-`planning-with-files` ships the planning workflow in six languages. The English skill is the canonical one. Arabic, German, Spanish, Simplified Chinese and Traditional Chinese are full translations: the SKILL.md body, the three templates, and the user-facing output of `check-complete`, `init-session` and `session-catchup` are all translated, and each variant carries the same 22 scripts as the canonical skill. See the [canonical scripts directory](../skills/planning-with-files/scripts/) for the current inventory.
+`planning-with-files` ships the planning workflow in six languages. The English skill is the canonical one. Arabic, German, Spanish, Simplified Chinese and Traditional Chinese translate the SKILL.md body, the three planning templates and the user-facing output of `check-complete`, `init-session` and `session-catchup`. Each variant carries the same [script inventory](../skills/planning-with-files/scripts/) as the canonical skill.
 
 All language variants use the same recovery consent boundary. Automatic recovery reads project planning files only. Explicit `session-catchup.py --metadata` reads same-project local session records and emits aggregate counts only, without transcript bytes; explicit `--replay` may emit bounded nonce-framed excerpts. The catchup path contains no network upload operation.
 
-| Language | Skill name | Command |
+| Language | Standalone skill name | Claude Code plugin command |
 |---|---|---|
-| English | `planning-with-files` | `/plan` |
-| العربية | `planning-with-files-ar` | `/plan-ar` |
-| Deutsch | `planning-with-files-de` | `/plan-de` |
-| Español | `planning-with-files-es` | `/plan-es` |
-| 简体中文 | `planning-with-files-zh` | `/plan-zh` |
-| 繁體中文 | `planning-with-files-zht` | `/plan-zht` |
+| English | `planning-with-files` | `/planning-with-files:plan` |
+| العربية | `planning-with-files-ar` | `/planning-with-files:plan-ar` |
+| Deutsch | `planning-with-files-de` | `/planning-with-files:plan-de` |
+| Español | `planning-with-files-es` | `/planning-with-files:plan-es` |
+| 简体中文 | `planning-with-files-zh` | `/planning-with-files:plan-zh` |
+| 繁體中文 | `planning-with-files-zht` | `/planning-with-files:plan-zht` |
 
 ## Installing one
 
@@ -48,7 +48,7 @@ Since v3.11.0 the translations sit one directory deeper than the canonical skill
 
 The plugin scan reads `skills/*/SKILL.md` at a single level and does not recurse, so the plugin registers the canonical skill alone. That is deliberate. Before v3.11.0 the plugin registered all six, and every session paid for five skill descriptions in its system prompt whether or not the user had any use for them.
 
-The five language commands still work on the plugin route. `/plan-de` and its siblings read the translated SKILL.md from disk, trying `$HOME/.claude/skills/planning-with-files-<lang>/SKILL.md` first and then `${CLAUDE_PLUGIN_ROOT}/skills/i18n/planning-with-files-<lang>/SKILL.md`. If neither exists, the command falls back to the canonical skill with an instruction to keep working in that language.
+The five language commands still work on the plugin route. `/planning-with-files:plan-de` and its siblings read the translated SKILL.md from disk, trying `$HOME/.claude/skills/planning-with-files-<lang>/SKILL.md` first and then `${CLAUDE_PLUGIN_ROOT}/skills/i18n/planning-with-files-<lang>/SKILL.md`. If neither exists, the command falls back to the canonical skill with an instruction to keep working in that language.
 
 Because the plugin no longer registers them, there is no `planning-with-files:planning-with-files-de` skill id to invoke by name on that route. Reach a translation through its command, or install it as its own skill with the command above.
 

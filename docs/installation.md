@@ -4,7 +4,9 @@ Complete installation instructions for planning-with-files.
 
 ## Quick Install (Recommended)
 
-```bash
+In a Claude Code session, run these two commands.
+
+```text
 /plugin marketplace add OthmanAdi/planning-with-files
 /plugin install planning-with-files@planning-with-files
 ```
@@ -23,19 +25,21 @@ Not every route delivers every surface. This matrix is the difference between "i
 | Qoder CLI plugin: `qoder plugins marketplace add` + `qoder plugins install` | Yes | No (Claude-specific command prompts are excluded) | **Yes**, through Qoder CLI lifecycle hooks, including `SessionStart`, `PreCompact`, and the Stop gate |
 | `npx skills add OthmanAdi/planning-with-files` | Yes | No (`commands/` is not copied) | Activation-scoped frontmatter hooks after the skill is invoked; no `SessionStart` |
 | ClawHub / manual skill copy to `~/.claude/skills/` | Yes | No | Activation-scoped frontmatter hooks after the skill is invoked; no `SessionStart` |
-| OpenCode: `npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g` (lands in `~/.agents/skills/`, which OpenCode reads) + `"plugin": ["opencode-planning-with-files"]` in `opencode.json` | Yes | `/pwf`, `/pwf-status` after copying the two command files from `.opencode/commands/` | **Yes**, native plugin hooks `chat.message`, `tool.execute.after`, `experimental.session.compacting`, `session.idle` gate; see [docs/opencode.md](opencode.md) |
+| OpenCode: `npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g` plus the [plugin config for your OpenCode version](opencode.md#2-the-plugin) (`plugins` on v2, `plugin` on v1) | Yes | `/pwf`, `/pwf-status` after copying the two command files from `.opencode/commands/` | **Yes**, native hooks for plan injection, write reminders, compaction and an idle gate |
 | Hermes Agent: `hermes skills install OthmanAdi/planning-with-files/.hermes/skills/planning-with-files` + `hermes plugins install OthmanAdi/planning-with-files/.hermes/plugins/planning-with-files` | Yes (the `.hermes` bundle; the canonical path is refused by Hermes' skills-guard scanner) | Hermes commands `/pwf`, `/pwf-status`, `/plan-status` | **Yes**, native plugin hooks `pre_llm_call`, `post_tool_call`, `pre_verify` (gate); see [docs/hermes.md](hermes.md) |
-| DeepSeek Harness: `npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g` (lands in `~/.agents/skills/`, which dsh reads) + `dsh plugin --profile web add dsh-planning-with-files` | Yes | `/pwf`, `/pwf-status`, registered by the plugin | **Yes**, native plugin listeners `agent/pre-step`, `tools/post-execute`, `agent/session-start` (compaction), `agent/turn-stopping` gate; see [docs/deepseek-harness.md](deepseek-harness.md) |
+| DeepSeek Harness: `npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g` (lands in `~/.agents/skills/`, which dsh reads) + `dsh plugin --profile web add dsh-planning-with-files` | Yes | `/pwf`, `/pwf-status`, registered by the plugin | **Yes**, native plugin listeners `agent/pre-step`, `tools/post-execute`, `session/event` with `compaction/end`, `agent/turn-stopping` gate. See [docs/deepseek-harness.md](deepseek-harness.md) |
 
 Two conditions can leave a standalone skill route without active hooks:
 
 1. **Project trust.** A project-level install (`.claude/skills/` inside the repo) only activates after the project's trust dialog is accepted (`hasTrustDialogAccepted`). Headless or scripted sessions that never accepted trust load no project skills, and nothing prints an error.
 2. **Skill invocation.** Standalone `SKILL.md` hooks are activation-scoped. They register after Claude invokes the skill for that session. The plugin route registers its lifecycle descriptor at startup.
 
-If hooks matter to you (they are the differentiating mechanism of this skill), install via the plugin route. Either way, verify with the doctor:
+For Claude Code hooks that start with the session, install the plugin. Run `/planning-with-files:plan-doctor` in the project to check plan selection, injection and latency.
+
+For the standalone installation below, stay in your project root and run the installed helper. If your installer used a different location, substitute the absolute path to the skill you installed.
 
 ```bash
-sh scripts/plan-doctor.sh    # from your project root; reports resolution, injection, latency
+sh "$HOME/.claude/skills/planning-with-files/scripts/plan-doctor.sh"
 ```
 
 ---
@@ -56,9 +60,9 @@ The skill description still handles discovery; the rules line makes engagement d
 
 ### 1. Claude Code Plugin (Recommended)
 
-Install directly using the Claude Code CLI:
+In a Claude Code session, run these commands.
 
-```bash
+```text
 /plugin marketplace add OthmanAdi/planning-with-files
 /plugin install planning-with-files@planning-with-files
 ```
@@ -232,6 +236,14 @@ Use the Qoder CLI plugin commands above. Lifecycle hooks require Bash and Python
 ### OpenCode
 
 See [docs/opencode.md](opencode.md) for OpenCode IDE installation.
+
+### OpenClaw
+
+See [docs/openclaw.md](openclaw.md) for the ClawHub and local install routes.
+
+### Continue
+
+See [docs/continue.md](continue.md) for project and global prompt installation.
 
 ### DeepSeek Harness
 
