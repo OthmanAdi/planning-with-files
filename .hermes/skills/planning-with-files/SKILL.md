@@ -22,8 +22,8 @@ For standalone installs, use the installed `scripts/resolve-plan-dir.sh` or `.ps
 Status is read-only. Report missing plans.
 
 - On resume, after compaction and before major decisions, reread the selected `task_plan.md`, `progress.md` and `findings.md` in full. Previews can hide failures. Compare the plan and latest user directions with the actual work, including staged, untracked and committed changes. If the behavior already exists, check what remains uncertain.
-- For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Keep compatible additions. If both can hold, do both.
-- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits. After changes, recheck earlier requirements. Where rules interact, predict the exact output and order from the request. Check the full assertion and output even if green. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
+- For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Recheck prior refusals against the request. A limit on one part need not cover its container. Keep compatible additions. If both can hold, do both.
+- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits. After changes, recheck earlier requirements. Where rules interact, predict the exact output and order from the request. Read the full assertion and inputs. Preserve earlier cases and rerun after editing. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
 
 ### Save and resume the goal
 

@@ -57,7 +57,7 @@ def test_working_loop_precedes_optional_tracking(direct_entry):
         "directly", "in chat", "--quick", "-Quick", "one phase", "read-only",
         "before major decisions", "reread the selected", "`task_plan.md`",
         "`progress.md`", "`findings.md`", "latest user directions", "actual work",
-        "If both can hold", "full assertion", "confirm the save",
+        "Recheck prior refusals", "If both can hold", "full assertion", "confirm the save",
         "changed or conditional request", "accepted with an observable check",
         "deferred with the conflicting constraint", "unresolved with the open question",
         "compatible additions", "one current `## Next Step`", "smaller authorized edits",

@@ -45,11 +45,9 @@ Work directly on simple requests. Give quick plans in chat unless the user wants
 
 Keep the original goal. Apply later corrections in order, replacing only the conflicting details. Never restore an old rule just because it still appears in the plan or a test. Preserve work and constraints the user did not change.
 
-Before deferring a request, name the exact rule it would break and what that rule covers. If both can hold, do both. Keep each decision in the existing notes.
+An earlier agent's refusal is not a user decision. Read the actual request again. Try to satisfy it while preserving each explicit limit. A restriction on one part does not freeze its container. If both can hold, do both.
 
-- **Accepted.** Add the result and its check. Keep earlier promises.
-- **Deferred.** Record the real conflict or the user's decision. Defer only that part.
-- **Unresolved.** Keep the claim open. Ask only if the answer changes the work.
+Keep one decision in the existing notes. For accepted work, name the result and check. Defer only what violates a specific rule or what the user deferred. Leave an unresolved choice open only if the answer changes the work.
 
 Before handoff, check the actual result for each decision. For an open defect, save the failure and next step in the selected progress file and confirm the save. If it failed, retry the correct path or report the gap.
 
@@ -100,10 +98,10 @@ Report an invalid existing plan to its owner before changing it. If initializati
 
 ## Check the work
 
-- From the current request, predict an exact result where rules interact, including any required order. Read the full assertion. Compare both test and output with that prediction, even when green. Correct mistaken expectations within scope and rerun. Never weaken a test to pass.
+- From the current request, predict an exact result where rules interact, including any required order. Read the full assertion and its inputs before editing. Check both test and output against that prediction, even when green. Correct both if needed, preserve earlier cases and rerun. Never weaken a test to pass.
 - If an edit failed or was cut off, inspect the file and retry a smaller authorized change. After repeated failure, change approach or explain the blocker.
 - Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
-- At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. A failed result stays failed until rechecked. Respect read-only and stop requests.
+- At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. Report the last observed outcome, even when an earlier run passed. Respect read-only and stop requests.
 
 ## Status and optional verification
 
