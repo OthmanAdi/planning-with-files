@@ -5,6 +5,7 @@ Start the planning-with-files workflow for this project.
 
 Arguments given: "$ARGUMENTS"
 
-1. Call the `pwf_init` tool. Map the arguments: `--gated` sets mode "gated", `--autonomous` sets mode "autonomous", `--template analytics` sets template "analytics"; every remaining word forms the plan name. A name creates an isolated `.planning/YYYY-MM-DD-<slug>/` plan and makes it the active plan; no name uses the project root.
-2. Read the created `task_plan.md`, `findings.md` and `progress.md` from the directory the tool reports, then fill in the goal, the next step and the phases for the task at hand before any other work.
-3. Follow the planning-with-files skill from then on: update `progress.md` after every action, log errors in the plan, and check each task after verifying its result. Mark the phase complete once its work is verified and no open items remain.
+1. For a resume, call `pwf_status` and reuse the assigned plan. For new work, call `pwf_init`. Map `--gated` to mode "gated", `--autonomous` to mode "autonomous" and `--template analytics` to template "analytics". The remaining words form the plan name. A named plan updates the shared pointer. An unnamed plan uses the project root.
+2. Initialization leaves any session selection in place. If `pwf_select` is available, pass the intended plan's `selector` as `plan_id` (the named ID or `.` for the project root). Call `pwf_status` and confirm `plan_dir` matches the task before any project file access. If the selection is missing, ambiguous or different, stop and resolve it. Report any required missing digest or attestation mismatch before relying on the plan.
+3. Read `task_plan.md`, `findings.md` and `progress.md` in that directory. Shell helpers do not inherit an OpenCode selection. Use explicit paths or confirm the helper resolves the same directory first.
+4. Follow the planning-with-files skill. Preserve existing progress. Record the current goal, latest result and next step. Check each item after verifying its result. Mark a phase complete only once its work is verified and no open items remain.

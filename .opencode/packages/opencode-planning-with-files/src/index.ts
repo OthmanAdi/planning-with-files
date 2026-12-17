@@ -15,11 +15,11 @@
  * - tools pwf_init, pwf_select, pwf_status, pwf_check for the model
  */
 import { initArguments, selectArguments } from "./schema.js"
-import { loadSelection, resolveSelection, saveSelection, selectablePlanIds, SELECTION_NOTICE } from "./session-selection.js"
+import { type Binding, describeBinding, loadSelection, resolveSelection, saveSelection, selectablePlanIds, SELECTION_NOTICE } from "./session-selection.js"
 import { setupV2 } from "./v2.js"
 import * as crypto from "node:crypto"
 import {
-  ambiguityNotice,
+  BANNER,
   buildContext,
   checkComplete,
   compactionNote,
@@ -29,12 +29,14 @@ import {
   planRootIsPinned,
   resolvePlan,
   summarizeStatus,
+  type Resolution,
   REMINDER,
   VERSION,
   WRITE_LIKE_TOOLS,
 } from "./core.js"
 
-type Located = { root: string | null; planDir: string | null; conflicts: string[]; multiple?: true; notice?: string }
+type SessionPlan = Resolution & { notice?: string; binding?: Binding }
+type Located = SessionPlan & { root: string | null }
 
 interface LegacyContext {
   directory: string
@@ -50,7 +52,7 @@ type SessionInput = { sessionID: string }
 type MessageOutput = { message: { id: string }; parts: { type: string; text?: unknown }[] }
 type ToolContext = { directory: string; sessionID?: string }
 
-export async function PlanningWithFiles({ client, directory }: LegacyContext, options?: Record<string, unknown>) {
+export async function PlanningWithFiles({ client }: LegacyContext, options?: Record<string, unknown>) {
   const env = process.env
   // OpenCode 2 can move an existing session to another location or subpath.
   const cacheSessionInfo = options?.cacheSessionInfo !== false
@@ -58,8 +60,9 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
   const sessionDirs = new Map<string, string>()
   const sessionIsChild = new Map<string, boolean>()
   const gateInFlight = new Set<string>()
+  const injectedParts = new WeakSet<MessageOutput["parts"][number]>()
 
-  type SessionInfo = { dir: string; child: boolean; known: boolean }
+  type SessionInfo = { dir: string; child: boolean }
 
   function remember<T>(map: Map<string, T>, key: string, value: T): void {
     map.set(key, value)
@@ -70,33 +73,26 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
   }
 
   /**
-   * The session's own directory and whether it is a child (subagent) session.
-   * Only a successful lookup is cached: a transient failure must not pin the
-   * session to the server directory for the rest of its life. When the lookup
-   * fails the caller gets the server directory for this call only and
-   * `known: false`, which the gate treats as "do not re-prompt".
+   * Only cache successful lookups. A server may serve several projects, so
+   * even a single fallback read from its own directory could leak a foreign plan.
    */
-  async function sessionInfo(sessionID: string): Promise<SessionInfo> {
+  async function sessionInfo(sessionID: string): Promise<SessionInfo | null> {
     const cachedDir = cacheSessionInfo ? sessionDirs.get(sessionID) : undefined
-    if (cachedDir !== undefined) return { dir: cachedDir, child: sessionIsChild.get(sessionID) ?? false, known: true }
+    if (cachedDir !== undefined) return { dir: cachedDir, child: sessionIsChild.get(sessionID) ?? false }
     try {
       const result = await client.session.get({ path: { id: sessionID } })
       const session = (result as { data?: { directory?: string; parentID?: string } }).data
-      if (!session) return { dir: directory, child: false, known: false }
-      const dir = session.directory || directory
+      if (!session?.directory) return null
+      const dir = session.directory
       const child = Boolean(session.parentID)
       if (cacheSessionInfo) {
         remember(sessionDirs, sessionID, dir)
         remember(sessionIsChild, sessionID, child)
       }
-      return { dir, child, known: true }
+      return { dir, child }
     } catch {
-      return { dir: directory, child: false, known: false }
+      return null
     }
-  }
-
-  async function sessionRoot(sessionID: string): Promise<string> {
-    return (await sessionInfo(sessionID)).dir
   }
 
   /** Tools resolve the same root as the hooks; a broken pin or the opt-out is an explicit error, never a silent fallback. */
@@ -107,24 +103,35 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
     return root
   }
 
-  function resolveForSession(root: string, sessionID?: string, explicit = planRootIsPinned(env)) {
+  function resolveForSession(root: string, sessionID?: string): SessionPlan {
+    if (!sessionID) return { planDir: null, conflicts: [], notice: "[planning-with-files] Session ID unavailable. Retry before using planning files." }
+    const pin = env.PLAN_ID ?? ""
     try {
       const planId = loadSelection(root, sessionID)
       if (planId === undefined) {
-        const resolved = resolvePlan(root, { explicit }, env)
-        return { ...resolved, notice: resolved.multiple ? SELECTION_NOTICE : undefined }
+        const resolved = resolvePlan(root, { explicit: planRootIsPinned(env) }, env)
+        if (pin && (!resolved.planDir || pin !== pin.trim())) {
+          return { planDir: null, conflicts: [], notice: "[planning-with-files] PLAN_ID is invalid or unavailable. Correct the pin or select the intended plan with pwf_select before continuing." }
+        }
+        if (resolved.multiple) return { ...resolved, notice: SELECTION_NOTICE }
+        if (resolved.conflicts.length) {
+          return { ...resolved, notice: "[planning-with-files] Ambiguous plan across nested projects. Confirm the project and pin PWF_PLAN_ROOT or use pwf_select before continuing." }
+        }
+        return resolved.planDir ? { ...resolved, binding: describeBinding(root, resolved.planDir, false, pin) } : resolved
       }
       const planDir = resolveSelection(root, planId)
-      if (planDir) return { planDir, conflicts: [], notice: undefined }
+      if (planDir) return { planDir, conflicts: [], binding: describeBinding(root, planDir, true, pin) }
     } catch {
       // A stale or unreadable binding cannot authorize a different plan.
     }
     return { planDir: null, conflicts: [], multiple: undefined, notice: "[planning-with-files] The saved plan selection is unavailable. Use pwf_select to choose or clear it." }
   }
 
-  function locate(project: string, sessionID: string): Located {
+  async function locate(sessionID: string, forGate = false): Promise<Located> {
     if (env.PLANNING_DISABLED === "1") return { root: null, planDir: null, conflicts: [] }
-    const root = effectiveProjectRoot(project, env)
+    const info = await sessionInfo(sessionID)
+    if (!info || (forGate && info.child)) return { root: null, planDir: null, conflicts: [] }
+    const root = effectiveProjectRoot(info.dir, env)
     if (!root) return { root: null, planDir: null, conflicts: [] }
     return { root, ...resolveForSession(root, sessionID) }
   }
@@ -133,17 +140,18 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
     "chat.message": async (input: SessionInput, output: MessageOutput) => {
       try {
         gateInFlight.delete(input.sessionID)
-        const located = locate(await sessionRoot(input.sessionID), input.sessionID)
+        // A replay after switching must not retain the old binding or remove
+        // user text that happens to start with the plugin's banner.
+        const previous = output.parts.findIndex((part) => injectedParts.has(part))
+        if (previous !== -1) output.parts.splice(previous, 1)
+        const located = await locate(input.sessionID)
         if (!located.root) return
-        let text: string | null = null
-        if (located.planDir) text = buildContext(located.root, located.planDir)
-        else if (located.notice) text = located.notice
-        else if (located.conflicts.length) text = ambiguityNotice(located.conflicts)
+        let text = located.notice
+        if (located.planDir && located.binding) {
+          text = buildContext(located.root, located.planDir)
+          if (text.startsWith(BANNER)) text += "\n\n" + located.binding.guidance
+        }
         if (!text) return
-        const alreadyInjected = output.parts.some((part) =>
-          part.type === "text" && typeof part.text === "string" && part.text.startsWith("[planning-with-files] "),
-        )
-        if (alreadyInjected) return
         const part = {
           id: `prt_pwf_${crypto.randomUUID().replace(/-/g, "")}`,
           sessionID: input.sessionID,
@@ -152,6 +160,7 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
           text,
           synthetic: true,
         }
+        injectedParts.add(part)
         output.parts.push(part)
       } catch {
         // never break the turn
@@ -161,7 +170,7 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
     "tool.execute.after": async (input: SessionInput & { tool: string }, output: { output: string }) => {
       try {
         if (!WRITE_LIKE_TOOLS.has(input.tool)) return
-        const located = locate(await sessionRoot(input.sessionID), input.sessionID)
+        const located = await locate(input.sessionID)
         if (!located.planDir) return
         output.output = `${output.output ?? ""}\n\n${REMINDER}`
       } catch {
@@ -171,9 +180,11 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
 
     "experimental.session.compacting": async (input: SessionInput, output: { context: string[] }) => {
       try {
-        const located = locate(await sessionRoot(input.sessionID), input.sessionID)
-        if (!located.planDir || !located.root) return
-        output.context.push(compactionNote(located.root, located.planDir))
+        const located = await locate(input.sessionID)
+        if (located.notice) output.context.push(located.notice)
+        else if (located.planDir && located.root && located.binding) {
+          output.context.push(compactionNote(located.root, located.planDir, located.binding.guidance))
+        }
       } catch {
         // never break compaction
       }
@@ -184,9 +195,7 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
       const sessionID = (event.properties as { sessionID?: string } | undefined)?.sessionID
       if (!sessionID || gateInFlight.has(sessionID)) return
       try {
-        const info = await sessionInfo(sessionID)
-        if (!info.known || info.child) return
-        const located = locate(info.dir, sessionID)
+        const located = await locate(sessionID, true)
         if (!located.planDir || !located.root) return
         const reason = evaluateGate(located.root, located.planDir, env)
         if (!reason) return
@@ -216,7 +225,8 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
             }
             saveSelection(root, context.sessionID, planId)
             gateInFlight.delete(context.sessionID)
-            return JSON.stringify({ ok: true, selected: planId || null })
+            const resolved = resolveForSession(root, context.sessionID)
+            return JSON.stringify({ ok: true, selected: planId || null, binding: resolved.binding ?? null, message: resolved.notice })
           } catch (error) {
             return JSON.stringify({ ok: false, error: error instanceof Error ? error.message : "Could not access session selection" })
           }
@@ -229,30 +239,36 @@ export async function PlanningWithFiles({ client, directory }: LegacyContext, op
         async execute(args: Parameters<typeof initPlan>[1], context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
-          return JSON.stringify(initPlan(root, args, env))
+          const result = initPlan(root, args, env)
+          if (!result.ok) return JSON.stringify(result)
+          return JSON.stringify({
+            ...result,
+            selector: result.plan_dir === root ? "." : result.plan_id,
+            message: "Initialization does not switch this session. Use pwf_select with selector, then confirm pwf_status.plan_dir before editing.",
+          })
         },
       },
       pwf_status: {
-        description: "planning-with-files: summarize the active plan (id, mode, attestation, current phase, phase counts).",
+        description: "planning-with-files: find this session's plan_dir and selector before file access. Report mode, attestation, current phase and phase counts.",
         args: {},
         async execute(_args: Record<string, unknown>, context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
-          const resolved = resolveForSession(root, context.sessionID, true)
+          const resolved = resolveForSession(root, context.sessionID)
           const status = summarizeStatus(root, env, resolved)
           if (resolved.notice) status.message = resolved.notice
-          return JSON.stringify(status)
+          return JSON.stringify({ ...status, binding: resolved.binding ?? null })
         },
       },
       pwf_check: {
-        description: "planning-with-files: report whether every phase of the active plan is complete.",
+        description: "planning-with-files: report recorded phase completion. Verify deliverables separately.",
         args: {},
         async execute(_args: Record<string, unknown>, context: ToolContext) {
           const root = toolRoot(context.directory)
           if (typeof root !== "string") return JSON.stringify(root)
-          const resolved = resolveForSession(root, context.sessionID, true)
+          const resolved = resolveForSession(root, context.sessionID)
           if (resolved.notice) return JSON.stringify({ plugin: VERSION, complete: false, message: resolved.notice })
-          return JSON.stringify({ plugin: VERSION, ...checkComplete(root, env, resolved) })
+          return JSON.stringify({ plugin: VERSION, ...checkComplete(root, env, resolved), binding: resolved.binding ?? null })
         },
       },
     },

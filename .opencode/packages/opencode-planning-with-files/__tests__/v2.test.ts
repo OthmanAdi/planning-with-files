@@ -257,6 +257,34 @@ describe("OpenCode v2", () => {
     expect(status.plan_dir).toBe(moved)
   })
 
+  it("explains a session's override in the request tail and compaction, then refuses a lost binding", async () => {
+    for (const id of ["one", "two"]) {
+      const dir = path.join(root, ".planning", id)
+      fs.mkdirSync(dir, { recursive: true })
+      plan(dir)
+      fs.appendFileSync(path.join(dir, "progress.md"), "work for " + id)
+    }
+    process.env.PLAN_ID = "one"
+    const host = await load()
+    const ctx = { sessionID: "main" }
+    const reply = JSON.parse((await host.tools.pwf_select.execute({ plan_id: "two" }, ctx)).content)
+    expect(reply.binding).toMatchObject({ selector: "two", source: "pwf_select" })
+    const event = request()
+    await host.hooks.context(event)
+    await host.hooks.compaction(event)
+    expect(event.messages.at(-1)?.content[0].text).toContain(reply.binding.guidance)
+    expect(event.system.at(-1)?.text).toContain(reply.binding.guidance)
+    expect(JSON.parse((await host.tools.pwf_status.execute({}, ctx)).content).binding).toEqual(reply.binding)
+    fs.renameSync(path.join(root, ".planning", "two"), path.join(root, "retired"))
+    const stale = request()
+    await host.hooks.compaction(stale)
+    expect(stale.system[0].text).toContain("selection is unavailable")
+    expect(stale.system[0].text).not.toContain("work for one")
+    host.lookupFails(true)
+    await host.hooks.context(event)
+    expect(event.messages).toHaveLength(0)
+  })
+
   it("preserves text, structured output and attachments when adding write reminders", async () => {
     plan()
     const { hooks } = await load()

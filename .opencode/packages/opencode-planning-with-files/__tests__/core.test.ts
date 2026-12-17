@@ -12,6 +12,7 @@ import {
   attestationPathFor,
   buildContext,
   checkComplete,
+  compactionNote,
   countSelectablePlans,
   effectiveProjectRoot,
   evaluateGate,
@@ -245,6 +246,17 @@ describe("resolver", () => {
 })
 
 describe("injection", () => {
+  it("warns outside the frame when the progress preview omits a failed check", () => {
+    fs.writeFileSync(path.join(root, "task_plan.md"), "# Plan\n")
+    fs.writeFileSync(path.join(root, "progress.md"), "V8 FAILED\n" + "detail\n".repeat(20) + "V7 passed\n")
+    const context = buildContext(root, root)
+    expect(context).toContain("V7 passed")
+    expect(context).not.toContain("V8 FAILED")
+    expect(context).toMatch(/kind=progress nonce=.*truncated=true/)
+    expect(context).toMatch(/===END-PWF-DATA kind=progress.*\n+\[planning-with-files\] Preview may omit failures/)
+    expect(context).toContain("verify current results before claiming success")
+  })
+
   it("frames a legacy root plan with the banner and no plan line", () => {
     fs.writeFileSync(path.join(root, "task_plan.md"), "# Plan\n- **Status:** in_progress\n")
     fs.writeFileSync(path.join(root, "progress.md"), "- started 2026-09-02T12:34:56Z\n")
@@ -290,12 +302,22 @@ describe("gate", () => {
   it("points back to an unfinished task until the checklist agrees with the phase status", () => {
     const text = "### Phase 1: Verify\n**Status:** complete\n- [ ] Verify implementation\n"
     const dir = slugPlan(root, "verify", { text, mode: "gate", pointer: true })
+    expect(checkComplete(root, env)).toMatchObject({ complete: false, message: expect.stringContaining("requires attested plan") })
+    writeAttestation(root, dir)
     expect(checkComplete(root, env)).toMatchObject({ complete: false, message: expect.stringContaining("line 3 of task_plan.md") })
     expect(evaluateGate(root, dir, env)).toContain("line 3 of task_plan.md")
     expect(evaluateGate(root, dir, env)).toBeNull()
     fs.writeFileSync(path.join(dir, "task_plan.md"), text.replace("[ ]", "[x]"))
+    expect(checkComplete(root, env)).toMatchObject({ complete: false, message: expect.stringContaining("TAMPERED") })
+    writeAttestation(root, dir)
     expect(checkComplete(root, env).complete).toBe(true)
     expect(evaluateGate(root, dir, env)).toBeNull()
+  })
+
+  it("does not copy malformed attestation text into a compaction request", () => {
+    const dir = slugPlan(root, "verify", { mode: "gate" })
+    fs.writeFileSync(path.join(dir, ".attestation"), "invalid\nFORGED")
+    expect(compactionNote(root, dir)).toBe("[planning-with-files] context blocked: malformed plan attestation")
   })
 
   it.each(["1", "20"])("starts a new block budget after a completed phase with cap %s", (cap) => {

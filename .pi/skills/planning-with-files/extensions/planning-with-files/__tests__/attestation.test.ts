@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -32,6 +32,18 @@ afterEach(() => {
 });
 
 describe("Pi extension plan attestation", () => {
+	it("does not trust a linked or oversized digest even if trimming would make it match", () => {
+		const cwd = makeWorkspace();
+		const plan = "# Test\n";
+		writePlan(cwd, plan);
+		const path = join(cwd, ".planning", "demo", ".attestation");
+		writeFileSync(join(cwd, "other"), sha256(plan));
+		linkSync(join(cwd, "other"), path);
+		expect(checkPlanAttestation(readPlanStatus(cwd)).tampered).toBe(true);
+		rmSync(path);
+		writeFileSync(path, sha256(plan) + " ".repeat(128));
+		expect(checkPlanAttestation(readPlanStatus(cwd)).tampered).toBe(true);
+	});
 	for (const scope of ["root", "scoped"] as const) {
 		it(`verifies the captured ${scope} plan, not a replacement read from disk`, () => {
 			const cwd = makeWorkspace();

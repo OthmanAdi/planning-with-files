@@ -5,7 +5,6 @@ DeepSeek cache-safe mode, and loop guard safety constraints.
 """
 from __future__ import annotations
 
-import re
 import unittest
 from pathlib import Path
 
@@ -66,14 +65,12 @@ class PiExtensionCapabilitiesTests(unittest.TestCase):
         text = self._read(CONSTANTS_TS)
         self.assertIn("PLAN TAMPERED", text)
 
-    def test_plan_resolution_keeps_plan_id_active_plan_and_newest_fallback(self) -> None:
+    def test_plan_resolution_refuses_an_unbound_choice_between_named_plans(self) -> None:
         text = self._read(PLAN_TS)
+        self.assertIn("process.env.PWF_PLAN_ROOT", text)
         self.assertIn("process.env.PLAN_ID", text)
-        self.assertIn(".active_plan", text)
-        self.assertTrue(
-            re.search(r"resolveNewestPlanDir", text),
-            "plan resolver must include newest plan directory fallback",
-        )
+        self.assertIn('none("session-plan-ambiguous")', text)
+        self.assertNotIn("resolveNewestPlanDir", text)
 
     def test_dangerous_bash_uses_word_boundary_regex(self) -> None:
         # v2.40: substring matching produced false positives on every benign

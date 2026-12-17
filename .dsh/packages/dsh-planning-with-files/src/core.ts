@@ -468,6 +468,7 @@ export function buildContext(root: string, planDir: string): string {
   if (progress !== null) {
     const tail = selectLines(progress, { tail: PROGRESS_TAIL_LINES })
     parts.push(frameBytes("progress", Buffer.from(tail.text, "utf8"), tail.truncated))
+    parts.push("[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success.")
   }
   if (isRegularFile(path.join(planDir, "findings.md"))) {
     parts.push("[planning-with-files] Read findings.md for research context. Continue from the current phase.")
@@ -476,16 +477,18 @@ export function buildContext(root: string, planDir: string): string {
 }
 
 /** What the compaction summary must carry so the continuation can resume. */
-export function compactionNote(root: string, planDir: string): string {
+export function compactionNote(root: string, planDir: string, bindingGuidance?: string): string {
+  const verified = verifyPlan(root, planDir)
+  if (!verified.ok) return `[planning-with-files] context blocked: ${verified.reason}`
   const location = path.resolve(root) === path.resolve(planDir)
     ? "task_plan.md in the project root"
     : `.planning/${path.basename(planDir)}/task_plan.md`
   const lines = [
     `[planning-with-files] Compaction in progress. The active plan is ${location}.`,
-    "Flush any in-context progress to progress.md and keep the current phase, the next step, and open errors in the summary; the plan file itself is re-read from disk on the next turn.",
+    "Keep the latest user correction, current phase, last check, next step and open errors in the summary. Recheck the selection and read the files before continuing.",
   ]
-  const attestation = readText(attestationPathFor(root, planDir), 128)
-  if (attestation !== null) lines.push(`Plan-SHA256: ${attestation.trim()}`)
+  if (bindingGuidance) lines.push(bindingGuidance)
+  if (verified.attestationValid) lines.push(`Plan-SHA256: ${crypto.createHash("sha256").update(verified.plan).digest("hex")}`)
   return lines.join(" ")
 }
 
@@ -1073,15 +1076,15 @@ export function checkComplete(root: string, env: Env, resolved = resolvePlan(roo
         : "No task_plan.md found. Run pwf_init first.",
     }
   }
-  const text = readText(path.join(resolved.planDir, "task_plan.md"))
-  if (text === null) {
-    return { complete: false, message: "[planning-with-files] Plan read error: phase completion unavailable." }
+  const verified = verifyPlan(root, resolved.planDir)
+  if (!verified.ok) {
+    return { complete: false, message: `[planning-with-files] ${verified.reason}. Phase completion unavailable.` }
   }
-  const plan = planPhases(text)
+  const plan = planPhases(verified.plan.toString("utf8"))
   const counts = countPhases(plan)
   const complete = !counts.invalid_structure && counts.total > 0 && counts.complete >= counts.total
   const message = complete
-    ? `[planning-with-files] ALL PHASES COMPLETE (${counts.complete}/${counts.total}). If the user has additional work, add new phases to task_plan.md before starting.`
+    ? `[planning-with-files] ALL PHASES COMPLETE (${counts.complete}/${counts.total}). Verify current deliverables separately. Add new phases before starting additional work.`
     : counts.invalid_structure
       ? "[planning-with-files] Plan format error: phase completion unavailable."
       : `[planning-with-files] Plan incomplete: ${counts.complete}/${counts.total} phases complete, ${counts.in_progress} in_progress.${checklistNotice(plan.uncheckedCompleteLine)}`

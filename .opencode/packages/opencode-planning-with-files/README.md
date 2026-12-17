@@ -45,6 +45,8 @@ The tools are `pwf_init` (root or `.planning/<date>-<slug>/`, `mode: autonomous`
 
 Call `pwf_select({})` to list plans. Pass a returned ID in `pwf_select({"plan_id":"my-plan"})` to select or switch, or pass an empty string to clear the selection. Each session remembers its choice when resumed. Without a session selection, the adapter honors `PLAN_ID` and asks for a choice when several named plans are active. The completion gate uses `PWF_GATE_CAP` (default 20) and ledger stall detection to release the session. Child sessions are never re-prompted.
 
+In the current source, `pwf_init` returns the new plan's `selector` and leaves existing session choices intact. After switching or clearing, check `pwf_status.binding` for the effective selector and source. A shell does not inherit `pwf_select`. Use the absolute `pwf_status.plan_dir` for file access. Before using shell helpers, confirm they resolve the same directory. The project root selector `.` applies only to `pwf_select`. A successful `pwf_check` confirms recorded phases. Check the actual deliverables separately.
+
 Local v2 wrappers must re-export the default definition: `export { default } from "./path/to/dist/index.js"`. The default definition also carries the v1 `server` entry, and the named `PlanningWithFiles` factory remains available.
 
 Autonomous and gated plans inject only when `.attestation` (slug) or `.plan-attestation` (root) matches the SHA-256 of `task_plan.md`. `PLANNING_DISABLED=1` silences every hook; `PWF_PLAN_ROOT=<absolute path>` pins the project root and fails closed when it does not resolve. A live plan in a direct child project makes a cwd guess ambiguous and nothing is injected, with a one-line notice.

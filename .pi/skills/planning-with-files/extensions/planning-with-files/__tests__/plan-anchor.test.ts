@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isSessionAttached, readPlanStatus, resolvePlanPaths, SESSION_PLAN_AMBIGUOUS_NOTICE } from "../plan.ts";
 import { planLabel } from "../runtime.ts";
 
@@ -29,11 +29,131 @@ function writeRootPlan(root: string, content: string): void {
 	writeFileSync(join(root, "task_plan.md"), content);
 }
 
+beforeEach(() => {
+	vi.stubEnv("PLAN_ID", undefined);
+	vi.stubEnv("PWF_PLAN_ROOT", undefined);
+});
+
 afterEach(() => {
+	vi.unstubAllEnvs();
 	while (tempRoots.length > 0) {
 		const root = tempRoots.pop();
 		if (root) rmSync(root, { recursive: true, force: true });
 	}
+});
+
+describe("Pi project and task bindings", () => {
+	it("resolves the pinned project from a parent with a different plan and refuses a pin with no plan", () => {
+		const root = makeWorkspace();
+		const project = join(root, "nested project");
+		writeRootPlan(root, "# Wrong workspace");
+		mkdirSync(project);
+		vi.stubEnv("PWF_PLAN_ROOT", project);
+		expect(readPlanStatus(root).exists).toBe(false);
+		writeRootPlan(project, "# Pinned project");
+		expect(readPlanStatus(root)).toMatchObject({
+			scope: "root", cwd: realpathSync(project), firstLines50: "# Pinned project",
+		});
+		writeScopedPlan(project, "one", "# One");
+		writeScopedPlan(project, "two", "# Two");
+		expect(readPlanStatus(root).selectionError).toBe("session-plan-ambiguous");
+		vi.stubEnv("PLAN_ID", "two");
+		expect(readPlanStatus(root).firstLines50).toBe("# Two");
+	});
+
+	it("never falls through an invalid root or plan ID to cwd", () => {
+		const root = makeWorkspace();
+		writeRootPlan(root, "# Wrong workspace");
+		writeScopedPlan(root, "one", "# Wrong task");
+		for (const pin of [".", join(root, "missing"), join(root, "task_plan.md"), "//server/share", "C:relative"]) {
+			vi.stubEnv("PWF_PLAN_ROOT", pin);
+			expect(readPlanStatus(root)).toMatchObject({ exists: false, selectionError: "invalid-root" });
+		}
+		vi.stubEnv("PWF_PLAN_ROOT", "");
+		for (const id of [" ", " one", "one ", "one\n", "two"]) {
+			vi.stubEnv("PLAN_ID", id);
+			expect(readPlanStatus(root)).toMatchObject({ exists: false, selectionError: "invalid-plan-id" });
+		}
+	});
+
+	it("disregards the shared pointer in an unbound multi-plan project", () => {
+		const root = makeWorkspace();
+		writeScopedPlan(root, "one", "# One");
+		writeScopedPlan(root, "two", "# Two");
+		writeFileSync(join(root, ".planning", ".active_plan"), "two\n");
+		expect(readPlanStatus(root)).toMatchObject({ exists: false, selectionError: "session-plan-ambiguous" });
+		expect(readPlanStatus(join(root, ".planning", "one")).selectionError).toBe("session-plan-ambiguous");
+		vi.stubEnv("PLAN_ID", "two");
+		expect(readPlanStatus(join(root, ".planning", "one")).firstLines50).toBe("# Two");
+	});
+
+	it("allows an explicit project junction and honors isolation even when cwd is a plan directory", () => {
+		const root = makeWorkspace();
+		const project = join(root, "project");
+		writeScopedPlan(project, "one", "# Selected");
+		const alias = join(root, "alias");
+		symlinkSync(project, alias, "junction");
+		vi.stubEnv("PWF_PLAN_ROOT", alias);
+		expect(readPlanStatus(root).firstLines50).toBe("# Selected");
+		vi.stubEnv("PWF_PLAN_ROOT", "");
+		mkdirSync(join(project, ".planning", "sessions"));
+		const inside = join(project, ".planning", "one");
+		expect(readPlanStatus(inside, { id: "detached" }).selectionError).toBe("detached");
+	});
+
+	it("rejects links and traversal in attachment sentinels", () => {
+		const root = makeWorkspace();
+		const sessions = join(root, ".planning", "sessions");
+		mkdirSync(sessions, { recursive: true });
+		const source = join(root, ".planning", "foo.attached");
+		writeFileSync(source, "");
+		linkSync(source, join(sessions, "alpha.attached"));
+		expect(isSessionAttached(root, "alpha")).toBe(false);
+		expect(isSessionAttached(root, "../foo")).toBe(false);
+	});
+
+	it("refuses a linked planning directory and in-project plan aliases", () => {
+		const root = makeWorkspace();
+		const project = join(root, "project");
+		mkdirSync(project);
+		writeScopedPlan(root, "one", "# Hidden");
+		symlinkSync(join(root, ".planning"), join(project, ".planning"), "junction");
+		expect(readPlanStatus(project).exists).toBe(false);
+		symlinkSync(join(root, ".planning", "one"), join(root, ".planning", "alias"), "junction");
+		expect(readPlanStatus(root).planId).toBe("one");
+		vi.stubEnv("PLAN_ID", "alias");
+		expect(readPlanStatus(root).exists).toBe(false);
+	});
+
+	it.each(["task_plan.md", "progress.md"])("blocks a hard-linked or oversized %s", (file) => {
+		const root = makeWorkspace();
+		const dir = join(root, ".planning", "one");
+		writeScopedPlan(root, "one", "# Selected");
+		const target = join(dir, file);
+		const external = join(root, "outside.txt");
+		writeFileSync(external, "OUTSIDE CANARY");
+		if (file === "task_plan.md") rmSync(target);
+		linkSync(external, target);
+		vi.stubEnv("PLAN_ID", "one");
+		expect(readPlanStatus(root)).toMatchObject({ exists: false, firstLines50: "", progressTail20: "" });
+		rmSync(target);
+		writeFileSync(target, Buffer.alloc(4 * 1024 * 1024 + 1));
+		expect(readPlanStatus(root).exists).toBe(false);
+	});
+
+	for (const file of ["task_plan.md", "progress.md"]) it("does not follow a symlinked " + file, (ctx) => {
+		const root = makeWorkspace();
+		const target = join(root, file);
+		if (file === "progress.md") writeRootPlan(root, "# Selected");
+		writeFileSync(join(root, "outside.txt"), "OUTSIDE CANARY");
+		try {
+			symlinkSync(join(root, "outside.txt"), target, "file");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EPERM") return ctx.skip();
+			throw error;
+		}
+		expect(readPlanStatus(root)).toMatchObject({ exists: false, firstLines50: "", progressTail20: "" });
+	});
 });
 
 describe("resolvePlanPaths anchor walk (#208)", () => {
@@ -217,7 +337,7 @@ describe("slug validation and containment parity with the sh resolver (v3.8.1)",
 		expect(paths.planId).toBe("plan-a");
 	});
 
-	it("newest scan skips slug-invalid directory names", () => {
+	it("single-plan selection skips slug-invalid directory names", () => {
 		const root = makeWorkspace();
 		writeScopedPlan(root, "plan-valid", "# valid");
 		const bad = join(root, ".planning", "plan invalid name");

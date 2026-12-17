@@ -7,6 +7,29 @@ import { isRealDir, isRegularFile, resolvePlan, slugIsValid } from "./core.js"
 export const SELECTION_NOTICE =
   "[planning-with-files] Multiple plans are available. Call pwf_select with a plan_id for this session or set PLAN_ID=<slug>."
 
+export type Binding = {
+  selector: string
+  source: "pwf_select" | "PLAN_ID" | "automatic"
+  guidance: string
+}
+
+/** Describe the actual resolved directory. Never quote an unvalidated pin in a prompt. */
+export function describeBinding(root: string, dir: string, saved: boolean, pin: string): Binding {
+  // The selector for a legacy root is ".". A named plan can literally be called "root".
+  const selector = path.resolve(dir) === path.resolve(root) ? "." : path.basename(dir)
+  const source = saved ? "pwf_select" : pin ? "PLAN_ID" : "automatic"
+  const lines = [
+    `OpenCode (${source}=${selector}). Use pwf_status.plan_dir for all three files and as verify-plan.py --expect-dir.`,
+  ]
+  if (saved && (selector === "." || pin !== selector)) {
+    lines.push(pin ? "PLAN_ID differs." : "PLAN_ID is unset.")
+    lines.push(selector === "."
+      ? "Use the explicit path in the project root or stop."
+      : `For shell helpers set PLAN_ID=${selector} per call and confirm the same directory or stop.`)
+  }
+  return { selector, source, guidance: lines.join(" ") }
+}
+
 export function resolveSelection(root: string, planId: string): string | null {
   if (planId === ".") return isRegularFile(path.join(root, "task_plan.md")) ? root : null
   if (!slugIsValid(planId) || !isRealDir(path.join(root, ".planning"))) return null

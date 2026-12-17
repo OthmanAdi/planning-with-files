@@ -13,6 +13,34 @@ This extension provides lifecycle automation for the `planning-with-files` skill
 - `message_end` -> confirm injected planning context
 - `session_compact` / `session_tree` -> invalidate stale delivery state
 
+## Selecting a task
+
+Set `PWF_PLAN_ROOT` to an existing absolute local project directory if Pi
+starts outside the project. Set `PLAN_ID` to the exact name of the assigned
+directory under `.planning/` before starting Pi. For example, in a POSIX shell:
+
+```sh
+PWF_PLAN_ROOT=/work/site PLAN_ID=review pi
+```
+
+Check the selected path with `/plan-status`, then use `/plan-execute` to
+approve that task for this session. With two or more named tasks Pi requires
+`PLAN_ID`, even if a shared pointer exists. A single named task takes
+precedence over a legacy root plan unless session isolation is active. With
+isolation, the root plan also counts toward ambiguity and the session must
+be attached. An invalid pin stops selection. Entering a task directory does
+not bypass these checks.
+
+The extension reads regular, single-link plan and progress files up to
+4 MiB each. A link inside the planning directory cannot select another
+task. A missing progress file is allowed. Check the latest evidence in the
+selected files before reporting success.
+
+An optional `/plan-loop` requires `/plan-execute` approval. Each tick checks
+the original session, selected path, attachment, approval and attestation.
+Switching tasks stops the old loop on its next tick. To stop it immediately,
+use `/plan-loop stop`. A `/plan-goal` applies only to its selected task.
+
 ## Modes
 
 - `auto` (default)

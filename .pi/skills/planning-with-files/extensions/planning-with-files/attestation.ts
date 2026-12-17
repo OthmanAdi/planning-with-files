@@ -1,5 +1,4 @@
-import { readFileSync } from "node:fs";
-import type { PlanStatus } from "./plan.ts";
+import { readRegularFile, type PlanStatus } from "./plan.ts";
 
 export interface AttestationCheck {
 	enabled: boolean;
@@ -17,14 +16,14 @@ function normalizeHash(value: string): string | undefined {
 
 function readExpectedHash(path: string): string | undefined {
 	try {
-		return normalizeHash(readFileSync(path, "utf-8"));
+		return normalizeHash(readRegularFile(path, 128).toString("utf-8"));
 	} catch {
 		return undefined;
 	}
 }
 
 export function checkPlanAttestation(status: PlanStatus): AttestationCheck {
-	if (!status.exists || !status.planPath) {
+	if (!status.planPath) {
 		return { enabled: false, tampered: false };
 	}
 

@@ -67,7 +67,7 @@ curl -fsSL https://raw.githubusercontent.com/OthmanAdi/planning-with-files/maste
 
 ### 4. Verify
 
-Start OpenCode in a project and ask: "Call pwf_status." With no plan it answers that none exists. Ask it to call `pwf_init` with a name, then send another message to use the plan. On v1, `opencode serve` users can also check `GET /experimental/tool/ids` for `pwf_init`, `pwf_status`, `pwf_check` and `GET /command` for `pwf`.
+Start OpenCode in a project and ask it to call `pwf_status`. With no plan it answers that none exists. For a new task, ask it to call `pwf_init` with a name. If the plugin exposes `pwf_select`, use the returned named ID to select the new plan. Check that `pwf_status.plan_dir` matches the created directory before editing. On v1, `opencode serve` users can also check `GET /experimental/tool/ids` for `pwf_init`, `pwf_status`, `pwf_check` and `GET /command` for `pwf`.
 
 ## What the plugin does
 
@@ -100,9 +100,21 @@ Each block increments the counter and records the plan's progress fingerprint, s
 
 ## Switching plans
 
+These instructions use the plugin in this source tree. Older releases can lack the session selector or the binding fields.
+
 Ask OpenCode to list the active plans with `pwf_select({})`, then use a returned ID, for example `pwf_select({"plan_id":"2026-12-09-api"})`. Call the tool again with another ID to switch. Use `.` for a plan in the project root and an empty string to clear the selection.
 
 The selection belongs to the OpenCode session and takes precedence over `PLAN_ID`. Other sessions can choose their own plan. Resuming the same session restores its choice. The plugin stores the project path and selected plan ID in a per-session JSON file under `$XDG_STATE_HOME/opencode/planning-with-files/sessions/`. When `XDG_STATE_HOME` is unset, it uses `~/.local/state/` as the base directory. The plugin checks the selected plan again before using it. If you archive or remove it, select another plan or clear the choice. Context injection, status, completion checks, write reminders and compaction follow the same selection.
+
+### Keeping helpers on the same task
+
+After selecting, clearing, resuming or starting a new session, call `pwf_status`. The `binding` field identifies the effective `selector` and its `source` (`pwf_select`, `PLAN_ID` or `automatic`). Clearing removes the session choice. An existing environment pin can immediately become active again. If the selection is unavailable, resolve the warning before using any plan. A failed session lookup withholds context until the host can identify the project.
+
+Shell helpers cannot see a session's saved choice. Suppose OpenCode starts with `PLAN_ID=api` and you select `docs` in that session. OpenCode reads `.planning/docs/`. An ordinary shell resolver still sees `api`. Read all three planning files in `pwf_status.plan_dir`. Give helpers the absolute path where supported. For a named plan, run the resolver from the same project with `PLAN_ID=docs` scoped to that call. Confirm the directory matches before continuing. For the project root, use an explicit path. The selector `.` has meaning only to `pwf_select`. A named plan called `root` lives under `.planning/root/`.
+
+`pwf_init` creates files and returns a `selector` for use with `pwf_select`. Creating a plan does not override an existing session choice. If you initialize a different plan, select it deliberately and recheck the directory. A required missing digest or an attestation mismatch blocks the compaction handoff and completion check. A successful `pwf_check` describes recorded phases. Verify each promised result against the current files before reporting success.
+
+When using [local verification](../skills/planning-with-files/verification.md), pass the absolute `pwf_status.plan_dir` value as `--expect-dir` before the helper subcommand. Align `PLAN_ID` for the invocation. Stop if the directories differ. For a selected root with competing named tasks, use a separate workspace or review the deliverable manually.
 
 ## Working with modes
 

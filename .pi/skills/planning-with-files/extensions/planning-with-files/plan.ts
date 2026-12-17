@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 export type PlanScope = "scoped" | "root" | "none";
 
 export interface PlanPaths {
 	cwd: string;
 	scope: PlanScope;
-	selectionError?: "session-plan-ambiguous";
+	selectionError?: "session-plan-ambiguous" | "invalid-root" | "invalid-plan-id" | "unsafe-plan" | "detached";
 	planPath?: string;
 	progressPath?: string;
 	findingsPath?: string;
@@ -17,7 +17,7 @@ export interface PlanPaths {
 }
 
 export const SESSION_PLAN_AMBIGUOUS_NOTICE =
-	"[planning-with-files] Multiple plans are available while session isolation is armed. Set PLAN_ID=<slug> for this session; nothing injected.";
+	"[planning-with-files] Multiple plans are available. Set PLAN_ID=<slug> for this session; nothing injected.";
 
 export interface PlanStatus extends PlanPaths {
 	exists: boolean;
@@ -38,11 +38,28 @@ export interface PlanStatus extends PlanPaths {
 	progressTail20: string;
 }
 
-function safeRead(path: string): string {
+// Check the opened file as well as the path. Do not follow links or read
+// unbounded data from a repository before the user has approved a plan.
+export function readRegularFile(path: string, limit = 4 * 1024 * 1024): Buffer {
+	const before = lstatSync(path, { bigint: true });
+	if (!before.isFile() || before.nlink !== 1n || before.size > limit) throw new Error("Invalid planning file");
+	const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 	try {
-		return readFileSync(path, "utf-8");
-	} catch {
-		return "";
+		const file = fstatSync(fd, { bigint: true });
+		if (!file.isFile() || file.nlink !== 1n || file.dev !== before.dev || file.ino !== before.ino || file.size > limit) {
+			throw new Error("Invalid planning file");
+		}
+		const bytes = Buffer.alloc(Number(file.size) + 1);
+		let used = 0;
+		while (used < bytes.length) {
+			const count = readSync(fd, bytes, used, bytes.length - used, null);
+			if (!count) break;
+			used += count;
+		}
+		if (used !== Number(file.size)) throw new Error("Planning file changed during read");
+		return bytes.subarray(0, used);
+	} finally {
+		closeSync(fd);
 	}
 }
 
@@ -71,28 +88,6 @@ export function normalizeWallClock(text: string): string {
 		.replace(/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})/g, "T00:00:00$2");
 }
 
-function resolveNewestPlanDir(planRoot: string): string | undefined {
-	if (!existsSync(planRoot)) return undefined;
-
-	const dirs = readdirSync(planRoot, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && SLUG_RE.test(entry.name))
-		.map((entry) => join(planRoot, entry.name))
-		.filter((dir) => existsSync(join(dir, "task_plan.md")))
-		.map((dir) => {
-			let mtime = 0;
-			try {
-				// Rank by task_plan.md mtime, not the directory: editing a plan's contents does not bump the dir mtime, which let a completed plan lose to a stale sibling (#203).
-				mtime = statSync(join(dir, "task_plan.md")).mtimeMs;
-			} catch {
-				mtime = 0;
-			}
-			return { dir, mtime };
-		})
-		.sort((a, b) => b.mtime - a.mtime);
-
-	return dirs[0]?.dir;
-}
-
 // Same shape as the sh resolver's slug_is_valid: first char [A-Za-z0-9_],
 // rest [A-Za-z0-9._-]. Blocks traversal tokens (no separators), hidden names,
 // and whitespace before any path is built; keeps Pi resolution in lockstep
@@ -114,39 +109,17 @@ function isSessionIsolationArmed(cwd: string): boolean {
 	return sessionIsolationState(cwd) === "armed";
 }
 
-function hasMultipleLivePlans(cwd: string, planRoot: string): boolean {
-	let count = existsSync(join(cwd, "task_plan.md")) ? 1 : 0;
-
-	try {
-		for (const entry of readdirSync(planRoot, { withFileTypes: true })) {
-			if (!entry.isDirectory() || entry.name.startsWith(".") || !SLUG_RE.test(entry.name)) continue;
-			const candidate = join(planRoot, entry.name);
-			if (!existsSync(join(candidate, "task_plan.md")) || !isWithinRoot(cwd, candidate)) continue;
-			count += 1;
-			if (count > 1) return true;
-		}
-	} catch {
-		return true;
-	}
-
-	return false;
+function isValidSlug(id: string): boolean {
+	return SLUG_RE.test(id) && !(process.platform === "win32" && id.endsWith("."));
 }
 
-// Containment (security A1.3 parity with the sh resolver): a scoped candidate
-// must canonicalize to a path under the anchor, or a symlinked/junctioned
-// slug dir could hand the hooks an arbitrary file outside the project. Fails
-// closed on canonicalization failure, matching resolve-plan-dir.sh.
-function isWithinRoot(root: string, candidate: string): boolean {
-	let rootReal: string;
-	let candReal: string;
-	try {
-		rootReal = realpathSync(root);
-		candReal = realpathSync(candidate);
-	} catch {
-		return false;
-	}
-	if (candReal === rootReal) return true;
-	return candReal.startsWith(rootReal.endsWith(sep) ? rootReal : rootReal + sep);
+function entryInfo(path: string) {
+	return lstatSync(path, { throwIfNoEntry: false });
+}
+
+function inPlanningDirectory(path: string): boolean {
+	const parent = basename(dirname(path));
+	return (process.platform === "win32" ? parent.toLowerCase() : parent) === ".planning";
 }
 
 const ANCHOR_WALK_CAP = 10;
@@ -160,114 +133,96 @@ const ANCHOR_WALK_CAP = 10;
 // plan outside the repository can never leak into the session. Exported so
 // runtime consumers that take a directory (attachment gate, mode config,
 // script cwds) resolve from the same anchor as the plan itself.
-export function resolveAnchor(cwd: string): string {
+export function resolveAnchor(cwd: string): string | undefined {
+	const pin = process.env.PWF_PLAN_ROOT;
+	if (pin) {
+		// Explicit local project pins may be intentional junctions. Resolve
+		// these once, then refuse links inside the planning namespace.
+		const local = (path: string) => isAbsolute(path) && !/^[/\\]{2}/.test(path) &&
+			(process.platform !== "win32" || /^[A-Za-z]:[\\/]/.test(path));
+		if (!local(pin)) return undefined;
+		try {
+			const root = realpathSync(pin);
+			return local(root) && !inPlanningDirectory(root) && statSync(root).isDirectory() ? root : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
 	let dir = cwd;
 	for (let depth = 0; depth < ANCHOR_WALK_CAP; depth++) {
-		if (existsSync(join(dir, ".planning")) || existsSync(join(dir, "task_plan.md"))) {
-			return dir;
-		}
 		const parent = dirname(dir);
-		if (existsSync(join(dir, ".git")) || parent === dir) {
-			return cwd;
+		try {
+			// A cd into .planning/<id> must not turn a named task into a
+			// legacy root plan, bypassing selection and attachment checks.
+			if (inPlanningDirectory(dir)) return entryInfo(join(dir, ".git")) ? undefined : dirname(parent);
+			if (entryInfo(join(dir, ".planning")) || entryInfo(join(dir, "task_plan.md"))) return dir;
+			if (entryInfo(join(dir, ".git")) || parent === dir) return cwd;
+		} catch {
+			return undefined;
 		}
 		dir = parent;
 	}
 	return cwd;
 }
 
-export function resolvePlanPaths(sessionCwd: string): PlanPaths {
-	// All plan paths are built on the anchor (the nearest ancestor with
-	// planning state), not the raw shell cwd. The returned cwd field carries
-	// the anchor; runtime call sites that take a directory route through
-	// resolveAnchor/anchorCwd so they land on the same plan.
+export function resolvePlanPaths(sessionCwd: string, session?: { id?: string }): PlanPaths {
 	const cwd = resolveAnchor(sessionCwd);
+	const none = (selectionError?: PlanPaths["selectionError"]): PlanPaths => ({
+		cwd: cwd ?? sessionCwd, scope: "none", selectionError, attestationCandidates: [],
+	});
+	if (!cwd) return none("invalid-root");
 	const planRoot = join(cwd, ".planning");
-
-	const makeScoped = (planDir: string): PlanPaths => ({
-		cwd,
-		scope: "scoped",
-		planDir,
-		planId: basename(planDir),
+	const selected = (planDir: string, scope: "scoped" | "root"): PlanPaths => ({
+		cwd, scope,
+		...(scope === "scoped" ? { planDir, planId: basename(planDir) } : {}),
 		planPath: join(planDir, "task_plan.md"),
 		progressPath: join(planDir, "progress.md"),
 		findingsPath: join(planDir, "findings.md"),
-		attestationCandidates: [join(planDir, ".attestation"), join(cwd, ".plan-attestation")],
+		attestationCandidates: [
+			...(scope === "scoped" ? [join(planDir, ".attestation")] : []),
+			join(cwd, ".plan-attestation"),
+		],
 	});
 
-	const makeRoot = (): PlanPaths => ({
-		cwd,
-		scope: "root",
-		planPath: join(cwd, "task_plan.md"),
-		progressPath: join(cwd, "progress.md"),
-		findingsPath: join(cwd, "findings.md"),
-		attestationCandidates: [join(cwd, ".plan-attestation")],
-	});
-
-	const makeNone = (selectionError?: PlanPaths["selectionError"]): PlanPaths => ({
-		cwd,
-		scope: "none",
-		selectionError,
-		attestationCandidates: [join(cwd, ".plan-attestation")],
-	});
-
-	// A set PLAN_ID is a BINDING, not a hint (issue #237).
-	//
-	// A slug that resolves to a contained scoped plan wins. One that does NOT
-	// resolve ends resolution right here. Falling through to .active_plan, the
-	// newest slug and the root plan turned a one-character typo into a silent
-	// switch: the operator asked for plan A, the pointer or newest-by-mtime
-	// answered with plan B, and B was what got attested and injected at rc=0.
-	// Every rejection route ends the same way, whether the selector failed
-	// SLUG_RE (traversal shapes included), named no plan directory, or failed
-	// containment. The session gets the "none" scope and takes its own
-	// fail-closed path rather than a plan nobody selected.
-	//
-	// An EMPTY or unset PLAN_ID still means "no selector": resolution continues
-	// below exactly as before, which is what the legacy root path depends on.
-	const planId = process.env.PLAN_ID?.trim();
-	if (planId) {
-		if (SLUG_RE.test(planId)) {
+	try {
+		const planning = entryInfo(planRoot);
+		if (planning && !planning.isDirectory()) return none("unsafe-plan");
+		if (session && !isSessionAttached(cwd, session.id)) return none("detached");
+		const planId = process.env.PLAN_ID;
+		if (planId) {
+			// A rejected selector must never switch to a different task.
+			if (!isValidSlug(planId)) return none("invalid-plan-id");
 			const candidate = join(planRoot, planId);
-			if (existsSync(join(candidate, "task_plan.md")) && isWithinRoot(cwd, candidate)) {
-				return makeScoped(candidate);
+			if (!entryInfo(candidate)?.isDirectory() || !entryInfo(join(candidate, "task_plan.md"))?.isFile()) {
+				return none("invalid-plan-id");
+			}
+			return selected(candidate, "scoped");
+		}
+
+		// A shared .active_plan or the most recent edit cannot identify a
+		// session's task. As in resolve-plan-dir.sh, the legacy root counts
+		// against the named plan only when session isolation is armed.
+		const rootPlan = entryInfo(join(cwd, "task_plan.md"));
+		let only: string | undefined;
+		if (planning) {
+			for (const entry of readdirSync(planRoot, { withFileTypes: true })) {
+				if (!entry.isDirectory() || !isValidSlug(entry.name)) continue;
+				const candidate = join(planRoot, entry.name);
+				const file = entryInfo(join(candidate, "task_plan.md"));
+				if (!file) continue;
+				if (!file.isFile()) return none("unsafe-plan");
+				if (only || (rootPlan && isSessionIsolationArmed(cwd))) return none("session-plan-ambiguous");
+				only = candidate;
 			}
 		}
-		return makeNone();
+		if (only) return selected(only, "scoped");
+		if (rootPlan) return selected(cwd, "root");
+		return none();
+	} catch {
+		// Unknown directory contents are not evidence of an unambiguous plan.
+		return none("unsafe-plan");
 	}
-
-	// An attachment admits a session to the project, but it does not choose one
-	// of several plans. With isolation armed, the shared pointer and newest-plan
-	// fallback would otherwise cross session boundaries. Match the canonical hook:
-	// an explicit PLAN_ID remains the only task selector in this state.
-	if (isSessionIsolationArmed(cwd) && hasMultipleLivePlans(cwd, planRoot)) {
-		return makeNone("session-plan-ambiguous");
-	}
-
-	const activePlanFile = join(planRoot, ".active_plan");
-	if (existsSync(activePlanFile)) {
-		const activePlanId = safeRead(activePlanFile).trim();
-		if (activePlanId && SLUG_RE.test(activePlanId)) {
-			const candidate = join(planRoot, activePlanId);
-			if (existsSync(join(candidate, "task_plan.md")) && isWithinRoot(cwd, candidate)) {
-				return makeScoped(candidate);
-			}
-		}
-	}
-
-	const newest = resolveNewestPlanDir(planRoot);
-	// Containment is checked on the winner only; a rejected winner falls
-	// through to root/none (the safe direction) rather than promoting the
-	// next-newest sibling.
-	if (newest && isWithinRoot(cwd, newest)) {
-		return makeScoped(newest);
-	}
-
-	const rootPlan = makeRoot();
-	if (rootPlan.planPath && existsSync(rootPlan.planPath)) {
-		return rootPlan;
-	}
-
-	return makeNone();
 }
 
 // Markdown uses four-column tab stops when locating a list item's content.
@@ -386,33 +341,29 @@ function planPhases(text: string) {
   return { phases, invalidStructure: fence !== undefined || malformedHeading, uncheckedCompleteLine }
 }
 
-export function readPlanStatus(cwd: string): PlanStatus {
-	const paths = resolvePlanPaths(cwd);
-	if (!paths.planPath) {
-		return {
-			...paths,
-			exists: false,
-			closed: false,
-			totalPhases: 0,
-			completePhases: 0,
-			inProgressPhases: 0,
-			pendingPhases: 0,
-			firstLines50: "",
-			headLines30: "",
-			progressTail20: "",
-		};
-	}
+export function readPlanStatus(cwd: string, session?: { id?: string }): PlanStatus {
+	const paths = resolvePlanPaths(cwd, session);
+	const empty = (): PlanStatus => ({
+		...paths, exists: false, closed: false,
+		totalPhases: 0, completePhases: 0, inProgressPhases: 0, pendingPhases: 0,
+		firstLines50: "", headLines30: "", progressTail20: "",
+	});
+	if (!paths.planPath) return empty();
 
 	const attestationPath = selectAttestationPath(paths.attestationCandidates);
-	let planBytes: Buffer | undefined;
+	let planBytes: Buffer;
+	let progressTail20 = "";
 	try {
-		planBytes = readFileSync(paths.planPath);
+		planBytes = readRegularFile(paths.planPath);
+		if (paths.progressPath && entryInfo(paths.progressPath)) {
+			const progressLines = readRegularFile(paths.progressPath).toString("utf-8").split("\n");
+			progressTail20 = normalizeWallClock(progressLines.slice(-20).join("\n"));
+		}
 	} catch {
-		// Keep the selected path and attestation, but no digest. A later read
-		// must not approve an empty snapshot after a transient read failure.
+		return { ...empty(), selectionError: "unsafe-plan", attestationPath };
 	}
-	const planSha256 = planBytes === undefined ? undefined : createHash("sha256").update(planBytes).digest("hex");
-	const planContent = planBytes?.toString("utf-8") ?? "";
+	const planSha256 = createHash("sha256").update(planBytes).digest("hex");
+	const planContent = planBytes.toString("utf-8");
 	const closed = /<!--\s*pwf:\s*closed\s*-->/i.test(planContent);
 	const lines = planContent.split("\n");
 
@@ -422,12 +373,6 @@ export function readPlanStatus(cwd: string): PlanStatus {
 	const complete = count("complete");
 	const inProgress = phases.filter((p) => p.statuses.includes("in_progress")).length;
 	const pending = count("pending");
-
-	let progressTail20 = "";
-	if (paths.progressPath && existsSync(paths.progressPath)) {
-		const progressLines = safeRead(paths.progressPath).split("\n");
-		progressTail20 = normalizeWallClock(progressLines.slice(-20).join("\n"));
-	}
 
 	return {
 		...paths,
@@ -456,9 +401,15 @@ export function isPlanIncomplete(status: PlanStatus): boolean {
 }
 
 export function isSessionAttached(cwd: string, sessionId: string | undefined): boolean {
-	const sessionsDir = join(cwd, ".planning", "sessions");
-	if (sessionIsolationState(cwd) === "absent") return true;
-	if (!isSessionIsolationArmed(cwd)) return false;
-	if (!sessionId) return false;
-	return existsSync(join(sessionsDir, `${sessionId}.attached`));
+	try {
+		const planning = entryInfo(join(cwd, ".planning"));
+		if (planning && !planning.isDirectory()) return false;
+		const state = sessionIsolationState(cwd);
+		if (state === "absent") return true;
+		if (state !== "armed" || !sessionId || !SLUG_RE.test(sessionId)) return false;
+		const attachment = entryInfo(join(cwd, ".planning", "sessions", sessionId + ".attached"));
+		return !!attachment?.isFile() && attachment.nlink === 1;
+	} catch {
+		return false;
+	}
 }

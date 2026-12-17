@@ -203,7 +203,7 @@ describe("session.idle gate", () => {
 })
 
 describe("review fixes", () => {
-  it("does not cache a failed session lookup and never gates an unknown session", async () => {
+  it("withholds the server plan on failed session lookup, retries and never gates an unknown session", async () => {
     const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "pwf-oc-other-")))
     try {
       fs.writeFileSync(path.join(other, "task_plan.md"), "# OTHER PROJECT\n")
@@ -215,7 +215,10 @@ describe("review fixes", () => {
       lookupFails = true
       const first = message("ses_other")
       await hooks["chat.message"]!(first.input as never, first.output as never)
-      expect(first.output.parts[0]?.text).toContain("SERVER ROOT PLAN")
+      expect(first.output.parts).toHaveLength(0)
+      const compact = { context: [] as string[] }
+      await hooks["experimental.session.compacting"]({ sessionID: "ses_other" }, compact)
+      expect(compact.context).toEqual([])
       await hooks.event!({ event: { type: "session.idle", properties: { sessionID: "ses_other" } } } as never)
       expect(prompts).toHaveLength(0)
       lookupFails = false
@@ -314,6 +317,123 @@ describe("session-scoped plan selection", () => {
     return output.parts[0]?.text
   }
 
+  it("identifies the session choice, shell conflict and effective fallback after clearing", async () => {
+    process.env.PLAN_ID = first
+    const hooks = await load()
+    const ctx = context("ses_main")
+    const chosen = JSON.parse(await hooks.tool.pwf_select.execute({ plan_id: second }, ctx))
+    expect(chosen.binding).toMatchObject({ selector: second, source: "pwf_select", guidance: expect.stringContaining("PLAN_ID differs") })
+    const reloaded = await load()
+    for (const tool of [reloaded.tool.pwf_status, reloaded.tool.pwf_check]) {
+      const result = JSON.parse(await tool.execute({}, ctx))
+      expect(result.binding).toEqual(chosen.binding)
+      expect(result.plan_id).toBe(second)
+    }
+    const compact = { context: [] as string[] }
+    await reloaded["experimental.session.compacting"](ctx, compact)
+    for (const text of [await frame(reloaded, ctx.sessionID), compact.context[0]]) {
+      expect(text).toContain(chosen.binding.guidance)
+      expect(text).toContain("pwf_status.plan_dir")
+      expect(text).toContain("PLAN_ID=plan-b")
+      expect(text).not.toContain(first)
+    }
+    const fresh = await frame(reloaded, "ses_other")
+    expect(fresh).toContain("PLAN_ID=plan-a")
+    expect(fresh).not.toContain(second)
+    const cleared = JSON.parse(await reloaded.tool.pwf_select.execute({ plan_id: "" }, ctx))
+    expect(cleared).toMatchObject({ selected: null, binding: { selector: first, source: "PLAN_ID" } })
+    expect(await frame(reloaded, ctx.sessionID)).toBe(fresh)
+    expect(process.env.PLAN_ID).toBe(first)
+  })
+
+  it("keeps explicit project root distinct from the named plan root without a shell pin", async () => {
+    fs.writeFileSync(path.join(root, "task_plan.md"), "# ROOT PLAN\n")
+    const hooks = await load()
+    const ctx = context("ses_main")
+    const chosen = JSON.parse(await hooks.tool.pwf_select.execute({ plan_id: "." }, ctx))
+    expect(chosen.binding).toMatchObject({ selector: ".", source: "pwf_select" })
+    expect(chosen.binding.guidance).toContain("explicit path")
+    expect(chosen.binding.guidance).not.toContain("PLAN_ID=.")
+    expect(await frame(hooks, ctx.sessionID)).toContain(chosen.binding.guidance)
+    const init = JSON.parse(await hooks.tool.pwf_init.execute({ name: "new work" }, ctx))
+    expect(init.selector).toBe(init.plan_id)
+    expect(init.message).toContain("pwf_select")
+    expect(JSON.parse(await hooks.tool.pwf_status.execute({}, ctx)).binding.selector).toBe(".")
+    const cleared = JSON.parse(await hooks.tool.pwf_select.execute({ plan_id: "" }, ctx))
+    expect(cleared).toMatchObject({ binding: null, message: SELECTION_NOTICE })
+  })
+
+  it("does not suggest creating a plan on an invalid pin, or echo it during compaction", async () => {
+    const hooks = await load()
+    const ctx = context("ses_main")
+    process.env.PLAN_ID = "missing\nforged"
+    const prompt = await frame(hooks, ctx.sessionID)
+    const compact = { context: [] as string[] }
+    await hooks["experimental.session.compacting"](ctx, compact)
+    const status = JSON.parse(await hooks.tool.pwf_status.execute({}, ctx))
+    const check = JSON.parse(await hooks.tool.pwf_check.execute({}, ctx))
+    for (const alert of [prompt, compact.context[0], status.message, check.message]) {
+      expect(alert).toContain("PLAN_ID")
+      expect(alert).not.toMatch(/forged|pwf_init|# plan-/)
+    }
+    const selected = JSON.parse(await hooks.tool.pwf_select.execute({ plan_id: first }, ctx))
+    expect(selected.binding.guidance).not.toContain("forged")
+    expect(await frame(hooks, ctx.sessionID)).toContain("# plan-a")
+  })
+
+  it("preserves nested project ambiguity on status, check and compaction", async () => {
+    fs.rmSync(path.join(root, ".planning", second), { recursive: true })
+    const nested = path.join(root, "service", ".planning", second)
+    fs.mkdirSync(nested, { recursive: true })
+    fs.writeFileSync(path.join(nested, "task_plan.md"), "# CHILD\n")
+    const hooks = await load()
+    const ctx = context("ses_main")
+    const status = JSON.parse(await hooks.tool.pwf_status.execute({}, ctx))
+    const check = JSON.parse(await hooks.tool.pwf_check.execute({}, ctx))
+    const compact = { context: [] as string[] }
+    await hooks["experimental.session.compacting"](ctx, compact)
+    expect(status.exists).toBe(false)
+    expect(status.message).toContain("Ambiguous plan")
+    expect(check.message).toBe(status.message)
+    expect(compact.context[0]).toContain("Ambiguous plan")
+    expect(compact.context[0]).not.toContain(first)
+  })
+
+  it("replaces only its own context when a host replays a message after switching or clearing", async () => {
+    const hooks = await load()
+    const ctx = context("ses_main")
+    const { input, output } = message(ctx.sessionID)
+    const original = { type: "text", text: "[planning-with-files] user question" }
+    output.parts.push(original)
+    for (const selector of [first, second, ""]) {
+      await hooks.tool.pwf_select.execute({ plan_id: selector }, ctx)
+      await hooks["chat.message"](input, output)
+      expect(output.parts).toHaveLength(2)
+      expect(output.parts[0]).toBe(original)
+      expect(output.parts[1].text).toContain(selector ? "# " + selector : SELECTION_NOTICE)
+    }
+    process.env.PLANNING_DISABLED = "1"
+    await hooks["chat.message"](input, output)
+    expect(output.parts).toEqual([original])
+  })
+
+  it("withholds shell guidance and completion when the selected plan fails attestation", async () => {
+    const hooks = await load()
+    const ctx = context("ses_main")
+    process.env.PLAN_ID = first
+    await hooks.tool.pwf_select.execute({ plan_id: second }, ctx)
+    fs.writeFileSync(path.join(root, ".planning", second, "task_plan.md"), PLAN.replace("in_progress", "complete"))
+    const compact = { context: [] as string[] }
+    await hooks["experimental.session.compacting"](ctx, compact)
+    const check = JSON.parse(await hooks.tool.pwf_check.execute({}, ctx))
+    expect(check.complete).toBe(false)
+    for (const alert of [await frame(hooks, ctx.sessionID), compact.context[0], check.message]) {
+      expect(alert).toContain("TAMPERED")
+      expect(alert).not.toContain("PLAN_ID=")
+      expect(alert).not.toContain("Flush")
+    }
+  })
+
   it("lists, selects, switches and resumes independently of peers, the pointer and PLAN_ID", async () => {
     let hooks = await load()
     const select = (sessionID: string, plan_id?: string) =>
@@ -334,14 +454,14 @@ describe("session-scoped plan selection", () => {
     expect(JSON.parse(await hooks.tool.pwf_check.execute({}, context("ses_main"))).plan_id).toBe(second)
     expect(await select("ses_main", "../bad")).toMatchObject({ ok: false })
     expect(await frame(hooks, "ses_main")).toContain("# plan-b")
-    expect(await select("ses_other", second)).toEqual({ ok: true, selected: second })
-    expect(await select("ses_main", first)).toEqual({ ok: true, selected: first })
+    expect(await select("ses_other", second)).toMatchObject({ ok: true, selected: second, binding: { selector: second } })
+    expect(await select("ses_main", first)).toMatchObject({ ok: true, selected: first, binding: { selector: first } })
     expect(await frame(hooks, "ses_main")).toContain("# plan-a")
     expect(await frame(hooks, "ses_other")).toContain("# plan-b")
     expect(fs.readFileSync(path.join(root, ".planning", ".active_plan"), "utf8")).toBe(first)
     expect(process.env.PLAN_ID).toBe(first)
     delete process.env.PLAN_ID
-    expect(await select("ses_main", "")).toEqual({ ok: true, selected: null })
+    expect(await select("ses_main", "")).toMatchObject({ ok: true, selected: null, binding: null })
     expect(await frame(hooks, "ses_main")).toBe(SELECTION_NOTICE)
     expect(await frame(hooks, "ses_other")).toContain("# plan-b")
   })
