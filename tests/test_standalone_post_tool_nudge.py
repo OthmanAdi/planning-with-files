@@ -331,7 +331,8 @@ class StandaloneSkillHookTests(unittest.TestCase):
         self.assertEqual("", beta.stdout)
         self.assertIn(NUDGE, alpha_post.stdout)
         self.assertEqual("", beta_post.stdout)
-        self.assertIn("ensure progress.md", alpha_compact.stdout)
+        self.assertIn("summary", alpha_compact.stdout)
+        self.assertIn("progress.md", alpha_compact.stdout)
         self.assertEqual("", beta_compact.stdout)
 
     def test_armed_unpinned_multi_plan_selection_is_silent_until_pinned(self) -> None:

@@ -148,6 +148,29 @@ class ClaudePluginLauncherTests(unittest.TestCase):
                         result.stdout,
                     )
 
+    def test_command_prompts_quote_plugin_and_plan_paths_with_spaces(self) -> None:
+        # Exercise the actual inline examples with harmless argument recorders.
+        commands = ROOT / "commands"
+        localized = ("plan-ar", "plan-de", "plan-es", "plan-zh", "plan-zht")
+        for name in (*localized, "plan-doctor"):
+            body = (commands / f"{name}.md").read_text(encoding="utf-8")
+            examples = re.findall(r"`(sh [^`]*CLAUDE_PLUGIN_ROOT[^`]*)`", body)
+            scripts = (["plan-doctor.sh"] if name == "plan-doctor" else
+                       ["resolve-plan-dir.sh", "init-session.sh", "check-complete.sh"])
+            self.assertEqual(len(scripts), len(examples), name)
+            for script, example in zip(scripts, examples):
+                with self.subTest(command=name, script=script):
+                    self._write_script(script, 'printf "%s\\n" "$0" "$@"\n')
+                    plan = "selected plan/task_plan.md"
+                    result = subprocess.run(
+                        [SH, "-c", example.replace("path/to/task_plan.md", plan)],
+                        cwd=self.project, env=self.env, text=True, capture_output=True,
+                        timeout=15, check=False,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    args = ["--validate", plan] if script == "check-complete.sh" else []
+                    self.assertEqual([f"{self.plugin}/scripts/{script}", *args], result.stdout.splitlines())
+
     def test_session_start_is_silent_without_active_plan(self) -> None:
         self._write_script("resolve-plan-dir.sh", "#!/bin/sh\n[ -f task_plan.md ] && pwd\n")
         self._write_script("inject-plan.sh", "#!/bin/sh\necho SHOULD_NOT_RUN\n")

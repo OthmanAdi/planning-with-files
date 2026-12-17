@@ -10,7 +10,7 @@ The same files make context death survivable mid-run. If the session dies at hou
 
 ## Autonomous mode
 
-Started with `/pwf --autonomous` or `sh scripts/init-session.sh --autonomous "Task name"`. It keeps the turn-start plan injection and omits PreToolUse plan context. Legacy Claude Code mode instead refreshes the tool view when it changes, with repeated injection as a fallback when session identity or private cache storage is unavailable. See [performance notes](perf-notes.md) for that policy and its opt-out. Autonomous mode also turns attestation on by default and replaces the raw `progress.md` tail with a structured ledger summary.
+Use `/planning-with-files:pwf --autonomous` in the Claude plugin. For a standalone install, set `PWF_SKILL_DIR` to the absolute installed skill directory and run `sh "$PWF_SKILL_DIR/scripts/init-session.sh" --autonomous "Task name"` in your project. It keeps the turn-start plan injection and omits PreToolUse plan context. Legacy Claude Code mode instead refreshes the tool view when it changes, with repeated injection as a fallback when session identity or private cache storage is unavailable. See [performance notes](perf-notes.md) for that policy and its opt-out. Autonomous mode also turns attestation on by default and replaces the raw `progress.md` tail with a structured ledger summary.
 
 Without a mode marker, hooks retain the legacy content format. Claude Code may suppress repeated unchanged PreToolUse views as described above. Both v3 modes remain opt-in.
 
@@ -62,7 +62,7 @@ If a task finishes in under 5 tool calls, skip the skill; the structure only pay
 
 You can continue the same conversation. Keep the planning files current as you work, including phase status, findings, and test results. Compaction leaves those files on disk, but cannot recover details that were never saved.
 
-1. `PreCompact` prints a reminder before compaction. [Claude Code can use its stdout as compaction-summary instructions](https://code.claude.com/docs/en/hooks#precompact-output), but the hook itself does not write planning files or start a separate agent turn to save unsaved progress.
+1. `PreCompact` asks Claude to preserve the goal, verified progress, blockers and next step in its summary. [Claude Code can use its stdout as compaction-summary instructions](https://code.claude.com/docs/en/hooks#precompact-output), but the hook itself does not write planning files or start a separate agent turn to save unsaved progress.
 2. The Claude Code plugin's `SessionStart` hook re-reads selected planning state on `startup`, `resume`, `clear`, and `compact`.
 3. With an active hook route, `UserPromptSubmit` injects a bounded excerpt of the selected plan when you submit the next prompt. It does not fire merely because compaction completed.
 

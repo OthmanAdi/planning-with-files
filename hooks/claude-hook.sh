@@ -377,9 +377,11 @@ case "$EVENT" in
         emit_post_tool_nudge
         ;;
     pre-compact)
+        # Claude uses plain stdout as summary instructions and discards
+        # systemMessage for this event. Keep failed or empty injections silent.
         [ -f "$INJECT_PLAN" ] || exit 0
         _output=$(sh "$INJECT_PLAN" --context=precompact 2>/dev/null) || exit 0
-        emit_system_message "$_output"
+        [ -n "$_output" ] && printf '%s\n' "$_output"
         ;;
     stop)
         # Do not read stdin here. gate-stop must receive Claude's original Stop

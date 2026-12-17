@@ -23,8 +23,10 @@ class LocalizedRoutingTests(unittest.TestCase):
                 for token in (
                     f"skills/planning-with-files-{lang}/SKILL.md",
                     f"skills/i18n/planning-with-files-{lang}/SKILL.md",
-                    "${CLAUDE_PLUGIN_ROOT}/scripts/init-session.sh",
-                    "${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh --validate",
+                    'sh "${CLAUDE_PLUGIN_ROOT}/scripts/resolve-plan-dir.sh"',
+                    'sh "${CLAUDE_PLUGIN_ROOT}/scripts/init-session.sh"',
+                    'sh "${CLAUDE_PLUGIN_ROOT}/scripts/check-complete.sh" --validate "path/to/task_plan.md"',
+                    'check-complete.ps1 -Validate -PlanFile "path/to/task_plan.md"',
                     "scripts/check-complete.sh --validate",
                     "scripts/check-complete.ps1 -Validate -PlanFile",
                     "### Phase N:", "**Status:** complete", heading, status,

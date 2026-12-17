@@ -24,11 +24,9 @@ Plain markdown, gitignored by default. Because the files live on the filesystem 
 
 ## The PreCompact reminder hook
 
-Both supported routes register a `PreCompact` hook with matcher `*`, so it fires for manual and automatic compaction after the relevant hook route is active. When an active plan is present, the hook:
+After activation, both routes use `PreCompact` for manual and automatic compaction. When a plan is active, the hook asks Claude to retain the goal, current phase, verified progress, blockers and next action in the summary. It includes a `Plan-SHA256` only when the stored digest matches the plan. A digest cannot establish human approval.
 
-- prints a reminder to keep progress on disk; the hook itself does not write planning files or start a separate agent turn to save them
-- prints the recorded `Plan-SHA256` when present; the digest can be compared with the plan bytes, but does not establish human approval
-- stays silent when no plan exists, and always exits 0, so it never blocks compaction
+The hook does not update files or start a separate agent turn. It stays silent without an active plan.
 
 [Claude Code's hook reference](https://code.claude.com/docs/en/hooks#precompact-output) says successful `PreCompact` stdout can supply instructions for the compaction summary. That does not guarantee unsaved progress reaches disk. Keep the planning files current during the task.
 

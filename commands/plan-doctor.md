@@ -8,7 +8,7 @@ Run the planning-with-files self-check against the current project directory.
 
 Steps:
 1. Run the doctor script from the project root:
-   - Linux/macOS/Git Bash: `sh ${CLAUDE_PLUGIN_ROOT}/scripts/plan-doctor.sh`
+   - Linux/macOS/Git Bash: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/plan-doctor.sh"`
    - Windows without Git Bash on PATH: locate Git Bash via `git.exe` (its `usr\bin\sh.exe` sibling) and run the same script with it.
 2. Report the PASS/WARN/FAIL lines to the user verbatim — they are designed to be read as-is.
 3. If any line reports FAIL, explain the matching remediation:

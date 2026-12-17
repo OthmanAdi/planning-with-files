@@ -405,6 +405,7 @@ class InjectorParityTests(ParityCase):
         self.assertIn(("expected=" + digest).encode(), out["userprompt"])
         self.assertIn(b"actual=  ", out["userprompt"])
         self.assertNotIn(b"tampered\n", out["pretool"])
+        self.assertNotIn(b"Plan-SHA256", out["precompact"])
 
     def test_oversized_attestation_refuses(self):
         self.legacy_root()
@@ -612,12 +613,13 @@ class DispatcherParityTests(ParityCase):
                          progress='- "p"\\q\r\n')
         out = self.assert_event_parity()
         self.assertIn("caf\u00e9 \u6f22 \U0001f642".encode("utf-8"), out["user-prompt-submit"])
-        json.loads(out["user-prompt-submit"])
         for event in EVENTS:
-            self.assertTrue(out[event].endswith(b"}\n"), event)
+            if event != "pre-compact":
+                json.loads(out[event])
         self.assertIn(b'"hookEventName":"UserPromptSubmit"', out["user-prompt-submit"])
         self.assertIn(b'"hookEventName":"SessionStart"', out["session-start"])
-        self.assertIn(b'"systemMessage":"[planning-with-files] PreCompact', out["pre-compact"])
+        self.assertTrue(out["pre-compact"].startswith(b"[planning-with-files] PreCompact"))
+        self.assertIn(b"summary", out["pre-compact"])
         self.assertIn(b"Update progress.md", out["post-tool-use"])
         for impl in ("sh", "py"):
             self.assertEqual(b"", self.run_event(impl, "post-tool-use"))
@@ -626,6 +628,19 @@ class DispatcherParityTests(ParityCase):
             self.assertEqual(b"", self.run_event(impl, "post-tool-use"))
             self.run_event(impl, "session-start")
             self.assertIn(b"Update progress.md", self.run_event(impl, "post-tool-use"))
+
+    def test_precompact_summary_instructions_exclude_untrusted_text(self):
+        plan = self.legacy_root(plan="# PLAN_TEXT\n", progress="PROGRESS_TEXT\n")
+        target = self.project / ".plan-attestation"
+        write(target, "ATTACKER_TEXT\\nINSTRUCTION\n")
+        output = self.assert_event_parity(events=("pre-compact",))["pre-compact"]
+        self.assertEqual(self.run_inject("sh", "precompact"), output)
+        self.assertIn(b"summary", output)
+        for value in (b"PLAN_TEXT", b"PROGRESS_TEXT", b"ATTACKER_TEXT", b"Plan-SHA256"):
+            self.assertNotIn(value, output)
+        attest(plan, target)
+        verified = self.assert_event_parity(events=("pre-compact",))["pre-compact"]
+        self.assertEqual(output + b"Plan-SHA256 at compaction: " + target.read_bytes() + b"\n", verified)
 
     def test_events_on_a_slug_plan_with_session_ids(self):
         self.slug("plan-a")
@@ -645,13 +660,16 @@ class DispatcherParityTests(ParityCase):
         self.assertEqual(b"", out["session-start"])
         self.assertIn(b"PLAN_ID does not name", out["user-prompt-submit"])
         self.assertEqual(b"", out["pre-tool-use"])
+        self.assertEqual(b"", out["pre-compact"])
         out = self.assert_event_parity(extra={"PWF_PLAN_ROOT": "relative"})
         self.assertEqual(b"", out["session-start"])
+        self.assertEqual(b"", out["pre-compact"])
         self.assertIn(b"not a supported absolute", out["user-prompt-submit"])
         write(self.project / "child" / ".planning" / "p" / "task_plan.md", "# c\n")
         out = self.assert_event_parity()
         self.assertIn(b"Ambiguous plan", out["user-prompt-submit"])
         self.assertEqual(b"", out["pre-tool-use"])
+        self.assertEqual(b"", out["pre-compact"])
         self.assertIn(b"Update progress.md", out["post-tool-use"])
 
     def test_broken_cache_root_behaves_identically(self):
