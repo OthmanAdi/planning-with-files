@@ -29,49 +29,57 @@
 <h3 align="center">
 <a name="sponsor"></a><a name="sponsors--supporters"></a>Sponsors & supporters
 </h3>
-<table>
+<table align="center">
 <tbody>
 <tr>
 <!-- sponsor:v-api:start -->
-<td width="50%" valign="top"><a name="v-api"></a><strong>V-API</strong><br>
-<a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="320" alt="gpt.ge — 650+ models. One API key."></a><br>
-<sub><strong><a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini. Pay as you go.</sub></td>
+<td width="50%" align="center" valign="top"><a name="v-api"></a>
+<a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="284" alt="gpt.ge — 650+ models. One API key."></a><br>
+<strong>V-API</strong><br>
+<sub><strong><a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini.<br>Pay as you go.</sub></td>
 <!-- sponsor:v-api:end -->
 <!-- sponsor:88api:start -->
-<td width="50%" valign="top"><a name="88api"></a><a href="https://88api.net"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="144" alt="88API"></a><br>
+<td width="50%" align="center" valign="top"><a name="88api"></a>
+<a href="https://88api.net"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="223" alt="88API"></a><br>
 <strong><a href="https://88api.net">88API Token Aggregation Platform</a></strong><br>
 <sub>Sponsored · <a href="https://api.88api.net">API endpoint</a></sub>
-<details><summary>Sponsor message</summary><sub>Thanks to 88API Token Aggregation Platform for sponsoring this project! 88API is a one-stop multi-model API platform operated by a Hong Kong company, mainly serving developers, creators and AI application users. Through a unified interface it connects text, image, voice and video models, covering common workflows such as AI coding, intelligent translation, content creation, dubbing, image generation and video generation. Providers can be freely added and switched, major international payment methods are supported, invoices are available, and enterprise-grade stable service is provided.</sub></details></td>
+<details><summary><sub>Sponsor message</sub></summary><sub>Thanks to 88API Token Aggregation Platform for sponsoring this project! 88API is a one-stop multi-model API platform operated by a Hong Kong company, mainly serving developers, creators and AI application users. Through a unified interface it connects text, image, voice and video models, covering common workflows such as AI coding, intelligent translation, content creation, dubbing, image generation and video generation. Providers can be freely added and switched, major international payment methods are supported, invoices are available, and enterprise-grade stable service is provided.</sub></details></td>
 <!-- sponsor:88api:end -->
 </tr>
 <tr>
 <!-- sponsor:proxy-seller:start -->
-<td colspan="2" width="100%" valign="top"><a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="32"></a><br>
-Proxy-Seller provides residential, ISP, datacenter IPv4/IPv6, and mobile proxies for scraping, automation, GEO-specific workflows, and data collection.<br>
-Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-seller.com/?partner=018DD81930B54142">get&nbsp;started</a>. <em>Ad&nbsp;·&nbsp;Affiliate&nbsp;links</em></td>
+<td colspan="2" width="100%" align="center" valign="top">
+<a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="28"></a><br>
+<sub>Proxy-Seller provides residential, ISP, datacenter IPv4/IPv6, and mobile proxies for scraping, automation, GEO-specific workflows, and data collection.<br>
+Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-seller.com/?partner=018DD81930B54142">get&nbsp;started</a>. <em>Ad&nbsp;·&nbsp;Affiliate&nbsp;links</em></sub></td>
 <!-- sponsor:proxy-seller:end -->
 </tr>
 <tr>
 <!-- sponsor:rapidproxy:start -->
-<td width="50%" valign="top"><a name="rapidproxy"></a><strong>RapidProxy</strong><br>
-<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
-<sub>90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring traffic.</sub><br>
-<a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</td>
+<td width="50%" align="center" valign="top"><a name="rapidproxy"></a>
+<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="276" alt="RapidProxy residential proxies"></a><br>
+<strong>RapidProxy</strong><br>
+<sub>90M+ residential IPs across 195+ countries,<br>with sticky and rotating sessions, HTTP(S)/SOCKS5,<br>flexible geo-targeting, and non-expiring traffic.<br>
+<a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</sub></td>
 <!-- sponsor:rapidproxy:end -->
 <!-- sponsor:byteful:start -->
 <td width="50%" align="center" valign="top"><a name="byteful"></a>
-<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="360" alt="Byteful proxy services"></a><br>
-<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a> supplies ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools. Use code PWF10: 10% off residential proxies.</td>
+<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="307" alt="Byteful proxy services"></a><br>
+<strong><a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a></strong><br>
+<sub>Ethical residential, mobile, ISP, and datacenter proxies,<br>plus scraping and AI automation tools.<br>
+<br>Use code <strong>PWF10</strong>: 10% off residential proxies.</sub></td>
 <!-- sponsor:byteful:end -->
 </tr>
 <tr>
 <!-- oss-support:neon:start -->
-<td width="50%" valign="top"><div align="center"><a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="96"></a></div>
-Infrastructure credits from the Neon Open Source Program.</td>
+<td width="50%" align="center" valign="middle">
+<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="72"></a><br>
+<sub>Infrastructure credits from the Neon Open Source Program.</sub></td>
 <!-- oss-support:neon:end -->
 <!-- oss-support:coderabbit:start -->
-<td width="50%" valign="top">CodeRabbit<br>
-OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</td>
+<td width="50%" align="center" valign="middle">
+<strong>CodeRabbit</strong><br>
+<sub>OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</sub></td>
 <!-- oss-support:coderabbit:end -->
 </tr>
 </tbody>
