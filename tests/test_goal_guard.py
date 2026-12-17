@@ -62,6 +62,7 @@ def cli(task, *args, rc=0, pin=True):
         assert snapshot(root) == before
     if args[0] == "--json" and (rc != 2 or args[1] == "guard"):
         return json.loads(result.stdout)
+    return result.stdout
 
 
 def init(task):
@@ -223,3 +224,40 @@ def test_legacy_record_cannot_be_promoted_by_guard(task):
     guard(task, {"scope": "0" * 64, "required": ["tests"]}, *RETRY, rc=2)
     (task / "task_plan.md").write_text("# Changed\n")
     assert cli(task, "--json", "status", rc=1)["outcomes"]["tests"]["status"] == "stale"
+
+
+def test_pending_scope_cannot_be_closed_by_green_checks(task):
+    state = init(task)
+    for name in state["required"]:
+        check(task, name, state)
+    success = guard(task, state, action="finish", rc=0)
+    assert success["request_coverage"] == "unassessed"
+    assert success["outcomes"]["base"]["revision_matches"]
+    human = cli(task, "guard", "--scope", state["scope"], "--require", *state["required"])
+    assert b"Declared checks passed" in human and b"tests" in human and b"base" in human
+    assert b"Request coverage was not assessed" in human
+    before = snapshot(task)
+    for flags in ((), RETRY, ("--stop",)):
+        held = guard(task, state, "--unresolved", *flags)
+        assert held["request_coverage"] == "unresolved"
+        assert held["checks"] == "passed" and held["pending"] == []
+        assert held["reason"] == ("user_stop" if "--stop" in flags else "unresolved_request")
+    assert snapshot(task) == before
+    # Once the decision is affirmative, require an observable new result.
+    extra = cli(task, "--json", "correct", "first", "--add", "--text", "Show the total.",
+                "--scope", state["scope"])
+    assert guard(task, extra)["pending"] == ["first"]
+    check(task, "first", extra)
+    guard(task, extra, action="finish", rc=0)
+
+
+def test_current_revision_is_distinct_from_passing_evidence(task):
+    state = init(task)
+    (task.parents[1] / "tests").write_text("wrong")
+    check(task, "tests", state, rc=1)
+    report = guard(task, state)
+    result = report["outcomes"]["tests"]
+    assert result["revision_matches"] is True
+    assert result["status"] == "failed"
+    assert report["request_coverage"] == "unassessed"
+    assert cli(task, "--json", "status", rc=1)["request_coverage"] == "unassessed"

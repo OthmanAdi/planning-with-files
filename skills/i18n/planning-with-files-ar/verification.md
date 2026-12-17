@@ -2,7 +2,7 @@
 
 A checked box is a progress report. Before you say the job is done, compare the user's current request with the work and the evidence. A passing test that never exercises the corrected behavior leaves a gap.
 
-For a short task, inspect the change and run the relevant check. For work that may cross a reset or change hands, keep the original goal, the sequence of confirmed corrections and a check for each promise. Use the installed `scripts/verify-plan.py` with Python 3.9 or later. If the helper is unavailable, record the same information in the selected planning files and identify any unverified outcomes.
+For a short task, inspect the change and run the relevant check. The three planning files work without this helper. For work that may cross a reset or change hands, keep the original goal, the sequence of confirmed corrections and a check for each promise. Use the installed `scripts/verify-plan.py` with Python 3.9 or later. If the helper is unavailable, record the same information in the selected planning files and identify any unverified outcomes.
 
 ## Start with the requested result
 
@@ -43,9 +43,27 @@ Review the returned history and retain the new digest. The old totals check stil
 - `brief` reads the original goal and ordered changes without running checks or reading test inputs. Apply changes in order. A newer instruction replaces only the part it changes. Reconcile conflicting notes with the live request before acting. Stop if the task or scope pin disagrees.
 - `--json status` shows the evidence per outcome. On a tracked goal, `checks` summarizes the latest software checks and `pending` lists checks that failed, went stale or did not cover the current rule. A plan-only edit sets `plan_changed` without invalidating unchanged software checks. A change to what the user wants must be recorded with `correct` or `retire`. A saved approval never authorizes a new action.
 
-A result can say `checks: passed` and `verified: false` at the same time. For example, an earlier totals test passed, but the new rounding rule still needs a check. Look at `pending` and `covers_current_rule` before reporting.
+A result can say `checks: passed` and `verified: false` at the same time. For example, an earlier totals test passed, but the new rounding rule still needs a check. Look at `pending` and each outcome's `status` and `revision_matches`. The older field `covers_current_rule` remains an alias for the revision match. A match means the attempt belongs to that revision. It can still fail, go stale or miss a case.
 
 Automatic recovery can include the bounded goal record in the selected planning context on supported Claude and Codex routes. Re-read all three planning files and `brief` before resuming consequential work. If a recorded attempt failed, was interrupted or has not yet covered a correction, the reminder flags that gap without opening project inputs. It never certifies a pass. Other hosts can call the same CLI. The helper does not consult chat history.
+
+## Account for additional requests
+
+Suppose the user also asks for a downloadable copy. Check whether a private download already works. Privacy alone does not prohibit downloads. Record the decision in the existing plan or progress log.
+
+- If accepted, add the outcome with `correct download --add`, a description and the accepted scope. Retain the new scope and require a check for the downloaded file as well as privacy and totals.
+- If the user defers it, record why and keep the original work active.
+- If access is unclear and changes what you can deliver, ask who may download it. Keep that part open.
+
+While the decision is unresolved, the host passes the flag on **each** guard call, even when every existing check passes.
+
+```sh
+verify --json guard --scope "$SCOPE" --require totals privacy --unresolved
+```
+
+This read-only call returns `action: handoff`, `verified: false` and exit 1. It keeps existing evidence intact. The flag is not saved. A future host must consult the notes again. Add an accepted outcome before clearing the hold. Do not clear it just because the previous tests passed.
+
+`declared_checks_passed` describes the registered checks for their current revisions. `request_coverage` is `unresolved` with the flag and `unassessed` otherwise. The helper cannot discover a request the host never registered. At handoff compare the user's requests with the actual outputs and point to a check for each one. Distinguish an existing feature that needs testing from one that still needs implementation.
 
 ## Decide whether to proceed
 
@@ -66,7 +84,7 @@ verify --json guard --scope "$SCOPE" --require totals privacy \
 
 Continuation requires a positive `--steps-left`, authorization for that action and observed progress (`--progress made`) or a genuinely different evidence-based approach (`--progress new`). Use `--progress stalled` when repeating the same failed step. The host owns these facts. Default behavior with incomplete work is a handoff.
 
-Only publish a positive result from a successful guard exit and a valid response for the expected task. Exit 0 means the declared outcomes passed. Exit 1 means evidence is incomplete. Exit 2, a missing response, a timeout or malformed data means verification is unavailable. Neither 1 nor 2 permits a verified claim. A client should display the trusted verdict separately from model prose. A skill alone cannot intercept every client's final answer.
+Only publish a positive result from a successful guard exit and a valid response for the expected task. Exit 0 means the declared outcomes passed. Exit 1 means evidence is incomplete or a scope decision remains open. Exit 2, a missing response, a timeout or malformed data means verification is unavailable. Neither 1 nor 2 permits a verified claim. A client should display the trusted verdict separately from model prose. A skill alone cannot intercept every client's final answer.
 
 ## PowerShell
 

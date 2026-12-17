@@ -412,9 +412,11 @@ def assess(root, snapshot, state, cache):
         result = current(root, snapshot, attempt, tracked=tracked, cache=cache)
         if tracked:
             result["revision"] = revisions[name]
-            result["covers_current_rule"] = bool(
+            result["revision_matches"] = bool(
                 attempt and type(attempt.get("revision")) is int
                 and attempt["revision"] == revisions[name])
+            # Historical clients use this name for revision identity only.
+            result["covers_current_rule"] = result["revision_matches"]
             result["plan_changed"] = bool(attempt and attempt["plan"] != snapshot)
         results[name] = result
     return results
@@ -424,6 +426,8 @@ def decide(args, results, verified):
     """Recommend one bounded action. No model claim or saved permission is an input."""
     if args.stop:
         return "handoff", "user_stop"
+    if args.unresolved:
+        return "handoff", "unresolved_request"
     if verified:
         return "finish", "required_checks_current"
     if any(r.get("reason") == "started without a result" for r in results.values()):
@@ -432,7 +436,7 @@ def decide(args, results, verified):
         return "handoff", "no_remaining_steps"
     if args.progress not in ("made", "new"):
         return "handoff", "no_progress_evidence"
-    failed = any(r["status"] == "failed" and r["covers_current_rule"] and r["inputs_match"]
+    failed = any(r["status"] == "failed" and r["revision_matches"] and r["inputs_match"]
                  for r in results.values())
     action = "fix" if failed else "recheck"
     if action not in args.allow:
@@ -460,9 +464,12 @@ def report(args, selection, path, binding):
     states = {r["status"] for r in results.values()}
     checks = next(label for label in ("failed", "unverified", "stale", "passed") if label in states)
     pending = [name for name, result in results.items()
-               if result["status"] != "passed" or not result.get("covers_current_rule", True)]
-    verified = not pending
+               if result["status"] != "passed" or not result.get("revision_matches", True)]
+    unresolved = guard and args.unresolved
+    verified = not pending and not unresolved
     output = {"status": "passed" if verified else "unverified",
+              "request_coverage": "unresolved" if unresolved else "unassessed",
+              "declared_checks_passed": not pending,
               "plan_dir": str(folder), "outcomes": results}
     if tracked:
         output.update(checks=checks, pending=pending, scope=contract(state)[0]["scope"])
@@ -477,9 +484,14 @@ def report(args, selection, path, binding):
             if result["status"] == "passed" and name in pending:
                 detail = "previous rule only, recheck the correction"
             print(f"{name}: {result['status']} ({detail})")
+        if not pending:
+            print("Declared checks passed:", ", ".join(results))
         if guard:
-            print("Verified:" if verified else "Unverified:", action, reason)
-        print("Local checks only. Confirm coverage and the user's current scope separately.")
+            print("Next action:", action, reason)
+        if unresolved:
+            print("Unresolved request. Hold delivery until its scope is clear.")
+        else:
+            print("Request coverage was not assessed. Compare these checks with the current request.")
     return int(not verified)
 
 
@@ -508,6 +520,8 @@ def main(argv):
     status = commands.add_parser("status", help="rehash inputs without running checks", allow_abbrev=False)
     status.add_argument("--require", nargs="+", metavar="ID", help="require exactly this set of outcomes")
     guard = commands.add_parser("guard", help="decide one next action without executing it", allow_abbrev=False)
+    guard.add_argument("--unresolved", action="store_true",
+                       help="hold the handoff while a requested outcome remains undecided")
     guard.add_argument("--scope", required=True, help="independently retained scope digest")
     guard.add_argument("--require", nargs="+", required=True, help="exact expected outcome IDs")
     guard.add_argument("--stop", action="store_true", help="honor a stop even if work is unfinished")
