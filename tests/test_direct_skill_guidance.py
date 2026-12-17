@@ -62,6 +62,7 @@ def test_working_loop_precedes_optional_tracking(direct_entry):
         "deferred with the conflicting constraint", "unresolved with the open question",
         "compatible additions", "one current `## Next Step`", "smaller authorized edits",
         "recheck earlier requirements", "Never weaken a test", "superseded rule",
+        "latest result for each requirement", "bounded example", "would catch its own bug",
     ):
         assert marker in opening, marker
 

@@ -27,7 +27,7 @@ Use the same status values as `task_plan.md`: `pending`, `in_progress`, or `comp
 
 ## Test Results
 
-Record each validation command or scenario, its expected result, and the observed outcome.
+Keep a row for each requirement. Name the requirement and its check in the Test column. Record the expected and actual results. After a correction, keep unaffected rows and mark any missing or interrupted check open.
 
 | Test | Input | Expected | Actual | Status |
 |------|-------|----------|--------|--------|

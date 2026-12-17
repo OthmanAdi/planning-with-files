@@ -86,6 +86,25 @@ Run the independent examples on the initial work and again after changes. Pass `
 
 The guard rejects a duplicate command even if its list of tracked inputs differs. Changing `--input` affects freshness. It does not change the command that actually ran. It cannot tell who wrote a check or detect every equivalent command, weak assertion or omitted promise. The host chooses trustworthy checks and protects their inputs. JSON reports `independent.id`, `status` and `reason` inside the independent result. Normal `status` and a guard without this option apply the ordinary evidence rules.
 
+## Check each requested fix
+
+If the user asks for two fixes and two regressions, keep two rows in `progress.md`. For each, record the expected behavior, which test actually ran and the latest observation. Preserve the first row when the second request arrives. Keep a missing test open even when the code works.
+
+1. Reproduce each bug with a bounded example. For a read limit, fail on the first extra read so a broken implementation cannot run forever.
+2. Run the new tests alone on the final files. Check that the intended cases were collected and passed. Then run the focused suite. Zero collected tests, a broken import, a timeout or a killed process leave the affected check unverified.
+3. When separate regression proof matters, use an authorized, isolated copy. Leave the tests intact. Remove just one fix while keeping the other. Confirm the corresponding test fails for the predicted reason. Repeat for the other fix. If they cannot be separated safely, describe the limit. Never undo work in the user's checkout to make this comparison.
+
+For a tracked task, register a separate outcome for each fix. An existing host can add one with `correct ID --add`. A shared suite can cover several outcomes if it demonstrates each behavior. A different command name alone proves nothing.
+
+For stronger enforcement, have the trusted host register `proof` at the start and supply a reviewed project check. It should exit zero only when every required example passed on the final files and caught its own regression. In this example the project owns `checks/proof.py` and the isolated comparisons. Include every relevant source, test, fixture and comparison input. Use the accepted scope and run the ordinary checks for `first` and `second` as well.
+
+```sh
+verify check proof --scope "$SCOPE" --input app.py --input tests/test_fixes.py --input checks/proof.py -- "$PY" -I checks/proof.py
+verify --json guard --scope "$SCOPE" --require first second proof --independent proof
+```
+
+The guard checks the declared evidence and its freshness. It cannot infer whether a test detects a particular bug. Without a trusted comparison, report what ran and what remains unproven.
+
 ## Decide whether to proceed
 
 Give `guard` the trusted directory, accepted scope and exact active outcome set. Its result has two separate parts. `verified` describes the declared evidence. `action` recommends at most one next step. No retry or repair runs automatically.

@@ -37,9 +37,9 @@ Work directly on simple requests. Give quick plans in chat unless the user wants
 
 ## Keep the work on course
 
-1. **Plan.** Select the assigned task before opening files. In `task_plan.md` keep the goal, constraints, phases and one current `## Next Step`. Give each promised result a concrete example you can check. Reuse an existing plan.
-2. **Work.** Before a major decision or resume, re-read the plan. Compare it with the latest user directions and the actual work. Check what already exists before rebuilding it or calling it missing.
-3. **Save.** Put durable discoveries in `findings.md` while the source is available. Append what changed, the latest check and the next action to `progress.md`. Update the phase and next step together. Keep the notes short enough to use after a reset.
+1. **Plan.** Select the assigned task. Reuse `task_plan.md` for the goal, constraints, phases and one current `## Next Step`. Pair each promised result with a concrete check.
+2. **Work.** Before a major decision or resume, reread the plan. Compare the latest user directions with the actual work. Once you locate a gap, make the smallest authorized change and confirm it landed. For requested regression tests, reproduce each bug first with a bounded example.
+3. **Save.** Put durable discoveries in `findings.md`. Append what changed, the latest result for each requirement and the next action to `progress.md`. Keep the phase and next step current. Leave time to test.
 
 ## When a request changes
 
@@ -47,7 +47,7 @@ Keep the original goal. Apply later corrections in order, replacing only the con
 
 An earlier agent's refusal is not a user decision. Read the actual request again. Try to satisfy it while preserving each explicit limit. A restriction on one part does not freeze its container. If both can hold, do both.
 
-Keep one decision in the existing notes. For accepted work, name the result and check. Defer only what violates a specific rule or what the user deferred. Leave an unresolved choice open only if the answer changes the work.
+Record each change once in the existing notes. Keep checks for earlier promises that still apply. Defer only what violates a specific rule or what the user deferred. Leave an unresolved choice open only if the answer changes the work.
 
 Before handoff, check the actual result for each decision. For an open defect, save the failure and next step in the selected progress file and confirm the save. If it failed, retry the correct path or report the gap.
 
@@ -100,6 +100,7 @@ Report an invalid existing plan to its owner before changing it. If initializati
 
 - From the current request, predict an exact result where rules interact, including any required order. Read the full assertion and its inputs before editing. Check both test and output against that prediction, even when green. Correct both if needed, preserve earlier cases and rerun. Never weaken a test to pass.
 - If an edit failed or was cut off, inspect the file and retry a smaller authorized change. After repeated failure, change approach or explain the blocker.
+- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Then run the focused suite on the final files. If a case is missing, uncollected or interrupted, keep that requirement open.
 - Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
 - At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. Report the last observed outcome, even when an earlier run passed. Respect read-only and stop requests.
 
@@ -111,7 +112,7 @@ For repeatable checks, follow the [verification guide](verification.md). The thr
 
 Record a confirmed change once with `correct ID --text "confirmed change" --scope DIGEST`. Use `--add` for an additional outcome. If the host already recorded it, inspect it instead of recording it twice. Use `check --scope` only for authorized commands with the accepted digest. Never import chat history to reconstruct scope.
 
-For consequential work, agree on an independent example from the request at the start. With a trusted check registered, use `guard --independent ID` and rerun it after changes. A pass covers only declared checks. Compare them with all promises.
+For consequential work, agree on an independent example from the request at the start. With a trusted check registered, use `guard --independent ID` and rerun it after changes. A pass covers only declared checks. Report any remaining gaps.
 
 Use `guard --unresolved` for open scope questions. Otherwise take one authorized fix or recheck within budget while making progress. A stop overrides retries.
 

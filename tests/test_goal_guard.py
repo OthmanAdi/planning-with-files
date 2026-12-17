@@ -375,3 +375,39 @@ def test_extra_input_cannot_disguise_a_duplicate_review(task):
     assert held["pending"] == ["base"]
     check(task, "base", brief)
     guard(task, brief, *REVIEW, action="finish", rc=0)
+
+
+def test_independent_proof_follows_added_requirement_across_resume(task):
+    """The host's proof has to cover the corrected set even if ordinary checks pass."""
+    root = task.parents[1]
+    review = ("--independent", "proof")
+    for name in ("second", "proof"):
+        (root / name).write_bytes(b"ok")
+    first = cli(task, "--json", "init", "first", "proof", "--goal", GOAL)
+    check(task, "first", first)
+    check(task, "proof", first)
+    guard(task, first, *review, action="finish", rc=0)
+
+    updated = cli(task, "--json", "correct", "second", "--add", "--text",
+                  "Keep the first fix and add a separate regression for the second.",
+                  "--scope", first["scope"])
+    resumed = cli(task, "--json", "brief")
+    assert resumed["scope"] == updated["scope"]
+    check(task, "second", resumed)
+    held = guard(task, resumed, *review, *RETRY, action="recheck")
+    assert held["pending"] == ["proof"]
+    assert held["independent"]["reason"] == "scope_changed"
+
+    # The reviewed project check reports an undetected regression.
+    (root / "proof").write_bytes(b"second case missing")
+    check(task, "proof", resumed, rc=1)
+    check(task, "second", resumed)
+    held = guard(task, resumed, *review, *RETRY, action="fix")
+    assert held["pending"] == ["proof"]
+    assert held["independent"]["reason"] == "nonzero_exit"
+    assert guard(task, resumed, *review, *RETRY, "--stop")["reason"] == "user_stop"
+
+    (root / "proof").write_bytes(b"ok")
+    check(task, "proof", resumed)
+    done = guard(task, resumed, *review, action="finish", rc=0)
+    assert done["request_coverage"] == "unassessed"

@@ -65,3 +65,17 @@ def test_change_and_review_loop_survives_shortening(relative):
     assert "full assertion" in body
     assert "confirm the save" in body
     assert "--independent" in body
+
+
+@pytest.mark.parametrize("relative", SKILLS)
+def test_per_requirement_evidence_stays_in_the_three_file_loop(relative):
+    body = (ROOT / relative).read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    opening, rest = body.split("## Status and optional verification", 1)
+    assert "latest result for each requirement" in opening
+    assert "reproduce each bug first with a bounded example" in opening
+    assert "Run new tests on their own" in opening
+    assert "would catch its own bug" in opening
+    guide = (ROOT / relative).with_name("verification.md").read_text(encoding="utf-8")
+    assert "Remove just one fix" in guide
+    assert "--require first second proof --independent proof" in guide
+    assert "guard --independent ID" in rest
