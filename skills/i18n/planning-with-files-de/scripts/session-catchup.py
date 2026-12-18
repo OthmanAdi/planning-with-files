@@ -211,21 +211,29 @@ def claude_session_cwd(session_file: Path) -> Optional[str]:
                 if not line:
                     break
                 data = json_loads(line)
-                if data:
-                    cwd = data.get('cwd')
-                    if isinstance(cwd, str) and cwd:
-                        return cwd
+                if isinstance(data, dict) and 'cwd' in data:
+                    # An invalid first identity cannot be repaired by a later record.
+                    cwd = data['cwd']
+                    if not isinstance(cwd, str) or '\0' in cwd:
+                        return None
+                    return cwd if cwd.startswith('/') or Path(cwd).is_absolute() else None
     except OSError:
         return None
     return None
 
 
 def same_project_path(left: str, right: str) -> bool:
-    """Compare two absolute paths the way the host filesystem would."""
-    a, b = normalize_for_compare(left), normalize_for_compare(right)
-    if os.name == 'nt':
-        a, b = a.lower(), b.lower()
-    return a == b
+    """Match recorded cwd against the requested project without inferring a base."""
+    if not Path(left).is_absolute():
+        # Windows can compare two explicit POSIX paths literally. Never supply
+        # a missing drive from the caller's current directory.
+        return left.startswith('/') and left == right
+    try:
+        if os.name == 'nt' and right.startswith('/'):
+            right = normalize_path(right)  # Git Bash project argument
+        return Path(left).resolve() == Path(os.path.expanduser(right)).resolve()
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def frame_untrusted_context(kind: str, text: str, limit: int = 65536) -> str:
@@ -284,7 +292,6 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
     Offenlegung von Transkripten und indirekten Prompt-Injection machen.
     Returns (sessions_to_use, notice).
     """
-    project_cmp = normalize_path(project_path)
     mine: List[Path] = []
     unknown: List[Path] = []
     foreign: List[str] = []
@@ -292,7 +299,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
         cwd = claude_session_cwd(session)
         if cwd is None:
             unknown.append(session)
-        elif same_project_path(cwd, project_cmp):
+        elif same_project_path(cwd, project_path):
             mine.append(session)
         else:
             foreign.append(cwd)
@@ -309,7 +316,7 @@ def filter_sessions_by_cwd(sessions: List[Path], project_path: str) -> Tuple[Lis
         return [], (
             "[planning-with-files] Sitzungs-Wiederaufnahme übersprungen: "
             f"{safe_project_label(sorted(set(foreign))[0])} und "
-            f"{safe_project_label(project_cmp)} verwenden dasselbe "
+            f"{safe_project_label(normalize_path(project_path))} verwenden dasselbe "
             "Transkriptverzeichnis; daher gehört hier kein Transkript "
             "zum angeforderten Projekt."
         )
@@ -377,7 +384,7 @@ def is_codex_project_session(session: Path, project_cmp: str) -> bool:
     if isinstance(source, dict) and 'subagent' in source:
         return False
     cwd = codex_meta_cwd(meta)
-    return bool(cwd and normalize_for_compare(cwd) == project_cmp)
+    return bool(cwd and same_project_path(cwd, project_cmp))
 
 
 def get_codex_sessions(project_path: str) -> Iterable[Path]:
@@ -541,22 +548,20 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
     """Liefere (Modus, Projektpfad); Standard ist null Zugriff auf Verlauf."""
-    mode = 'no-history'
+    mode: Optional[str] = None
     project_path: Optional[str] = None
     for arg in argv[1:]:
-        if arg == '--no-history':
-            mode = 'no-history'
-        elif arg == '--metadata':
-            mode = 'metadata'
-        elif arg == '--replay':
-            mode = 'replay'
+        if arg in ('--no-history', '--metadata', '--replay'):
+            if mode is not None and mode != arg[2:]:
+                raise SystemExit("Wählen Sie nur einen Modus für den Sitzungsverlauf.")
+            mode = arg[2:]
         elif arg.startswith('-'):
             raise SystemExit(f"Unbekannte Option: {arg}")
         elif project_path is None:
             project_path = arg
         else:
             raise SystemExit("Es darf nur ein Projektpfad angegeben werden.")
-    return mode, project_path or os.getcwd()
+    return mode or 'no-history', project_path or os.getcwd()
 
 
 def extract_messages_after(messages: List[Dict[str, Any]], after_line: int) -> List[Dict[str, Any]]:
