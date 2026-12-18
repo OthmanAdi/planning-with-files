@@ -474,7 +474,7 @@ class NestedPlanIsolationTests(_WorkspaceFixtureTestCase):
             ).encode("utf-8")
         )
         (plan_a / "ledger-parentagent.jsonl").write_text(
-            '{"tick": 1, "event": "parent_evt"}\n', encoding="utf-8"
+            '{"tick": 1, "event": "error"}\n', encoding="utf-8"
         )
         plan_b = self.project / ".planning" / "plan-b"
         child_body = (
@@ -488,7 +488,7 @@ class NestedPlanIsolationTests(_WorkspaceFixtureTestCase):
         )
         (plan_b / ".mode").write_text("autonomous\n", encoding="utf-8")
         (plan_b / "ledger-childagent.jsonl").write_text(
-            '{"tick": 1, "event": "child_evt"}\n', encoding="utf-8"
+            '{"tick": 1, "event": "note"}\n', encoding="utf-8"
         )
 
     def test_pinned_autonomous_ledger_reports_pinned_plan_not_parent(self) -> None:
@@ -512,15 +512,15 @@ class NestedPlanIsolationTests(_WorkspaceFixtureTestCase):
             result.stdout,
             "ledger block must count the PINNED plan's phases",
         )
-        self.assertIn("in_progress: ### Phase 1: Child build", result.stdout)
+        self.assertIn("in_progress: 1", result.stdout)
         self.assertNotIn(
             "phases: 1/1 complete",
             result.stdout,
             "parent's phase counts leaked into the pinned thread",
         )
-        self.assertIn("agent childagent: child_evt", result.stdout)
+        self.assertIn("agent 1: note", result.stdout)
         self.assertNotIn(
-            "parentagent",
+            "agent 1: error",
             result.stdout,
             "parent's agent events leaked into the pinned thread",
         )

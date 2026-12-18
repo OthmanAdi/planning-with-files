@@ -364,8 +364,8 @@ class BsdUserlandSimTests(unittest.TestCase):
         self.assertIn("=== RUN LEDGER ===", result.stdout)
         self.assertIn("entries: 2", result.stdout)
         self.assertIn("phases: 1/2 complete", result.stdout)
-        self.assertIn("in_progress: ### Phase 2: verify", result.stdout)
-        self.assertIn("agent main: progress", result.stdout)
+        self.assertIn("in_progress: 2", result.stdout)
+        self.assertIn("agent 1: progress", result.stdout)
         self.assertIn("==================", result.stdout)
 
     def test_unpinned_discovery_refuses_ambiguity_and_uses_bsd_stat(self) -> None:

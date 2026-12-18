@@ -1419,10 +1419,8 @@ LSUM_SH=""
 [ -n "$SCRIPT_DIR" ] && LSUM_SH="${SCRIPT_DIR}/ledger-summary.sh"
 case "$MODE" in
     autonomous|gated)
-        if [ -f "$LSUM_SH" ]; then
+        if [ -f "$LSUM_SH" ] && [ ! -L "$LSUM_SH" ]; then
             prepare_ledger_snapshot || exit 0
-        else
-            prepare_progress_snapshot || exit 0
         fi
         ;;
     *)
@@ -1550,15 +1548,11 @@ case "$MODE" in
         PROGRESS_SNAPSHOT=$(mktemp "$SNAP_ROOT/progress.XXXXXX" 2>/dev/null) || exit 0
         RAW_PROGRESS=$(mktemp "$SNAP_ROOT/raw-progress.XXXXXX" 2>/dev/null) || exit 0
         PROGRESS_SEMANTIC_TRUNCATED=false
-        if [ -f "$LSUM_SH" ]; then
-            # ledger-summary receives only bounded descriptor snapshots in a
-            # private directory. It never reopens live planning files.
-            sh "$LSUM_SH" "$LEDGER_SNAPSHOT_DIR" 2>/dev/null | head -c 32769 > "$RAW_PROGRESS"
-        else
-            tail -20 "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null | head -c 32769 > "$RAW_PROGRESS"
-            PROGRESS_LINE_COUNT=$(awk 'END { print NR + 0 }' "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null)
-            case "$PROGRESS_LINE_COUNT" in ''|*[!0-9]*) PROGRESS_LINE_COUNT=21 ;; esac
-            [ "$PROGRESS_LINE_COUNT" -gt 20 ] && PROGRESS_SEMANTIC_TRUNCATED=true
+        # Never substitute raw worker notes when a structured summary is unavailable.
+        if [ -z "$LEDGER_SNAPSHOT_DIR" ] ||
+           ! command -p sh "$LSUM_SH" "$LEDGER_SNAPSHOT_DIR" </dev/null > "$RAW_PROGRESS" 2>/dev/null ||
+           [ ! -s "$RAW_PROGRESS" ]; then
+            printf '%s\n' 'Ledger summary unavailable. Inspect the selected task manually.' > "$RAW_PROGRESS"
         fi
         bounded_view "$RAW_PROGRESS" 32768 "$PROGRESS_SNAPSHOT" "$PROGRESS_SEMANTIC_TRUNCATED" || exit 0
         rm -f "$RAW_PROGRESS" 2>/dev/null || :
@@ -1581,7 +1575,7 @@ case "$MODE" in
 esac
 
 echo ''
-if [ -n "$LEDGER_SNAPSHOT_DIR" ]; then
+if [ "$MODE" = autonomous ] || [ "$MODE" = gated ]; then
     echo '[planning-with-files] Ledger summary may omit failures. Check worker evidence and verify current results before claiming success.'
 elif [ "$BOUNDED_TRUNCATED" = "true" ]; then
     echo '[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success.'

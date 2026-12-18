@@ -19,8 +19,8 @@
       === RUN LEDGER ===
       entries: <N>
       phases: <complete>/<total> complete
-      in_progress: <phase heading or none>
-      agent <name>: <last event type>
+      in_progress: <first active phase ordinal or none>
+      agent <ledger ordinal>: <last known event type or none>
       ==================
 #>
 [CmdletBinding()]
@@ -28,63 +28,62 @@ param()
 
 $ErrorActionPreference = "Stop"
 
-function Resolve-PlanDir {
-    $planRoot = Join-Path (Get-Location) ".planning"
-
-    # A set PLAN_ID is a BINDING, not a hint (issue #237). A selector that
-    # names no plan directory stops resolution instead of falling through to
-    # .active_plan, newest-by-mtime and finally the cwd: summarizing another
-    # plan's ledger under a mistyped pin is the same wrong-plan harm that let
-    # a typo attest the wrong file.
-    if ($env:PLAN_ID) {
-        $candidate = Join-Path $planRoot $env:PLAN_ID
-        if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
-        return $null
-    }
-
-    $activePointer = Join-Path $planRoot ".active_plan"
-    if (Test-Path -LiteralPath $activePointer) {
-        $planId = "$(Get-Content -LiteralPath $activePointer -Raw -ErrorAction SilentlyContinue)".Trim()
-        if ($planId) {
-            $candidate = Join-Path $planRoot $planId
-            if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
-        }
-    }
-
-    if (Test-Path -LiteralPath $planRoot -PathType Container) {
-        $newest = Get-ChildItem -LiteralPath $planRoot -Directory -ErrorAction SilentlyContinue |
-            Where-Object { -not $_.Name.StartsWith(".") } |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "task_plan.md") } |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-        if ($newest) { return $newest.FullName }
-    }
-
-    return (Get-Location).Path
-}
-
-$planDir  = Resolve-PlanDir
-if (-not $planDir) {
-    # Loud degradation, same contract as ledger-summary.sh's emit_unavailable:
-    # a rejected PLAN_ID binding must not report the ROOT plan's phase counts,
-    # because an autonomous loop reads those counts as its termination signal.
+function Write-Unavailable([string]$Reason) {
     Write-Output "=== RUN LEDGER ==="
-    Write-Output "ledger: unavailable (explicit PLAN_ID did not resolve)"
+    Write-Output "ledger: unavailable ($Reason)"
     Write-Output "=================="
     exit 0
 }
-$planFile = Join-Path $planDir "task_plan.md"
 
-$TOTAL = 0
-$COMPLETE = 0
-$IN_PROGRESS = 0
-$inProgressHeading = "none"
+function Test-LinkedInput([string]$Path) {
+    # Like the resolver, allow OneDrive placeholders that are not links.
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    return ([string]$item.LinkType) -in @('SymbolicLink', 'Junction')
+}
+
+# Use the shared resolver's containment and ambiguity checks. An empty
+# result is only a legacy fallback when no explicit selector was rejected.
+try {
+    $resolver = Join-Path $PSScriptRoot "resolve-plan-dir.ps1"
+    if (-not (Test-Path -LiteralPath $resolver -PathType Leaf)) {
+        Write-Unavailable "resolve-plan-dir.ps1 missing"
+    }
+    $root = (Get-Location).Path
+    if ($env:PWF_PLAN_ROOT) {
+        $root = $env:PWF_PLAN_ROOT
+        $absolute = if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
+            $root -match '^[A-Za-z]:[\\/]'
+        } else {
+            $root -match '^/(?!/)'
+        }
+        if (-not $absolute) { Write-Unavailable "invalid project root" }
+    }
+    $planRoot = Join-Path $root ".planning"
+    if ((Test-LinkedInput $root) -or (Test-LinkedInput $planRoot)) {
+        Write-Unavailable "linked plan root"
+    }
+    $planDir = & $resolver -IncludePinnedRoot
+    if (-not $planDir) {
+        if ($env:PLAN_ID -or $env:PWF_PLAN_ROOT) {
+            Write-Unavailable "explicit PLAN_ID or PWF_PLAN_ROOT did not resolve"
+        }
+        if ((Get-Item -LiteralPath (Join-Path $planRoot ".active_plan") -Force -ErrorAction SilentlyContinue) -or
+            ((& $resolver -CheckAmbiguity) -eq "PWF_PLAN_AMBIGUOUS_V1")) {
+            Write-Unavailable "unresolved plan selection"
+        }
+        $planDir = $root
+    }
+    $planFile = Join-Path $planDir "task_plan.md"
+    if ((Test-LinkedInput $planDir) -or (Test-LinkedInput $planFile) -or
+        -not (Test-Path -LiteralPath $planFile -PathType Leaf)) {
+        Write-Unavailable "missing or linked plan file"
+    }
+} catch { Write-Unavailable "plan resolution failed" }
+
 $phaseReadError = $false
-$fence = ""
-if (Test-Path -LiteralPath $planFile) {
-    try {
-        $content = Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 -ErrorAction Stop
-    } catch { $phaseReadError = $true }
+try {
+    $content = Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 -ErrorAction Stop
+} catch { $phaseReadError = $true }
 # Mask HTML comments without moving visible status tokens in the original line.
 function Get-VisiblePlanLine([string]$Line, $Scan) {
     if (-not $Scan.InComment -and -not $Line.Contains('<!--')) { return $Line }
@@ -178,7 +177,7 @@ function Test-PlanExample([string]$Line, $Scan) {
 $counts = @{ total = 0; complete = 0; in_progress = 0; pending = 0 }
 $phase = $null
 $invalid = $false
-$activeHeading = ""
+$activePhase = 0
 $scan = @{ ListColumns = New-Object 'System.Collections.Generic.Stack[int]'; Fence = ''; FenceLength = 0; FenceBase = 0; OpenTask = $false; InComment = $false; Visible = "" }
 $malformedHeading = $false
 function Complete-Phase {
@@ -192,7 +191,7 @@ function Complete-Phase {
         }
         if ($active) {
             $script:counts.in_progress++
-            if (-not $script:activeHeading) { $script:activeHeading = $script:phase.Heading }
+            if (-not $script:activePhase) { $script:activePhase = $script:counts.total }
         }
     }
     $script:phase = $null
@@ -208,7 +207,7 @@ foreach ($line in (($content -creplace '^\uFEFF', '') -split '\r?\n')) {
     if ($line -cmatch '^ {0,3}### Phase(?:[ \t]|$)') {
         Complete-Phase
         $counts.total++
-        $phase = @{ Heading = $line; Statuses = @(); HasOpenTask = $false }
+        $phase = @{ Statuses = @(); HasOpenTask = $false }
     } elseif ($line -match '^ {0,3}#{1,3}(?:[ \t]|$)') {
         Complete-Phase
     }
@@ -224,20 +223,30 @@ foreach ($line in (($content -creplace '^\uFEFF', '') -split '\r?\n')) {
 Complete-Phase
 $TOTAL = $counts.total
 $COMPLETE = $counts.complete
-$IN_PROGRESS = $counts.in_progress
-$PENDING = $counts.pending
-    if ($activeHeading) { $inProgressHeading = $activeHeading }
-}
+if (-not $activePhase) { $activePhase = "none" }
 
-# --- Ledger stats ---
+# Number ledgers in ordinal filename order. Read each file once and only
+# retain the last line's event if it belongs to the writer's vocabulary.
 $totalEntries = 0
-$ledgerFiles = Get-ChildItem -LiteralPath $planDir -Filter "ledger-*.jsonl" -File -ErrorAction SilentlyContinue
-foreach ($f in $ledgerFiles) {
-    $lines = Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue
-    foreach ($line in $lines) {
-        if ($line -match '"tick"') { $totalEntries++ }
+$events = New-Object 'System.Collections.Generic.List[string]'
+try {
+    [string[]]$paths = @(Get-ChildItem -LiteralPath $planDir -Filter "ledger-*.jsonl" -File -Force |
+        ForEach-Object { $_.FullName })
+    [Array]::Sort($paths, [StringComparer]::Ordinal)
+    foreach ($path in $paths) {
+        if (Test-LinkedInput $path) { Write-Unavailable "linked ledger" }
+        $lastLine = ""
+        foreach ($line in (Get-Content -LiteralPath $path -Encoding UTF8)) {
+            if ($line -cmatch '"tick"') { $totalEntries++ }
+            $lastLine = $line
+        }
+        if ($lastLine -cmatch '"event"\s*:\s*"(progress|phase_complete|error|gate_block|attest|note)"') {
+            $events.Add($Matches[1])
+        } else {
+            $events.Add("none")
+        }
     }
-}
+} catch { Write-Unavailable "ledger read error" }
 
 Write-Output "=== RUN LEDGER ==="
 Write-Output ("entries: " + $totalEntries)
@@ -246,20 +255,10 @@ if ($phaseReadError -or $scan.Fence -or $malformedHeading) {
 } else {
     Write-Output ("phases: " + $COMPLETE + "/" + $TOTAL + " complete")
 }
-Write-Output ("in_progress: " + $inProgressHeading)
+Write-Output ("in_progress: " + $activePhase)
 
-foreach ($f in $ledgerFiles) {
-    $agent = $f.Name -replace '^ledger-', '' -replace '\.jsonl$', ''
-    # @(...) forces array semantics: a single-line file returns a string from
-    # Get-Content and $lines[-1] would otherwise index the last character.
-    $lines = @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue)
-    $lastEvent = "none"
-    if ($lines.Count -gt 0) {
-        $lastLine = $lines[$lines.Count - 1]
-        $m = [regex]::Match($lastLine, '"event"\s*:\s*"([A-Za-z_]+)"')
-        if ($m.Success) { $lastEvent = $m.Groups[1].Value }
-    }
-    Write-Output ("agent " + $agent + ": " + $lastEvent)
+for ($i = 0; $i -lt $events.Count; $i++) {
+    Write-Output ("agent " + ($i + 1) + ": " + $events[$i])
 }
 
 Write-Output "=================="

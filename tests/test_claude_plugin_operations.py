@@ -181,7 +181,7 @@ class ClaudePluginLauncherTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stdout)
 
-    def test_session_start_uses_no_history_catchup_before_injection(self) -> None:
+    def test_session_start_uses_the_plan_without_starting_catchup(self) -> None:
         (self.project / "task_plan.md").write_text("# Claude plan\n", encoding="utf-8")
         self._write_script("resolve-plan-dir.sh", "#!/bin/sh\npwd\n")
         self._write_script(
@@ -190,10 +190,8 @@ class ClaudePluginLauncherTests(unittest.TestCase):
         )
         self._write_script(
             "session-catchup.py",
-            "import sys\n"
-            "assert '--no-history' in sys.argv\n"
-            "assert '--metadata' not in sys.argv\n"
-            "assert '--replay' not in sys.argv\n"
+            "from pathlib import Path\n"
+            "Path('unwanted-history-helper').touch()\n"
             "print('CATCHUP FIRST')\n",
         )
 
@@ -203,8 +201,9 @@ class ClaudePluginLauncherTests(unittest.TestCase):
         payload = json.loads(result.stdout)
         output = payload["hookSpecificOutput"]
         self.assertEqual("SessionStart", output["hookEventName"])
+        self.assertFalse((self.project / "unwanted-history-helper").exists())
         self.assertEqual(
-            "CATCHUP FIRST\nWindows C:\\Users\\name; literal \\n; tab bad; carriage value\nsecond",
+            "Windows C:\\Users\\name; literal \\n; tab bad; carriage value\nsecond",
             output["additionalContext"],
         )
 

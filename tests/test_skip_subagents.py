@@ -42,6 +42,23 @@ class SkipSubagentTests(unittest.TestCase):
             self.assertEqual('', self.call('posttool', route, payload=payload, PWF_SKIP_SUBAGENTS='1'))
             self.assertIn('Update progress.md', self.call('posttool', route, session=route, PWF_SKIP_SUBAGENTS='1'))
 
+    def test_standalone_filter_preserves_main_session_and_smart_view(self):
+        self.plan.write_bytes(
+            b'# Plan\n## Phases\n### Phase 1: Done\n[complete]\n'
+            b'### Phase 2: Work\n[in_progress]\n'
+        )
+        for route in ('standalone', 'standalone-shell'):
+            with self.subTest(route=route):
+                settings = dict(
+                    PWF_SKIP_SUBAGENTS='1', PWF_INJECT='smart',
+                    payload=json.dumps({'session_id': route, 'prompt_id': 'turn',
+                                        'tool_input': {'agent_id': 'nested'}}, indent=2),
+                )
+                view = self.call('pretool', route, **settings)
+                self.assertIn('### Phase 2: Work', view)
+                self.assertNotIn('### Phase 1: Done', view)
+                self.assertEqual('', self.call('pretool', route, **settings))
+
 
     def test_missing_classifier_fails_closed_before_refusal(self):
         plugin = self.root / 'plugin'

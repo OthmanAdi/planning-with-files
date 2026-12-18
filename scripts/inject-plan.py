@@ -74,7 +74,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import stat
 import subprocess
 import sys
@@ -223,6 +222,25 @@ def within_root(candidate, root):
     if not root_real or not cand_real:
         return False
     return cand_real == root_real or cand_real.startswith(root_real + "/")
+
+
+def ledger_shell(env):
+    """Select an absolute shell without searching the checkout on Windows."""
+    if os.name != "nt":
+        return next((p for p in ("/bin/sh", "/usr/bin/sh") if os.access(p, os.X_OK)), "")
+    # shutil.which may implicitly search the working directory on Windows.
+    roots = [os.getcwd(), env.get("PWF_PLAN_ROOT")]
+    for directory in env.get("PATH", "").split(os.pathsep):
+        directory = directory.strip('"')
+        if not os.path.isabs(directory) or not os.path.splitdrive(directory)[0]:
+            continue
+        path = os.path.realpath(os.path.join(directory, "sh.exe"))
+        if os.path.isfile(path) and not any(
+            root and within_root(os.path.normcase(path), os.path.normcase(root))
+            for root in roots
+        ):
+            return path
+    return ""
 
 
 def mtime_seconds(path):
@@ -1380,11 +1398,12 @@ class Injector(object):
         progress = None
         ledger_dir = None
         lsum_sh = SCRIPT_DIR + "/ledger-summary.sh"
-        use_ledger = mode in ("autonomous", "gated") and is_file(lsum_sh)
+        use_ledger = mode in ("autonomous", "gated")
         if use_ledger:
-            ledger_dir = self.prepare_ledger_snapshot(plan, resolved, root_for_containment)
-            if ledger_dir is None:
-                raise Bail()
+            if is_file(lsum_sh) and not is_link(lsum_sh):
+                ledger_dir = self.prepare_ledger_snapshot(plan, resolved, root_for_containment)
+                if ledger_dir is None:
+                    raise Bail()
         else:
             progress = self.prepare_progress_snapshot(progress_file, root_for_containment)
             if progress is None:
@@ -1485,7 +1504,7 @@ class Injector(object):
             return None
         ok = False
         try:
-            with open(os.path.join(ledger_dir, "task_plan.md"), "wb") as handle:
+            with open(os.path.join(ledger_dir, "task_plan.md"), "xb") as handle:
                 handle.write(plan)
             count = 0
             try:
@@ -1528,20 +1547,25 @@ class Injector(object):
                 self.remove_tree(ledger_dir)
 
     def ledger_summary(self, lsum_sh, ledger_dir):
-        # The reference is a shell script running ledger-summary.sh in place;
-        # without a sh this twin cannot answer at all, so it must not answer
-        # with an empty ledger. The exception reaches main(), which reports
-        # "could not run" and lets the launcher fall back.
-        sh = shutil.which("sh")
+        """Keep the plan available if the optional summary is unavailable."""
+        unavailable = b"Ledger summary unavailable. Inspect the selected task manually.\n"
+        if ledger_dir is None:
+            return unavailable
+        ledger_dir = os.path.abspath(ledger_dir)
+        sh = ledger_shell(self.env)
         if not sh:
-            raise RuntimeError("ledger-summary.sh needs a POSIX sh")
-        result = subprocess.run(
-            [sh, lsum_sh, ledger_dir],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        return result.stdout or b""
+            return unavailable
+        try:
+            result = subprocess.run(
+                [sh, lsum_sh, ledger_dir], stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
+                timeout=15, cwd=ledger_dir,
+            )
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return unavailable
+        if result.returncode or not result.stdout.strip():
+            return unavailable
+        return result.stdout
 
     @staticmethod
     def remove_tree(path):
@@ -1742,12 +1766,184 @@ def hook_json(event_name, context):
     )
 
 
+def _private_windows_turn_directory(fd):
+    """Only trust the user's own directory and a restricted Windows DACL."""
+    import ctypes
+    import msvcrt
+
+    api = ctypes.windll.advapi32
+    kernel = ctypes.windll.kernel32
+    pointer = ctypes.c_void_p
+    ref = ctypes.byref
+    token, owner, acl, descriptor = pointer(), pointer(), pointer(), pointer()
+    try:
+        # TOKEN_QUERY, TokenUser. TOKEN_USER starts with the user's SID.
+        if not api.OpenProcessToken(pointer(-1), 8, ref(token)):
+            return False
+        user = ctypes.create_string_buffer(256)
+        size = ctypes.c_ulong()
+        if not api.GetTokenInformation(token, 1, user, len(user), ref(size)):
+            return False
+        # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION.
+        if api.GetSecurityInfo(pointer(msvcrt.get_osfhandle(fd)), 1, 5,
+                               ref(owner), None, ref(acl), None, ref(descriptor)):
+            return False
+        if not owner or not acl or not api.EqualSid(owner, pointer.from_buffer(user)):
+            return False
+        # Accept only simple allow entries for the owner, SYSTEM or admins.
+        # The ACL header's AceCount is at offset 4 and ACCESS_ALLOWED_ACE's
+        # SidStart at offset 8. Unknown ACE types disable this optional cache.
+        count = ctypes.c_ushort.from_address(acl.value + 4).value
+        ace = pointer()
+        for index in range(count):
+            if not api.GetAce(acl, index, ref(ace)) or ctypes.c_ubyte.from_address(ace.value).value:
+                return False
+            sid = pointer(ace.value + 8)
+            if not api.EqualSid(sid, owner) and not any(
+                api.IsWellKnownSid(sid, kind) for kind in (3, 22, 26, 71)
+            ):
+                return False
+        return True
+    finally:
+        if token:
+            kernel.CloseHandle(token)
+        if descriptor:
+            kernel.LocalFree(descriptor)
+
+
+def _open_turn_directory(base, create):
+    """Pin the private cache directory before inspecting or mutating a slot."""
+    if not os.path.isabs(base) or base.startswith(("//", "\\\\")):
+        raise ValueError("not a local cache")
+    if os.name == "nt" and not re.match(r"^[A-Za-z]:[\\/]", base):
+        raise ValueError("not a local drive")
+    if ".." in base.replace("\\", "/").split("/"):
+        raise ValueError("ambiguous cache base")
+    base = os.path.normpath(base)
+    # In the HOME fallback this is the supplied home itself. Do not create
+    # .cache through a link or a junction, even if the child is absent.
+    parent_info = os.lstat(os.path.dirname(base))
+    if (not stat.S_ISDIR(parent_info.st_mode)
+            or getattr(parent_info, "st_file_attributes", 0) & REPARSE):
+        raise ValueError("unsafe cache parent")
+    if create:
+        try:
+            os.mkdir(base, 0o700)
+        except FileExistsError:
+            pass
+    info = os.lstat(base)
+    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & REPARSE:
+        raise ValueError("unsafe cache base")
+    root = os.path.join(base, "pwf-turn")
+    if os.name == "posix":
+        if not NO_FOLLOW or not O_DIRECTORY:
+            raise ValueError("no safe directory open")
+        flags = os.O_RDONLY | NO_FOLLOW | O_DIRECTORY
+        parent = os.open(base, flags)
+        try:
+            opened = os.fstat(parent)
+            if (_identity(info) != _identity(opened) or opened.st_uid != os.getuid()
+                    or opened.st_mode & 0o022):
+                raise ValueError("unsafe cache base")
+            if create:
+                try:
+                    os.mkdir("pwf-turn", 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+            fd = os.open("pwf-turn", flags, dir_fd=parent)
+        finally:
+            os.close(parent)
+    elif os.name == "nt":
+        import _winapi
+        import msvcrt
+
+        root = os.path.join(os.path.realpath(base), "pwf-turn")
+        if create:
+            try:
+                os.mkdir(root, 0o700)
+            except FileExistsError:
+                pass
+        # OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, no
+        # FILE_SHARE_DELETE. Hold the directory open through claim or clear.
+        handle = _winapi.CreateFile(root, 0x20080, 3, 0, 3, 0x02200000, 0)
+        try:
+            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+        except OSError:
+            _winapi.CloseHandle(handle)
+            raise
+    else:
+        raise ValueError("unsupported marker platform")
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & REPARSE:
+            raise ValueError("unsafe marker directory")
+        if os.name == "posix":
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                raise ValueError("unsafe marker permissions")
+            # Older versions created 0755 under a typical umask. Tighten only
+            # an owned, non-shared directory via its verified descriptor.
+            if stat.S_IMODE(info.st_mode) in (0o750, 0o755):
+                os.fchmod(fd, 0o700)
+            if stat.S_IMODE(os.fstat(fd).st_mode) != 0o700:
+                raise ValueError("marker directory is not private")
+        elif (_descriptor_final_path(fd) != _normalized_windows_final(root)
+              or not _private_windows_turn_directory(fd)):
+            raise ValueError("unsafe marker directory")
+        return fd, root
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def turn_marker_seen(action, env, spelled, fs):
+    """Only a private, empty marker can silence a reminder. Never open an
+    existing slot for writing. The supplied plan path only feeds the hash.
+    """
+    if action not in ("claim", "clear") or env.get("PLANNING_DISABLED") == "1":
+        return False
+    base = env.get("XDG_CACHE_HOME") or ""
+    if not base:
+        home = env.get("HOME") or ""
+        if not home:
+            return False
+        base = os.path.join(home, ".cache")
+    directory = None
+    try:
+        source = marker_source(fs, spelled) + "|" + env.get("PWF_SESSION_ID", "")
+        key = hashlib.sha256(source.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+        directory, root = _open_turn_directory(base, action == "claim")
+        slot = key if os.name == "posix" else os.path.join(root, key)
+        options = {"dir_fd": directory} if os.name == "posix" else {}
+        if action == "claim":
+            try:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | NO_FOLLOW | BINARY
+                fd = os.open(slot, flags, 0o600, **options)
+            except FileExistsError:
+                pass
+            else:
+                os.close(fd)
+                return False
+        info = os.lstat(slot, **options)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size
+                or getattr(info, "st_file_attributes", 0) & REPARSE
+                or (os.name == "posix" and (info.st_uid != os.getuid() or info.st_mode & 0o077))):
+            return False
+        if action == "clear":
+            os.unlink(slot, **options)
+            return False
+        return True
+    except (OSError, ValueError, ImportError, AttributeError, NotImplementedError):
+        return False
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
 class ClaudeDispatcher(object):
     def __init__(self, env=None):
         self.env = os.environ if env is None else env
         self.inject_sh = SCRIPT_DIR + "/inject-plan.sh"
         self.resolver_sh = SCRIPT_DIR + "/resolve-plan-dir.sh"
-        self.catchup_py = SCRIPT_DIR + "/session-catchup.py"
 
     def active_plan_dir(self):
         """(spelled, filesystem) plan directory as active_plan_dir() in the shell."""
@@ -1770,28 +1966,12 @@ class ClaudeDispatcher(object):
             return (".", ".")
         return ("", "")
 
-    def turn_marker_path(self, spelled_plan, fs):
-        root = cache_dir("pwf-turn")
-        try:
-            os.makedirs(root, exist_ok=True)
-        except OSError:
-            return ""
-        key_src = marker_source(fs, spelled_plan)
-        key_src += "|" + self.env.get("PWF_SESSION_ID", "")
-        key = hashlib.sha256(key_src.encode("utf-8", "surrogateescape")).hexdigest()[:16]
-        return root + "/" + key
-
     def clear_turn_marker(self):
+        if inject("validate", self.env).strip() != b"PWF_PLAN_ACCEPTED_V1":
+            return
         spelled, fs = self.active_plan_dir()
-        if not spelled:
-            return
-        marker = self.turn_marker_path(spelled, fs)
-        if not marker:
-            return
-        try:
-            os.remove(marker)
-        except OSError:
-            pass
+        if spelled:
+            turn_marker_seen("clear", self.env, spelled, fs)
 
     def context_output(self, context):
         if not is_file(self.inject_sh):
@@ -1807,18 +1987,13 @@ class ClaudeDispatcher(object):
     def post_tool_nudge(self):
         if not is_file(self.resolver_sh):
             return b""
+        if inject("validate", self.env).strip() != b"PWF_PLAN_ACCEPTED_V1":
+            return b""
         spelled, fs = self.active_plan_dir()
         if not spelled or not is_file(fs + "/task_plan.md"):
             return b""
-        marker = self.turn_marker_path(spelled, fs)
-        if marker:
-            if os.path.exists(marker):
-                return b""
-            try:
-                with open(marker, "wb"):
-                    pass
-            except OSError:
-                pass
+        if turn_marker_seen("claim", self.env, spelled, fs):
+            return b""
         return hook_json("PostToolUse", NUDGE.encode("utf-8"))
 
     def session_start(self):
@@ -1827,26 +2002,8 @@ class ClaudeDispatcher(object):
         spelled, fs = self.active_plan_dir()
         if not spelled or not is_file(fs + "/task_plan.md"):
             return b""
-        catchup = b""
-        if is_file(self.catchup_py):
-            try:
-                result = subprocess.run(
-                    [sys.executable, "-I", self.catchup_py, "--no-history", shell_pwd()],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    check=False,
-                )
-                if result.returncode == 0:
-                    catchup = (result.stdout or b"").rstrip(b"\n")
-            except (OSError, ValueError):
-                catchup = b""
-        context = inject("userprompt", self.env).rstrip(b"\n")
-        if catchup and context:
-            output = catchup + b"\n" + context
-        elif catchup:
-            output = catchup
-        else:
-            output = context
+        # Automatic recovery needs only the selected planning files.
+        output = inject("userprompt", self.env).rstrip(b"\n")
         if not output:
             return b""
         return hook_json("SessionStart", output)
@@ -1898,6 +2055,10 @@ def main(argv):
     if argv and argv[0] == "--hook-identity":
         env = hook_identity(sys.stdin.read(), os.environ)
         print("|".join(env.get(name, "") for name in ("PWF_SESSION_ID", "PWF_PRETOOL_AGENT", "PWF_PRETOOL_PROMPT")))
+        return 0
+    if argv and argv[0] == "--turn-marker":
+        if len(argv) == 3 and turn_marker_seen(argv[1], os.environ, argv[2], argv[2]):
+            sys.stdout.buffer.write(b"seen")
         return 0
     if argv and argv[0] == "--pretool-cache":
         action = argv[1]

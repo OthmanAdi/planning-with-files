@@ -120,29 +120,6 @@ select_python() {
     return 1
 }
 
-PWF_PYTHON=""
-select_python_into_var() {
-    # Assign without a subshell: the walk above is the only work this costs.
-    _spv_out="$(select_python 2>/dev/null)" || _spv_out=""
-    PWF_PYTHON="$_spv_out"
-}
-select_python_into_var
-
-# Preserve stdin for identity parsing after the early isolation gate.
-_TOOL_PAYLOAD_CAPTURED=0
-_TOOL_PAYLOAD=""
-if [ "${PWF_SKIP_SUBAGENTS:-}" = "1" ]; then
-    case "$EVENT" in
-        pretool|posttool)
-            _TOOL_PAYLOAD="$(cat 2>/dev/null)" || exit 0
-            _TOOL_PAYLOAD_CAPTURED=1
-            [ -n "$PWF_PYTHON" ] && [ -f "$FAST_PATH" ] || exit 0
-            _main_agent=$(printf '%s' "$_TOOL_PAYLOAD" | "$PWF_PYTHON" -I -B "$FAST_PATH" --hook-main-agent 2>/dev/null) || exit 0
-            [ "$_main_agent" = "main" ] || exit 0
-            ;;
-    esac
-fi
-
 # Run the injector for one context. scripts/inject-plan.py is a byte-identical
 # twin of inject-plan.sh in one interpreter process (about 130 forks fewer per
 # event; see the header of hooks/claude-hook.sh). It exits 0 only when its
@@ -163,17 +140,16 @@ run_inject() {
     sh "$INJECT_PLAN" "--context=$1" 2>/dev/null
 }
 
-# Keep the injector's established no-probe boundary.  The preflight token is
-# emitted only after a plan exists as a regular contained file, but before
-# session admission needs stdin identity.  Rejected paths must not make this
-# wrapper execute any interpreter, so the preflight and the refusal notices
-# stay on the shell chain; the twin runs only once the plan is accepted.
-_preflight="$(sh "$INJECT_PLAN" --context=preflight 2>/dev/null)" || exit 0
+# Require a regular, contained plan before tool hooks select a Python helper.
+# Preflight has no use for the host payload. Reserve stdin for classification
+# and session admission, even if the shell injector needs a path helper.
+_preflight="$(sh "$INJECT_PLAN" --context=preflight </dev/null 2>/dev/null)" || exit 0
 if [ "$_preflight" != "PWF_PLAN_ELIGIBLE_V1" ]; then
     # No project data is read by this recovery-only operation. A pre-existing
     # cache may describe context lost while the plan was temporarily absent.
     # Missing helper/interpreter preserves the dependency-free refusal path.
-    if [ "$_pretool_recovery" = 1 ] && [ -n "$PWF_PYTHON" ] && [ -f "$FAST_PATH" ]; then
+    if [ "$_pretool_recovery" = 1 ] && [ -f "$FAST_PATH" ] \
+        && PWF_PYTHON="$(select_python 2>/dev/null)" && [ -n "$PWF_PYTHON" ]; then
         _recovery_identity=$("$PWF_PYTHON" -I -B "$FAST_PATH" --hook-identity 2>/dev/null) || _recovery_identity=""
         case "$_recovery_identity" in
             *"|"*"|"*)
@@ -191,6 +167,25 @@ if [ "$_preflight" != "PWF_PLAN_ELIGIBLE_V1" ]; then
     esac
     exit 0
 fi
+
+PWF_PYTHON="$(select_python 2>/dev/null)" || PWF_PYTHON=""
+
+# Classify the raw payload before parsing identity or touching turn caches.
+# Main sessions still need the same stdin frame for session admission.
+_TOOL_PAYLOAD_CAPTURED=0
+_TOOL_PAYLOAD=""
+if [ "${PWF_SKIP_SUBAGENTS:-}" = "1" ]; then
+    case "$EVENT" in
+        pretool|posttool)
+            _TOOL_PAYLOAD="$(cat 2>/dev/null)" || exit 0
+            _TOOL_PAYLOAD_CAPTURED=1
+            [ -n "$PWF_PYTHON" ] && [ -f "$FAST_PATH" ] || exit 0
+            _main_agent=$(printf '%s' "$_TOOL_PAYLOAD" | "$PWF_PYTHON" -I -B "$FAST_PATH" --hook-main-agent 2>/dev/null) || exit 0
+            [ "$_main_agent" = "main" ] || exit 0
+            ;;
+    esac
+fi
+
 PARSED_IDENTITY=""
 HOOK_PAYLOAD=""
 if [ "$EVENT" = "stop" ]; then

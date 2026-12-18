@@ -50,6 +50,7 @@ class LedgerTestBase(unittest.TestCase):
         )
         self.env = os.environ.copy()
         self.env.pop("PLAN_ID", None)
+        self.env.pop("PWF_PLAN_ROOT", None)
 
     def tearDown(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -162,8 +163,8 @@ class LedgerSummaryTests(LedgerTestBase):
         self.append("progress", "x", "--agent", "main")
         result = self.summary()
         self.assertIn("phases: 0/2 complete", result.stdout)
-        self.assertIn("Phase 1: Build", result.stdout)
-        self.assertIn("agent main:", result.stdout)
+        self.assertIn("in_progress: 1", result.stdout)
+        self.assertIn("agent 1: progress", result.stdout)
 
 
 class LedgerSummaryPlanDirArgTests(LedgerTestBase):
@@ -194,10 +195,10 @@ class LedgerSummaryPlanDirArgTests(LedgerTestBase):
         result = self.summary(".planning/q")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("phases: 2/3 complete", result.stdout)
-        self.assertIn("Phase 3: C", result.stdout)
-        self.assertIn("agent qagent: q_evt", result.stdout)
+        self.assertIn("in_progress: 3", result.stdout)
+        self.assertIn("agent 1: none", result.stdout)
         self.assertNotIn("phases: 0/2 complete", result.stdout)
-        self.assertNotIn("agent main:", result.stdout)
+        self.assertNotIn("agent 1: progress", result.stdout)
 
     def test_arg_naming_missing_dir_is_unavailable_not_zero_zero(self) -> None:
         # The caller named a plan dir; if it is gone we must not report some
@@ -214,7 +215,7 @@ class LedgerSummaryPlanDirArgTests(LedgerTestBase):
         result = self.summary()
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("phases: 0/2 complete", result.stdout)
-        self.assertIn("Phase 1: Build", result.stdout)
+        self.assertIn("in_progress: 1", result.stdout)
 
 
 class LedgerSummaryDegradationTests(LedgerTestBase):
@@ -269,7 +270,7 @@ class LedgerSummaryDegradationTests(LedgerTestBase):
         result = self._run_script(orphan, ".planning/p")
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("phases: 0/2 complete", result.stdout)
-        self.assertIn("Phase 1: Build", result.stdout)
+        self.assertIn("in_progress: 1", result.stdout)
         self.assertNotIn("unavailable", result.stdout)
 
 

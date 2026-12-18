@@ -416,8 +416,9 @@ class InjectorParityTests(ParityCase):
         write(self.project / "ledger-reviewer.jsonl", '{"tick":1,"event":"review"}\n')
         out = self.assert_parity(expect={"userprompt": "=== RUN LEDGER ==="})
         self.assertIn(b"entries: 3", out["userprompt"])
-        self.assertIn(b"agent reviewer: review", out["userprompt"])
-        self.assertIn(b"agent worker: phase_complete", out["userprompt"])
+        self.assertIn(b"agent 1: none", out["userprompt"])
+        self.assertNotIn(b"agent reviewer:", out["userprompt"])
+        self.assertIn(b"agent 2: phase_complete", out["userprompt"])
         self.assertEqual(b"", out["pretool"])
         write(self.project / ".mode", "autonomous gate\n")
         self.assert_parity(expect={"userprompt": "phases: 1/3 complete"})
@@ -663,7 +664,7 @@ class DispatcherParityTests(ParityCase):
         self.assertIn(b"Ambiguous plan", out["user-prompt-submit"])
         self.assertEqual(b"", out["pre-tool-use"])
         self.assertEqual(b"", out["pre-compact"])
-        self.assertIn(b"Update progress.md", out["post-tool-use"])
+        self.assertEqual(b"", out["post-tool-use"])
 
     def test_broken_cache_root_behaves_identically(self):
         self.legacy_root()

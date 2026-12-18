@@ -28,8 +28,8 @@
 #   === RUN LEDGER ===
 #   entries: <N>
 #   phases: <complete>/<total> complete
-#   in_progress: <phase heading or none>
-#   agent <name>: <last event type>
+#   in_progress: <first active phase ordinal or none>
+#   agent <ledger ordinal>: <last known event type or none>
 #   ...
 #   ==================
 #
@@ -66,7 +66,16 @@ if [ -n "${ARG_DIR}" ]; then
     [ -d "${ARG_DIR}" ] || emit_unavailable "plan dir argument does not exist"
     PLAN_DIR="${ARG_DIR}"
 elif [ -f "${RESOLVER}" ]; then
-    PLAN_DIR="$(sh "${RESOLVER}" 2>/dev/null)"
+    # Refuse linked selectors before the resolver can read through them.
+    case "${PWF_PLAN_ROOT:-}" in
+        \\\\*|//*) emit_unavailable "invalid project root" ;;
+    esac
+    root="${PWF_PLAN_ROOT:-.}"
+    [ ! -L "${root%/}" ] && [ ! -L "$root/.planning" ] || emit_unavailable "linked plan root"
+    if [ -z "${PLAN_ID:-}" ] && [ -L "$root/.planning/.active_plan" ]; then
+        emit_unavailable "linked plan selector"
+    fi
+    PLAN_DIR="$(sh "${RESOLVER}" --include-pinned-root 2>/dev/null)" || emit_unavailable "plan resolution failed"
     if [ -z "${PLAN_DIR}" ] || [ ! -d "${PLAN_DIR}" ]; then
         # Explicit selectors are bindings, not hints (issue #237). A rejected
         # PLAN_ID or PWF_PLAN_ROOT must not fall back to the cwd: this summary
@@ -77,24 +86,20 @@ elif [ -f "${RESOLVER}" ]; then
         if [ -n "${PLAN_ID:-}" ] || [ -n "${PWF_PLAN_ROOT:-}" ]; then
             emit_unavailable "explicit PLAN_ID or PWF_PLAN_ROOT did not resolve"
         fi
+        if [ -e "$root/.planning/.active_plan" ] ||
+           [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
+            emit_unavailable "unresolved plan selection"
+        fi
         PLAN_DIR="."
     fi
 else
     emit_unavailable "resolve-plan-dir.sh missing and no plan dir argument"
 fi
 
-if [ "${PLAN_DIR}" = "." ]; then
-    PLAN_FILE="./task_plan.md"
-else
-    PLAN_FILE="${PLAN_DIR}/task_plan.md"
-fi
+[ ! -L "${PLAN_DIR%/}" ] || emit_unavailable "linked plan directory"
+PLAN_FILE="${PLAN_DIR}/task_plan.md"
+[ ! -L "$PLAN_FILE" ] && [ -f "$PLAN_FILE" ] || emit_unavailable "missing or linked plan file"
 
-TOTAL=0
-COMPLETE=0
-IN_PROGRESS=0
-IN_PROGRESS_HEADING="none"
-UNKNOWN=0
-if [ -f "$PLAN_FILE" ]; then
 # Count native statuses inside real phases, excluding fenced examples (#377).
 PLAN_COUNTS=$(LC_ALL=C awk '
         function finish_phase() {
@@ -106,7 +111,7 @@ PLAN_COUNTS=$(LC_ALL=C awk '
                 }
                 if (has_active_status) {
                     counts["in_progress"]++
-                    if (active_heading == "") active_heading = heading
+                    if (!active_phase) active_phase = total
                 }
             }
             in_phase = 0; status_count = 0; phase_status = ""; has_active_status = 0; has_open_task = 0
@@ -219,7 +224,7 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         { $0 = visible_line }
         /^ ? ? ?### Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
         /^ ? ? ?### Phase([ \t]|$)/ {
-            finish_phase(); total++; in_phase = 1; heading = $0
+            finish_phase(); total++; in_phase = 1
         }
         !/^ ? ? ?### Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
         in_phase {
@@ -228,23 +233,41 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         }
         END {
             finish_phase()
-            printf "%d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), active_heading
+            printf "%d %d %d %d\n", total, counts["complete"], active_phase, (fence != "" || malformed_heading)
         }
-    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1"
-read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN <<EOF
+    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 1"
+read -r TOTAL COMPLETE ACTIVE_PHASE UNKNOWN <<EOF
 $PLAN_COUNTS
 EOF
-    _active_heading=$(printf '%s\n' "$PLAN_COUNTS" | sed -n '2p')
-    [ -z "$_active_heading" ] || IN_PROGRESS_HEADING="$_active_heading"
-fi
+[ "$ACTIVE_PHASE" != 0 ] || ACTIVE_PHASE=none
 
-# --- Ledger stats: total entries + last event type per agent ---
+# Assign ordinals in bytewise filename order, including empty ledgers. Only
+# the append helper's six event literals may cross the summary boundary.
+LC_ALL=C
+export LC_ALL
 TOTAL_ENTRIES=0
+set --
 for f in "${PLAN_DIR}"/ledger-*.jsonl; do
+    [ ! -L "$f" ] || emit_unavailable "linked ledger"
     [ -f "${f}" ] || continue
-    n=$(grep -c '"tick"' "${f}" 2>/dev/null || true)
-    : "${n:=0}"
+    stats=$(awk '
+        /"tick"/ { ticks++ }
+        { last = $0 }
+        END {
+            event = "none"
+            if (match(last, /"event"[[:space:]]*:[[:space:]]*"(progress|phase_complete|error|gate_block|attest|note)"/)) {
+                event = substr(last, RSTART, RLENGTH)
+                sub(/^"event"[[:space:]]*:[[:space:]]*"/, "", event)
+                sub(/"$/, "", event)
+            }
+            printf "%d %s\n", ticks, event
+        }
+    ' 2>/dev/null < "$f") || emit_unavailable "ledger read error"
+    read -r n event <<EOF
+$stats
+EOF
     TOTAL_ENTRIES=$((TOTAL_ENTRIES + n))
+    set -- "$@" "$event"
 done
 
 printf '=== RUN LEDGER ===\n'
@@ -254,19 +277,12 @@ if [ "$UNKNOWN" -ne 0 ]; then
 else
     printf 'phases: %s/%s complete\n' "${COMPLETE}" "${TOTAL}"
 fi
-printf 'in_progress: %s\n' "${IN_PROGRESS_HEADING}"
+printf 'in_progress: %s\n' "$ACTIVE_PHASE"
 
-# Per-agent last event type. Agent name comes from the filename
-# (ledger-<agent>.jsonl); the last event is parsed from the final line.
-for f in "${PLAN_DIR}"/ledger-*.jsonl; do
-    [ -f "${f}" ] || continue
-    base="$(basename "${f}")"
-    agent="${base#ledger-}"
-    agent="${agent%.jsonl}"
-    last_line="$(tail -n 1 "${f}" 2>/dev/null)"
-    last_event="$(printf '%s' "${last_line}" | sed -n 's/.*"event"[[:space:]]*:[[:space:]]*"\([A-Za-z_]*\)".*/\1/p')"
-    [ -z "${last_event}" ] && last_event="none"
-    printf 'agent %s: %s\n' "${agent}" "${last_event}"
+agent=0
+for event do
+    agent=$((agent + 1))
+    printf 'agent %d: %s\n' "$agent" "$event"
 done
 
 printf '==================\n'

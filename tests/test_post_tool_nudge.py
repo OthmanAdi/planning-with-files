@@ -29,6 +29,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -66,6 +67,7 @@ class PostToolNudgeTests(unittest.TestCase):
             env.pop(key, None)
         env["XDG_CACHE_HOME"] = str(self.cache)
         env["CLAUDE_PLUGIN_ROOT"] = str(REPO_ROOT)
+        env["PWF_TRUSTED_PYTHON"] = sys.executable
         env.update(extra)
         return env
 
@@ -73,15 +75,20 @@ class PostToolNudgeTests(unittest.TestCase):
         return subprocess.run(
             ["sh", str(CLAUDE_HOOK), event],
             cwd=str(self.root), env=self._env(**extra),
-            capture_output=True, text=True, timeout=180,
+            input="", capture_output=True, text=True, timeout=180, check=True,
         ).stdout
 
     def _codex(self, script: str, **extra: str) -> str:
         return subprocess.run(
             ["sh", str(CODEX_HOOKS / script)],
             cwd=str(self.root), env=self._env(**extra),
-            capture_output=True, text=True, timeout=180,
+            input="", capture_output=True, text=True, timeout=180, check=True,
         ).stdout
+
+    def _event(self, route: str, name: str) -> str:
+        if route == "codex":
+            return self._codex(name + ".sh", PWF_SESSION_ID="alpha")
+        return self._claude(name, PWF_SESSION_ID="alpha", PWF_FAST_PATH=route)
 
     # --- defect 1: the field ------------------------------------------------
 
@@ -129,11 +136,8 @@ class PostToolNudgeTests(unittest.TestCase):
     def test_codex_rearm_and_throttle_agree_on_one_marker_slot(self):
         """The failure this catches is silent.
 
-        post-tool-use.sh and user-prompt-submit.sh derive the marker key
-        independently, and the second resolves a PWF_PLAN_ROOT pin while the
-        first does not. If the two spellings diverged, the marker would never
-        be cleared and the nudge would degrade to once per SESSION with no
-        error anywhere.
+        PostToolUse and UserPromptSubmit must agree on the effective plan
+        path. Otherwise a reminder would fire only once per session.
 
         Agreement is proven by deletion: the re-arm must remove the exact file
         the throttle wrote. A leftover slot means it deleted a different key
@@ -151,6 +155,36 @@ class PostToolNudgeTests(unittest.TestCase):
         self.assertIn(NUDGE, self._claude("post-tool-use", PWF_SESSION_ID="alpha"))
         self.assertEqual("", self._claude("post-tool-use", PWF_SESSION_ID="alpha").strip())
         self.assertIn(NUDGE, self._claude("post-tool-use", PWF_SESSION_ID="beta"))
+
+    def test_unattached_session_cannot_claim_or_clear_a_turn(self):
+        sessions = self.root / ".planning" / "sessions"
+        sessions.mkdir(parents=True)
+        for route in ("1", "0", "codex"):
+            with self.subTest(route=route):
+                self.assertEqual("", self._event(route, "post-tool-use").strip())
+                self.assertEqual([], list((self.cache / "pwf-turn").glob("*")))
+                attachment = sessions / "alpha.attached"
+                attachment.touch()
+                self.assertIn(NUDGE, self._event(route, "post-tool-use"))
+                marker, = (self.cache / "pwf-turn").glob("*")
+                attachment.unlink()
+                self._event(route, "user-prompt-submit")
+                self.assertTrue(marker.exists())
+                attachment.touch()
+                self._event(route, "user-prompt-submit")
+                self.assertFalse(marker.exists())
+                attachment.unlink()
+
+    def test_unsafe_cache_slot_is_neither_used_nor_cleared(self):
+        for route in ("1", "0", "codex"):
+            with self.subTest(route=route):
+                self.assertIn(NUDGE, self._event(route, "post-tool-use"))
+                marker, = (self.cache / "pwf-turn").glob("*")
+                marker.write_bytes(b"non-marker data")
+                self.assertIn(NUDGE, self._event(route, "post-tool-use"))
+                self._event(route, "user-prompt-submit")
+                self.assertEqual(b"non-marker data", marker.read_bytes())
+                marker.unlink()
 
     def test_a_broken_cache_root_skips_the_throttle_not_the_nudge(self):
         """Fail toward the reminder, never toward silence."""
