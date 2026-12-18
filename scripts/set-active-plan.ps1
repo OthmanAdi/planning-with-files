@@ -420,13 +420,14 @@ function Test-RealDirectory {
         ([string]$item.LinkType) -notin @('SymbolicLink', 'Junction') -and (Test-WithinRoot $Path))
 }
 
-# A plan that may move: a real contained directory with a regular task_plan.md.
+# Listing and moving require a contained directory and a regular, contained file.
 function Test-RealPlanDirectory {
     param([string]$Path)
     if (-not (Test-RealDirectory $Path)) { return $false }
     $planItem = Get-Item -LiteralPath (Join-Path $Path 'task_plan.md') -Force -ErrorAction SilentlyContinue
     return [bool]($planItem -and -not $planItem.PSIsContainer -and
-        ([string]$planItem.LinkType) -notin @('SymbolicLink', 'Junction'))
+        ([string]$planItem.LinkType) -notin @('SymbolicLink', 'Junction') -and
+        (Test-WithinRoot $planItem.FullName))
 }
 
 # A plan ID must match its directory entry exactly. NTFS and default APFS
@@ -621,11 +622,8 @@ function Show-PlanList {
     Write-Output "[active] marks the shared .active_plan pointer; listing does not bind this session."
     $found = $false
     foreach ($plan in (Get-ChildItem -LiteralPath $PlanRoot -Directory -Force -ErrorAction SilentlyContinue | Sort-Object Name)) {
-        # A linked plan directory is never a plan (#270): no resolver selects it.
-        if (([string]$plan.LinkType) -in @('SymbolicLink', 'Junction')) { continue }
-        if (-not (Test-ValidSlug $plan.Name) -or -not (Test-WithinRoot $plan.FullName)) { continue }
+        if (-not (Test-ValidSlug $plan.Name) -or -not (Test-RealPlanDirectory $plan.FullName)) { continue }
         $planFile = Join-Path $plan.FullName "task_plan.md"
-        if (-not (Test-Path -LiteralPath $planFile -PathType Leaf) -or -not (Test-WithinRoot $planFile)) { continue }
         try { $status = Get-PhaseStatus $planFile } catch { continue }
         $marker = ""
         if ($plan.Name -ceq $active) { $marker = " [active]" }

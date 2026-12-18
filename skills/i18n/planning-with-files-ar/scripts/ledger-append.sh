@@ -44,29 +44,6 @@ usage() {
     printf "  event one of: %s\n" "${VALID_EVENTS}" >&2
 }
 
-resolve_plan_dir() {
-    plan_dir=""
-    if [ -f "${RESOLVER}" ]; then
-        plan_dir="$(sh "${RESOLVER}" 2>/dev/null)"
-        if [ -z "${plan_dir}" ] && [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
-            return 1
-        fi
-    fi
-    if [ -n "${plan_dir}" ] && [ -d "${plan_dir}" ]; then
-        printf "%s\n" "${plan_dir}"
-        return 0
-    fi
-    # Explicit selectors are bindings, not hints (issue #237). This script
-    # WRITES ledger rows into the plan dir it picks, so a legacy cwd fallback
-    # after a rejected selector files another plan's run history.
-    if [ -n "${PLAN_ID:-}" ] || [ -n "${PWF_PLAN_ROOT:-}" ]; then
-        return 1
-    fi
-    # Legacy single-file mode: ledger lives beside ./task_plan.md at root.
-    printf "%s\n" "."
-    return 0
-}
-
 # Sanitize agent name to [A-Za-z0-9_-]; empty result falls back to "main".
 sanitize_agent() {
     raw="$1"
@@ -205,22 +182,6 @@ max_tick_in_dir() {
     printf '%s' "${max}"
 }
 
-iso_utc() {
-    # ISO8601 UTC, second precision. GNU/BSD date both honor -u; fall back to
-    # python, then a fixed epoch-zero marker that still parses as ISO8601.
-    out="$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
-    if [ -n "${out}" ]; then printf '%s' "${out}"; return 0; fi
-    if command -v python3 >/dev/null 2>&1; then
-        out="$(python3 -c "import datetime;print(datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'))" 2>/dev/null)"
-        if [ -n "${out}" ]; then printf '%s' "${out}"; return 0; fi
-    fi
-    if command -v python >/dev/null 2>&1; then
-        out="$(python -c "import datetime;print(datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ'))" 2>/dev/null)"
-        if [ -n "${out}" ]; then printf '%s' "${out}"; return 0; fi
-    fi
-    printf '1970-01-01T00:00:00Z'
-}
-
 EVENT="${1:-}"
 case "${EVENT}" in
     -h|--help|"")
@@ -283,10 +244,11 @@ AGENT="$(sanitize_agent "${AGENT}")"
 SUMMARY="$(printf '%s' "${SUMMARY}" | cut -c1-200)"
 SUMMARY="$(utf8_trim_incomplete "${SUMMARY}")"
 
-PLAN_DIR="$(resolve_plan_dir)" || {
+PLAN_DIR="$(sh "$RESOLVER" --writer=ledger-append)" || PLAN_DIR=""
+if [ -z "$PLAN_DIR" ]; then
     printf "[ledger-append] Plan selection was ambiguous or the selected plan could not be found. Set PLAN_ID or PWF_PLAN_ROOT to select a valid plan. Nothing was written.\n" >&2
     exit 1
-}
+fi
 LEDGER_FILE="${PLAN_DIR}/ledger-${AGENT}.jsonl"
 LOCK_FILE="${PLAN_DIR}/.ledger_lock"
 
@@ -459,7 +421,38 @@ PWF_LEDGER_PY
         ;;
 esac
 
-TS="$(iso_utc)"
+# Git Bash normally has no flock. Delegate to the adjacent native writer
+# so shell and PowerShell callers acquire the same exclusive lock. Pass all
+# data through the environment, never by interpolating text into a command.
+if ! command -v flock >/dev/null 2>&1; then
+    cygpath=/usr/bin/cygpath.exe
+    native_shell="$("$cygpath" -u "${SYSTEMROOT:-C:\\Windows}")/System32/WindowsPowerShell/v1.0/powershell.exe"
+    native_writer="$("$cygpath" -aw "$SCRIPT_DIR/ledger-append.ps1")" || exit 1
+    if [ -n "${PWF_PLAN_ROOT:-}" ]; then
+        PWF_PLAN_ROOT="$("$cygpath" -aw "$PWF_PLAN_ROOT")" || exit 1
+        export PWF_PLAN_ROOT
+    fi
+    MSYS2_ENV_CONV_EXCL='PWF_LEDGER_' PWF_LEDGER_WRITER="$native_writer" \
+    PWF_LEDGER_AGENT="$AGENT" PWF_LEDGER_EVENT="$EVENT" PWF_LEDGER_PHASE="$PHASE" \
+    PWF_LEDGER_SUMMARY="$SUMMARY" PWF_LEDGER_FILES="$FILES_CSV" \
+        "$native_shell" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '
+            $ErrorActionPreference = "Stop"
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            & $env:PWF_LEDGER_WRITER -Event $env:PWF_LEDGER_EVENT -Summary $env:PWF_LEDGER_SUMMARY -Agent $env:PWF_LEDGER_AGENT -Phase $env:PWF_LEDGER_PHASE -Files $env:PWF_LEDGER_FILES
+            exit $LASTEXITCODE
+        '
+    exit $?
+fi
+
+# On Windows hosts with flock, verify regular single-link destinations
+# before the shell opens the lock or scans any existing ledger.
+safe_ledger_file() {
+    [ ! -L "$1" ] && { [ ! -e "$1" ] || {
+        [ -f "$1" ] && [ "$(/usr/bin/stat -c '%h' "$1" 2>/dev/null)" = 1 ]
+    }; }
+}
+safe_ledger_file "$LOCK_FILE" || exit 1
+TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)" || exit 1
 
 # Build the files JSON array from the comma-separated list.
 FILES_JSON="[]"
@@ -488,9 +481,11 @@ fi
 SUMMARY_ESC="$(json_escape "${SUMMARY}")"
 PHASE_ESC="$(json_escape "${PHASE}")"
 
-# Append under an advisory flock when available. The single printf write keeps
-# the line atomic-enough on platforms without flock (line-buffered, <4KB).
+# Only hosts with flock reach this compatibility path.
 append_line() {
+    for target in "$LEDGER_FILE" "$PLAN_DIR"/ledger-*.jsonl; do
+        safe_ledger_file "$target" || return 1
+    done
     tick="$(max_tick_in_dir "${PLAN_DIR}")"
     tick=$((tick + 1))
     printf '{"tick":%s,"ts":"%s","agent":"%s","phase":"%s","event":"%s","summary":"%s","files":%s}\n' \
@@ -499,26 +494,17 @@ append_line() {
     printf '%s' "${tick}"
 }
 
-if command -v flock >/dev/null 2>&1; then
-    # Compute tick AND write while holding the lock so concurrent appenders do
-    # not pick the same tick number. The subshell scopes fd 9 to the lock.
-    written_tick="$(
-        (
-            flock -w 5 9 || exit 1
-            append_line
-        ) 9>>"${LOCK_FILE}" 2>/dev/null
-    )" || {
-        printf '[ledger] Could not lock the ledger or append the entry.\n' >&2
-        exit 1
-    }
-    # Do not unlink a lock inode while another writer may hold it.
-else
-    written_tick="$(append_line)" || {
-        printf '[ledger] Could not append the entry.\n' >&2
-        exit 1
-    }
-fi
-
+# Compute tick AND write while holding the lock so concurrent appenders do
+# not pick the same tick number. The subshell scopes fd 9 to the lock.
+written_tick="$(
+    (
+        flock -w 5 9 || exit 1
+        append_line
+    ) 9>>"${LOCK_FILE}" 2>/dev/null
+)" || {
+    printf '[ledger] Could not lock the ledger or append the entry.\n' >&2
+    exit 1
+}
 printf "[ledger] tick %s -> %s (event=%s agent=%s)\n" \
     "${written_tick:-?}" "${LEDGER_FILE}" "${EVENT}" "${AGENT}"
 exit 0

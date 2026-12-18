@@ -129,48 +129,12 @@ function Test-PlanExample([string]$Line, $Scan) {
     return $false
 }
 
-function Resolve-PlanFile {
-    $planRoot = Join-Path (Get-Location) ".planning"
-
-    # A set PLAN_ID is a BINDING, not a hint (issue #237). A selector that
-    # names no plan directory stops resolution instead of falling through to
-    # .active_plan and newest-by-mtime: this script reports phase state, and
-    # answering a mistyped pin with a DIFFERENT plan's phases is the same
-    # wrong-plan harm that let a typo attest the wrong file.
-    if ($env:PLAN_ID) {
-        $candidate = Join-Path $planRoot $env:PLAN_ID
-        $planFile  = Join-Path $candidate "task_plan.md"
-        if (Test-Path -LiteralPath $planFile) { return (Resolve-Path -LiteralPath $planFile).Path }
-        return $null
+function Assert-LockDirectory([string]$Path) {
+    $entry = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($entry -and (-not $entry.PSIsContainer -or $entry.LinkType)) {
+        throw 'Refusing a redirected or invalid phase lock directory.'
     }
-
-    $activePointer = Join-Path $planRoot ".active_plan"
-    if (Test-Path -LiteralPath $activePointer) {
-        $planId = "$(Get-Content -LiteralPath $activePointer -Raw -ErrorAction SilentlyContinue)".Trim()
-        if ($planId) {
-            $candidate = Join-Path $planRoot $planId
-            $planFile  = Join-Path $candidate "task_plan.md"
-            if (Test-Path -LiteralPath $planFile) { return (Resolve-Path -LiteralPath $planFile).Path }
-        }
-    }
-
-    if (Test-Path -LiteralPath $planRoot -PathType Container) {
-        $newest = Get-ChildItem -LiteralPath $planRoot -Directory -ErrorAction SilentlyContinue |
-            Where-Object { -not $_.Name.StartsWith(".") } |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "task_plan.md") } |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-        if ($newest) {
-            return (Resolve-Path -LiteralPath (Join-Path $newest.FullName "task_plan.md")).Path
-        }
-    }
-
-    $legacy = Join-Path (Get-Location) "task_plan.md"
-    if (Test-Path -LiteralPath $legacy) {
-        return (Resolve-Path -LiteralPath $legacy).Path
-    }
-
-    return $null
+    if ($entry -and $windowsHost) { [PwfResolverNative]::WriterDirectory($Path).Dispose() }
 }
 
 function Enter-PwfDirectoryLock {
@@ -180,7 +144,9 @@ function Enter-PwfDirectoryLock {
     )
 
     try {
+        Assert-LockDirectory $LockRoot
         [void][System.IO.Directory]::CreateDirectory($LockRoot)
+        Assert-LockDirectory $LockRoot
     } catch {
         Write-Error ("[phase-status] Cannot create lock root " + $LockRoot + ": " + $_.Exception.Message)
         return $null
@@ -192,6 +158,7 @@ function Enter-PwfDirectoryLock {
 
     $wait = [Diagnostics.Stopwatch]::StartNew()
     while ($wait.Elapsed.TotalSeconds -lt 5) {
+        Assert-LockDirectory $LockDir
         try {
             [void][System.IO.Directory]::CreateDirectory($LockDir)
         } catch {
@@ -199,6 +166,7 @@ function Enter-PwfDirectoryLock {
             continue
         }
 
+        Assert-LockDirectory $LockDir
         $stream = $null
         $createdOwner = $false
         $claimed = $false
@@ -275,32 +243,37 @@ if ($validStatus -notcontains $Status) {
     exit 1
 }
 
-$planFile = Resolve-PlanFile
-if (-not $planFile) {
-    if ($env:PLAN_ID) {
-        Write-Error "[phase-status] PLAN_ID names no plan directory under .planning; nothing was written and no other plan was substituted."
-    } else {
-        Write-Error "[phase-status] No task_plan.md found. Create a plan first."
-    }
+$windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$planDir = & (Join-Path $PSScriptRoot 'resolve-plan-dir.ps1') -Writer phase-status
+if (-not $planDir) {
+    Write-Error "[phase-status] No safe, unambiguous task_plan.md. Check PLAN_ID and PWF_PLAN_ROOT. Nothing was written."
     exit 1
 }
-
-$planDir  = Split-Path -Parent $planFile
+$planFile = Join-Path $planDir 'task_plan.md'
 $lockRoot = Join-Path $planDir ".pwf-locks"
 $lockDir  = Join-Path $lockRoot "phase-status.lock"
 
 # Exclusive .owner creation is the common lock primitive used by both the sh
 # and PowerShell implementations. Failure to acquire within about five seconds
 # is fail-closed: no plan read/rewrite is attempted.
-$lock = Enter-PwfDirectoryLock -LockRoot $lockRoot -LockDir $lockDir
-if (-not $lock) {
-    Write-Error ("[phase-status] Timed out waiting for lock " + $lockDir + ". No plan changes were made.")
-    exit 75
-}
-
-$tmpFile = $planFile + ".tmp." + $PID
+$lock = $null
+$anchors = @()
+$tmpFile = $null
 $rc = 0
 try {
+    if ($windowsHost) {
+        $root = if ($env:PWF_PLAN_ROOT) { $env:PWF_PLAN_ROOT } else { (Get-Location).Path }
+        if ($planDir -cne $root) {
+            $anchors += [PwfResolverNative]::WriterDirectory((Join-Path $root '.planning'))
+            $anchors += [PwfResolverNative]::WriterDirectory($planDir)
+        }
+    }
+    $lock = Enter-PwfDirectoryLock -LockRoot $lockRoot -LockDir $lockDir
+    if (-not $lock) {
+        [Console]::Error.WriteLine("[phase-status] Timed out waiting for lock $lockDir. No plan changes were made.")
+        exit 75
+    }
+    if ($windowsHost) { [PwfResolverNative]::CheckWriterFile($planFile) }
     $lines = Get-Content -LiteralPath $planFile -Encoding UTF8
 
     $headingRe = '^ {0,3}### Phase[ \t]+' + $Phase + '([^0-9]|$)'
@@ -349,14 +322,24 @@ try {
     # inject-plan.sh blocks all further injection as [PLAN TAMPERED]. A
     # UTF8Encoding constructed with $false emits no BOM on every PS version.
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllLines($tmpFile, $out, $utf8NoBom)
+    # Only clean up a temporary name we successfully created.
+    $candidate = $planFile + '.tmp.' + [Guid]::NewGuid().ToString('N')
+    $stream = [IO.File]::Open($candidate, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    $tmpFile = $candidate
+    try {
+        $output = [IO.StreamWriter]::new($stream, $utf8NoBom)
+        try { foreach ($line in $out) { $output.WriteLine($line) } }
+        finally { $output.Dispose() }
+    } finally { $stream.Dispose() }
     Move-Item -LiteralPath $tmpFile -Destination $planFile -Force
+    $tmpFile = $null
 } catch {
     [Console]::Error.WriteLine("[phase-status] " + $_.Exception.Message)
     $rc = 1
 } finally {
     Exit-PwfDirectoryLock -Lock $lock
-    if (Test-Path -LiteralPath $tmpFile) { Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue }
+    if ($tmpFile) { Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue }
+    foreach ($anchor in $anchors) { $anchor.Dispose() }
 }
 
 if ($rc -ne 0) { exit 1 }

@@ -29,6 +29,18 @@ if [ "${1:-}" = "--include-pinned-root" ]; then
     INCLUDE_PINNED_ROOT=1
     shift
 fi
+# Writers need an affirmative result even for a legacy root. A broken
+# pointer or a failed named selection must never select a different plan.
+WRITER=""
+case "${1:-}" in
+    --writer=ledger-append|--writer=phase-status)
+        WRITER="${1#--writer=}"
+        [ "${PLANNING_DISABLED:-}" != 1 ] || exit 0
+        shift
+        [ "$#" -eq 0 ] || exit 0
+        ;;
+    --writer=*) exit 0 ;;
+esac
 PLAN_ROOT="${1:-${PWD}/.planning}"
 
 # --- PWF_PLAN_ROOT: absolute plan-root binding (issue #212). ---
@@ -59,6 +71,14 @@ if [ -n "${PWF_PLAN_ROOT:-}" ]; then
 fi
 
 ACTIVE_FILE="${PLAN_ROOT}/.active_plan"
+if [ -n "$WRITER" ]; then
+    # The project root may itself be an alias, but never follow a link
+    # inside it, even if a link redirects to another directory in this repo.
+    [ ! -L "$PLAN_ROOT" ] || exit 0
+    if [ -e "$PLAN_ROOT" ]; then
+        [ -d "$PLAN_ROOT" ] && [ -r "$PLAN_ROOT" ] && [ -x "$PLAN_ROOT" ] || exit 0
+    fi
+fi
 
 # Plan-id safe-identifier check. Rejects whitespace, path separators, leading
 # dots, and empty strings; accepts the YYYY-MM-DD-<slug> shape from
@@ -253,6 +273,40 @@ mtime_of() {
     printf "0\n"
 }
 
+# GNU/BSD stat give the link count under different flags. A hard-linked
+# pointer or plan cannot establish a private write target.
+writer_regular_file() {
+    [ ! -L "$1" ] && [ -f "$1" ] || return 1
+    links="$(/usr/bin/stat -c '%h' "$1" 2>/dev/null || /usr/bin/stat -f '%l' "$1" 2>/dev/null ||
+        stat -c '%h' "$1" 2>/dev/null || stat -f '%l' "$1" 2>/dev/null)" || return 1
+    [ "$links" = 1 ]
+}
+
+# Validate the selected directory before emitting anything. Silent refusal
+# preserves the resolver's data-only, always-zero exit status.
+emit_plan() {
+    if [ -n "$WRITER" ]; then
+        if [ "$1" != "${PWF_ROOT_PIN:-$PWD}" ]; then
+            # Reject filesystem aliases (case folding and trailing dots).
+            exact=0
+            for entry in "$PLAN_ROOT"/*; do
+                if [ "$entry" = "$1" ]; then exact=1; break; fi
+            done
+            [ "$exact" = 1 ] || exit 0
+        fi
+        [ ! -L "$1/task_plan.md" ] || exit 0
+        if [ -f "$1/task_plan.md" ]; then
+            writer_regular_file "$1/task_plan.md" || exit 0
+        else
+            # Ledger-only operation predates task_plan.md. It is supported
+            # at cwd or in an existing explicitly named directory only.
+            [ "$WRITER" = ledger-append ] && [ ! -e "$1/task_plan.md" ] || exit 0
+            [ -n "${PLAN_ID:-}" ] || { [ "$1" = "$PWD" ] && [ -z "$PWF_ROOT_PIN" ]; } || exit 0
+        fi
+    fi
+    printf '%s\n' "$1"
+}
+
 # A linked plan directory (symlink or junction; `-L` sees both under Git
 # Bash) is never selectable: not by PLAN_ID, not by the pointer, not by the
 # newest-mtime scan, and it never counts below (#270). Containment alone let
@@ -264,7 +318,7 @@ resolve_from_env() {
     candidate="${PLAN_ROOT}/${plan_id}"
     [ -L "${candidate}" ] && return 1
     if [ -d "${candidate}" ] && is_within_root "${candidate}"; then
-        printf "%s\n" "${candidate}"
+        emit_plan "${candidate}"
         return 0
     fi
     return 1
@@ -272,7 +326,14 @@ resolve_from_env() {
 
 resolve_from_active_file() {
     [ -f "${ACTIVE_FILE}" ] || return 1
-    plan_id="$(tr -d '\r\n[:space:]' < "${ACTIVE_FILE}")"
+    if [ -n "$WRITER" ]; then
+        writer_regular_file "$ACTIVE_FILE" || return 1
+        # Readers tolerate stale hints. A writer must never turn two lines
+        # or a slug containing spaces into a different, valid directory.
+        plan_id="$(LC_ALL=C sed 's/^[[:space:]]*//;s/[[:space:]]*$//' < "$ACTIVE_FILE")" || return 1
+    else
+        plan_id="$(tr -d '\r\n[:space:]' < "${ACTIVE_FILE}")"
+    fi
     # UTF-8 BOM is not part of the plan id. POSIX printf octal escapes keep
     # this portable across GNU/BSD sed variants and Git-for-Windows sh.
     utf8_bom="$(printf '\357\273\277')"
@@ -283,7 +344,7 @@ resolve_from_active_file() {
     candidate="${PLAN_ROOT}/${plan_id}"
     [ -L "${candidate}" ] && return 1
     if [ -d "${candidate}" ] && is_within_root "${candidate}"; then
-        printf "%s\n" "${candidate}"
+        emit_plan "${candidate}"
         return 0
     fi
     return 1
@@ -313,7 +374,7 @@ resolve_latest_dir() {
         fi
     done
     if [ -n "${latest}" ]; then
-        printf "%s\n" "${latest}"
+        emit_plan "${latest}"
         return 0
     fi
     return 1
@@ -377,7 +438,13 @@ fi
 # regular stale hint may still fall through to a single live named plan.
 if [ -L "$ACTIVE_FILE" ] || [ -d "$ACTIVE_FILE" ]; then exit 0; fi
 if resolve_from_active_file; then exit 0; fi
+if [ -n "$WRITER" ] && [ -e "$ACTIVE_FILE" ]; then exit 0; fi
 if resolve_latest_dir; then exit 0; fi
+if [ -n "$WRITER" ]; then
+    [ "$HAS_NAMED_PLAN" = 0 ] || exit 0
+    emit_plan "${PWF_ROOT_PIN:-$PWD}"
+    exit 0
+fi
 # A failed named selection must never silently become a legacy one.
 if [ "$INCLUDE_PINNED_ROOT" = "1" ] && [ -n "$PWF_ROOT_PIN" ] \
     && [ "$HAS_NAMED_PLAN" = "0" ] && [ ! -e "$ACTIVE_FILE" ] && [ ! -L "$ACTIVE_FILE" ] \

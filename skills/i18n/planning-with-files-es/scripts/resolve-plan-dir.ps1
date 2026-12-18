@@ -17,10 +17,18 @@ param(
     [switch]$CheckAmbiguity,
     # Preserve the empty legacy result by default. Checkers opt in so
     # a validated project pin is distinct from a rejected selector.
-    [switch]$IncludePinnedRoot
+    [switch]$IncludePinnedRoot,
+    # Writer mode returns a validated legacy root explicitly. Empty output
+    # always means refusal, including a stale pointer or an ambiguous choice.
+    [ValidateSet('ledger-append', 'phase-status')]
+    [string]$Writer
 )
 
 $projectRoot = (Get-Location).Path
+if ($Writer) {
+    if ($env:PLANNING_DISABLED -eq '1' -or $PSBoundParameters.ContainsKey('PlanRoot')) { exit 0 }
+    $ErrorActionPreference = 'Stop'
+}
 
 # Resolve-Path is lexical for Windows junctions: it can return the junction's
 # spelling rather than the directory opened by the filesystem. Use a directory
@@ -52,7 +60,77 @@ public static class PwfResolverNative {
     private static extern uint GetFinalPathNameByHandleW(
         SafeFileHandle handle, StringBuilder path, uint length, uint flags);
 
-    public static string FinalDirectoryPath(string path) {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileInfoByHandle {
+        public uint Attributes;
+        public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AttributeTag { public uint Attributes, ReparseTag; }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandle(
+        SafeFileHandle handle, out FileInfoByHandle info);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle handle, int kind, out AttributeTag info, uint size);
+
+    // Check the opened object. Name-surrogate tags redirect a path, while
+    // OneDrive Files On-Demand placeholders are safe to use (#275).
+    private static void ValidateWriterHandle(SafeFileHandle handle, bool directory) {
+        FileInfoByHandle file;
+        if (!GetFileInformationByHandle(handle, out file))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (((file.Attributes & (uint)FileAttributes.Directory) != 0) != directory ||
+            (!directory && file.Links != 1))
+            throw new IOException("Expected a real directory or single-link regular file.");
+        if ((file.Attributes & (uint)FileAttributes.ReparsePoint) != 0) {
+            AttributeTag tag;
+            if (!GetFileInformationByHandleEx(handle, 9, out tag, (uint)Marshal.SizeOf(typeof(AttributeTag))))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            if ((tag.ReparseTag & 0x20000000) != 0)
+                throw new IOException("Refusing a redirected writer path.");
+        }
+    }
+
+    private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+    private const uint OPEN_ALWAYS = 4;
+    private const uint GENERIC_READ_WRITE = 0xC0000000;
+
+    // Retain a directory handle without FILE_SHARE_DELETE across the write
+    // so the checked directory cannot be renamed out from under the caller.
+    public static SafeFileHandle WriterDirectory(string path) {
+        SafeFileHandle handle = CreateFileW(ExtendedPath(path), 0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try { ValidateWriterHandle(handle, true); return handle; }
+        catch { handle.Dispose(); throw; }
+    }
+
+    public static void CheckWriterFile(string path) {
+        using (SafeFileHandle handle = CreateFileW(ExtendedPath(path), 0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, IntPtr.Zero,
+            OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero)) {
+            if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+            ValidateWriterHandle(handle, false);
+        }
+    }
+
+    public static FileStream OpenLedgerFile(string path) {
+        SafeFileHandle handle = CreateFileW(ExtendedPath(path), GENERIC_READ_WRITE, 0,
+            IntPtr.Zero, OPEN_ALWAYS, FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try {
+            ValidateWriterHandle(handle, false);
+            return new FileStream(handle, FileAccess.ReadWrite);
+        } catch { handle.Dispose(); throw; }
+    }
+
+    private static string ExtendedPath(string path) {
         // Win32 applies MAX_PATH to unprefixed names in a process that is not
         // long-path aware (pwsh 7): a plan deeper than 260 characters resolved
         // on Windows PowerShell 5.1 and sh but failed here. The extended
@@ -62,6 +140,11 @@ public static class PwfResolverNative {
         if (!full.StartsWith(@"\\?\", StringComparison.Ordinal))
             full = full.StartsWith(@"\\", StringComparison.Ordinal)
                 ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+        return full;
+    }
+
+    public static string FinalDirectoryPath(string path) {
+        string full = ExtendedPath(path);
         using (SafeFileHandle handle = CreateFileW(
             full, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, IntPtr.Zero)) {
@@ -128,6 +211,7 @@ if ($env:PWF_PLAN_ROOT) {
 function Test-ValidSlug {
     param([string]$Name)
     if (-not $Name) { return $false }
+    if ($Writer) { return $Name -cmatch '^[A-Za-z0-9_][A-Za-z0-9._-]*\z' }
     return $Name -match '^[A-Za-z0-9_][A-Za-z0-9._-]*$'
 }
 
@@ -170,6 +254,49 @@ function Test-LinkedDirectory {
     return ([string]$item.LinkType) -in @('SymbolicLink', 'Junction')
 }
 
+# Writer selection is stricter than read-only recovery. In particular,
+# an existing but stale pointer is never permission to edit another plan.
+function Test-WriterFile($Item) {
+    if ($Item.PSIsContainer -or $Item.LinkType) { return $false }
+    if ($script:IsWindowsHost) {
+        try { [PwfResolverNative]::CheckWriterFile($Item.FullName) } catch { return $false }
+    } elseif ($Item.UnixStat -and $Item.UnixStat.ItemType -ne 'File') {
+        return $false
+    }
+    return $true
+}
+
+function Write-Selection([string]$Directory) {
+    if ($Writer) {
+        if ($Directory -cne $projectRoot) {
+            $name = Split-Path -Leaf $Directory
+            $exact = Get-ChildItem -LiteralPath $PlanRoot -Force -Directory |
+                Where-Object { $_.Name -ceq $name } | Select-Object -First 1
+            if (-not $exact -or (Test-LinkedDirectory $exact)) { return }
+            if ($script:IsWindowsHost) {
+                try { [PwfResolverNative]::WriterDirectory($Directory).Dispose() } catch { return }
+            }
+        }
+        $plan = Get-Item -LiteralPath (Join-Path $Directory 'task_plan.md') -Force -ErrorAction SilentlyContinue
+        if ($plan) {
+            if (-not (Test-WriterFile $plan)) { return }
+        } elseif ($Writer -ne 'ledger-append' -or
+            (-not $env:PLAN_ID -and ($env:PWF_PLAN_ROOT -or $Directory -cne $projectRoot))) {
+            return
+        }
+    }
+    Write-Output $Directory
+}
+
+if ($Writer) {
+    $container = Get-Item -LiteralPath $PlanRoot -Force -ErrorAction SilentlyContinue
+    if ($container) {
+        if (-not $container.PSIsContainer -or (Test-LinkedDirectory $container)) { exit 0 }
+        if ($script:IsWindowsHost) {
+            try { [PwfResolverNative]::WriterDirectory($PlanRoot).Dispose() } catch { exit 0 }
+        }
+    }
+}
 $activeFile = Join-Path $PlanRoot ".active_plan"
 
 # A set PLAN_ID is a BINDING, not a hint (issue #237). A selector that names
@@ -213,7 +340,7 @@ if ($env:PLAN_ID) {
     if (Test-ValidSlug $env:PLAN_ID) {
         $candidate = Join-Path $PlanRoot $env:PLAN_ID
         if ((Test-Path -LiteralPath $candidate -PathType Container) -and -not (Test-LinkedDirectory $candidate) -and (Test-WithinRoot $candidate)) {
-            Write-Output $candidate
+            Write-Selection $candidate
             exit 0
         }
     }
@@ -232,16 +359,18 @@ if ($activeItem) {
     if ($activeItem.PSIsContainer -or (Test-LinkedDirectory $activeItem)) {
         exit 0
     }
+    if ($Writer -and -not (Test-WriterFile $activeItem)) { exit 0 }
     # Get-Content -Raw returns $null for a zero-byte pointer; an empty pointer
     # falls through like an invalid one instead of raising inside a caller.
     $planId = "$(Get-Content -LiteralPath $activeFile -Raw -ErrorAction SilentlyContinue)".Trim()
     if ($planId -and (Test-ValidSlug $planId)) {
         $candidate = Join-Path $PlanRoot $planId
         if ((Test-Path -LiteralPath $candidate -PathType Container) -and -not (Test-LinkedDirectory $candidate) -and (Test-WithinRoot $candidate)) {
-            Write-Output $candidate
+            Write-Selection $candidate
             exit 0
         }
     }
+    if ($Writer) { exit 0 }
 }
 
 # Literal paths throughout: a project path containing [ or ] is a wildcard to
@@ -257,9 +386,14 @@ if (Test-Path -LiteralPath $PlanRoot -PathType Container) {
         Sort-Object LastWriteTime -Descending |
         Select-Object -First 1
     if ($latest) {
-        Write-Output $latest.FullName
+        Write-Selection $latest.FullName
         exit 0
     }
+}
+
+if ($Writer) {
+    if (-not $hasNamedPlan -and -not $activeItem) { Write-Selection $projectRoot }
+    exit 0
 }
 
 # A failed named selection must never silently become a legacy one.

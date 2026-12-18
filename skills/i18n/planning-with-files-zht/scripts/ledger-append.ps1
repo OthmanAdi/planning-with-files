@@ -52,39 +52,17 @@ $ErrorActionPreference = "Stop"
 
 $validEvents = @("progress", "phase_complete", "error", "gate_block", "attest", "note")
 
-function Resolve-PlanDir {
-    $planRoot = Join-Path (Get-Location) ".planning"
+$windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 
-    # A set PLAN_ID is a BINDING, not a hint (issue #237). This script WRITES
-    # ledger rows into the directory it picks, so falling through to
-    # .active_plan, newest-by-mtime and finally the cwd after a mistyped pin
-    # files another plan's run history.
-    if ($env:PLAN_ID) {
-        $candidate = Join-Path $planRoot $env:PLAN_ID
-        if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
-        return $null
+function Open-LedgerFile([string]$Path) {
+    if ($windowsHost) { return [PwfResolverNative]::OpenLedgerFile($Path) }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.LinkType -or $item.PSIsContainer -or
+        ($item.UnixStat -and $item.UnixStat.ItemType -ne 'File'))) {
+        throw 'Expected a single-link regular ledger file.'
     }
-
-    $activePointer = Join-Path $planRoot ".active_plan"
-    if (Test-Path -LiteralPath $activePointer) {
-        $planId = "$(Get-Content -LiteralPath $activePointer -Raw -ErrorAction SilentlyContinue)".Trim()
-        if ($planId) {
-            $candidate = Join-Path $planRoot $planId
-            if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
-        }
-    }
-
-    if (Test-Path -LiteralPath $planRoot -PathType Container) {
-        $newest = Get-ChildItem -LiteralPath $planRoot -Directory -ErrorAction SilentlyContinue |
-            Where-Object { -not $_.Name.StartsWith(".") } |
-            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "task_plan.md") } |
-            Sort-Object LastWriteTime -Descending |
-            Select-Object -First 1
-        if ($newest) { return $newest.FullName }
-    }
-
-    # Legacy single-file mode: ledger lives beside .\task_plan.md at root.
-    return (Get-Location).Path
+    $mode = if ($item) { [IO.FileMode]::Open } else { [IO.FileMode]::CreateNew }
+    return [IO.File]::Open($Path, $mode, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
 }
 
 function ConvertTo-JsonString {
@@ -113,8 +91,11 @@ function Get-MaxTick {
     param([string] $Dir)
     $max = 0
     $pattern = '"tick"\s*:\s*(\d+)'
-    Get-ChildItem -LiteralPath $Dir -Filter "ledger-*.jsonl" -File -ErrorAction SilentlyContinue | ForEach-Object {
-        foreach ($line in (Get-Content -LiteralPath $_.FullName -ErrorAction SilentlyContinue)) {
+    Get-ChildItem -LiteralPath $Dir -Filter "ledger-*.jsonl" -Force | ForEach-Object {
+        if ($_.PSIsContainer -or $_.LinkType -or ($_.UnixStat -and $_.UnixStat.ItemType -ne 'File')) {
+            throw 'Expected single-link regular ledger files.'
+        }
+        foreach ($line in (Get-Content -LiteralPath $_.FullName -Encoding UTF8)) {
             $m = [regex]::Match($line, $pattern)
             if ($m.Success) {
                 $t = [int]$m.Groups[1].Value
@@ -140,9 +121,9 @@ if (-not $agentClean) { $agentClean = "main" }
 # cannot be clipped mid-codepoint here and no UTF-8 tail repair is needed.
 if ($Summary.Length -gt 200) { $Summary = $Summary.Substring(0, 200) }
 
-$planDir    = Resolve-PlanDir
+$planDir = & (Join-Path $PSScriptRoot 'resolve-plan-dir.ps1') -Writer ledger-append
 if (-not $planDir) {
-    Write-Error "[ledger-append] An explicit PLAN_ID did not resolve to a plan directory; nothing was written and no other plan was substituted."
+    Write-Error "[ledger-append] No safe, unambiguous plan directory. Check PLAN_ID and PWF_PLAN_ROOT. Nothing was written."
     exit 1
 }
 $ledgerFile = Join-Path $planDir ("ledger-" + $agentClean + ".jsonl")
@@ -161,28 +142,44 @@ if ($Files) {
 $summaryEsc = ConvertTo-JsonString $Summary
 $phaseEsc   = ConvertTo-JsonString $Phase
 
-# Acquire an exclusive lock on a sidecar so concurrent appenders do not pick
-# the same tick number, then compute tick and append inside the locked window.
-# Atomic append of a single <4KB line is the real guarantee; the lock just
-# serializes the read-tick / write-line pair.
-$fs = $null
-$acquired = $false
-for ($i = 0; $i -lt 50 -and -not $acquired; $i++) {
-    try {
-        $fs = [System.IO.File]::Open($lockFile, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
-        $acquired = $true
-    } catch {
-        Start-Sleep -Milliseconds 100
-    }
-}
-
+# Serialize the scan and append on a persistent lock file. Never unlink the
+# shared name: another writer might already own its handle.
+$anchors = @()
+$lock = $null
+$stream = $null
 try {
+    if ($windowsHost) {
+        $root = if ($env:PWF_PLAN_ROOT) { $env:PWF_PLAN_ROOT } else { (Get-Location).Path }
+        if ($planDir -cne $root) {
+            $anchors += [PwfResolverNative]::WriterDirectory((Join-Path $root '.planning'))
+            $anchors += [PwfResolverNative]::WriterDirectory($planDir)
+        }
+    }
+    for ($i = 0; $i -lt 50; $i++) {
+        try {
+            $lock = Open-LedgerFile $lockFile
+            break
+        } catch {
+            # Only sharing violations are contention. Refuse an invalid lock
+            # immediately, including a directory or a redirected file.
+            $cause = $_.Exception.GetBaseException()
+            if ($windowsHost -and $cause.NativeErrorCode -notin @(32, 33)) { throw }
+            if (-not $windowsHost -and $cause -isnot [IO.IOException]) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    if (-not $lock) { throw 'Timed out waiting for the ledger lock. Nothing was written.' }
     $tick = (Get-MaxTick $planDir) + 1
     $line = '{"tick":' + $tick + ',"ts":"' + $ts + '","agent":"' + $agentClean + '","phase":"' + $phaseEsc + '","event":"' + $Event + '","summary":"' + $summaryEsc + '","files":' + $filesJson + '}'
-    Add-Content -LiteralPath $ledgerFile -Value $line -Encoding utf8
+    $stream = Open-LedgerFile $ledgerFile
+    [void]$stream.Seek(0, [IO.SeekOrigin]::End)
+    $bytes = [Text.Encoding]::UTF8.GetBytes($line + [Environment]::NewLine)
+    $stream.Write($bytes, 0, $bytes.Length)
+    $stream.Flush()
 } finally {
-    if ($fs) { $fs.Close(); $fs.Dispose() }
-    if (Test-Path -LiteralPath $lockFile) { Remove-Item -LiteralPath $lockFile -Force -ErrorAction SilentlyContinue }
+    if ($stream) { $stream.Dispose() }
+    if ($lock) { $lock.Dispose() }
+    foreach ($anchor in $anchors) { $anchor.Dispose() }
 }
 
 Write-Output ("[ledger] tick " + $tick + " -> " + $ledgerFile + " (event=" + $Event + " agent=" + $agentClean + ")")

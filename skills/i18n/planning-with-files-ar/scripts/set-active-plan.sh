@@ -376,16 +376,11 @@ list_plans() {
     _found=0
     printf '%s\n' 'Available plans:'
     for _dir in "${PLAN_ROOT}"/*; do
-        [ -d "${_dir}" ] || continue
-        # A linked plan directory is never a plan (#270): no resolver selects
-        # it, so listing it would advertise a PLAN_ID every route refuses.
-        [ -L "${_dir}" ] && continue
         _id="${_dir##*/}"
-        slug_is_valid "${_id}" || continue
-        is_within_root "${_dir}" || continue
+        # The readability probe itself opens the file. Validate both paths first.
+        slug_is_valid "${_id}" && is_real_plan_dir "${_dir}" || continue
         _plan_file="${_dir}/task_plan.md"
-        [ -f "${_plan_file}" ] && can_open "${_plan_file}" || continue
-        is_within_root "${_plan_file}" || continue
+        can_open "${_plan_file}" || continue
         _status="$(phase_status "${_plan_file}")" || continue
         _marker=''
         if [ "${_id}" = "${_active}" ]; then _marker=' [active]'; fi
@@ -410,8 +405,11 @@ fail() { printf '%s\n' "Error: $1" >&2; exit 1; }
 
 is_real_dir() { [ -d "$1" ] && [ ! -L "$1" ] && is_within_root "$1"; }
 
-# A plan that may move: a real contained directory with a regular task_plan.md.
-is_real_plan_dir() { is_real_dir "$1" && [ -f "$1/task_plan.md" ] && [ ! -L "$1/task_plan.md" ]; }
+# Listing and moving require a contained directory and a regular, contained file.
+is_real_plan_dir() {
+    is_real_dir "$1" && [ ! -L "$1/task_plan.md" ] && [ -f "$1/task_plan.md" ] &&
+        is_within_root "$1/task_plan.md"
+}
 
 device_of() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null; }
 
