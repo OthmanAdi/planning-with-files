@@ -217,8 +217,9 @@ active_plan_dir() {
             return 0
         fi
     fi
-    if [ -n "$_resolved" ] && [ -f "${_resolved}/task_plan.md" ]; then
-        printf '%s\n' "$_resolved"
+    if [ -n "$_resolved" ]; then
+        # A selected directory may be between saves. It still owns the turn.
+        [ -f "${_resolved}/task_plan.md" ] && printf '%s\n' "$_resolved"
         return 0
     fi
     # A rejected task ID cannot fall back to a root plan (#237). The resolver
@@ -226,13 +227,13 @@ active_plan_dir() {
     # Reuse injector preflight to distinguish the two without reading the cwd.
     [ -z "${PLAN_ID:-}" ] || return 0
     if [ -n "${PWF_PLAN_ROOT:-}" ]; then
-        [ -z "$_resolved" ] || return 0
         _eligible=$(sh "$INJECT_PLAN" --context=preflight 2>/dev/null) || return 0
         if [ "$_eligible" = "PWF_PLAN_ELIGIBLE_V1" ] && [ -f "$PWF_PLAN_ROOT/task_plan.md" ]; then
             printf '%s\n' "$PWF_PLAN_ROOT"
         fi
         return 0
     fi
+    if [ -L .planning/.active_plan ] || [ -d .planning/.active_plan ]; then return 0; fi
     if [ -f task_plan.md ]; then
         printf '%s\n' "."
     fi

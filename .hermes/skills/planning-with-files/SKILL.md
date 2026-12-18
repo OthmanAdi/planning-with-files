@@ -2,7 +2,7 @@
 name: planning-with-files
 description: "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and progress.md on disk; lifecycle hooks inject selected project planning context. Automatic recovery reads project planning files only. Explicit session-catchup.py --metadata reads same-project local agent session records and emits aggregate counts only; --replay may emit bounded nonce-framed excerpts. Optional gated mode can request continuation only when the host supports it and never runs commands declared in Markdown. The skill has no network upload path. Use for research or work needing 5+ tool calls."
 metadata:
-  version: "3.33.0"
+  version: "3.34.0"
   hermes:
     tags: [planning, long-running-tasks, context-engineering, workflow]
 ---
@@ -23,7 +23,7 @@ Status is read-only. Report missing plans.
 
 - On resume, after compaction and before major decisions, reread the selected `task_plan.md`, `progress.md` and `findings.md` in full. Previews can hide failures. Compare the plan and latest user directions with the actual work, including staged, untracked and committed changes. Once you locate a gap, make the smallest authorized change and confirm it landed. For requested regression tests, reproduce each bug first with a bounded example.
 - For each changed or conditional request, log only the change in `progress.md` as accepted with an observable check, deferred with the conflicting constraint, or unresolved with the open question. Recheck prior refusals against the request. A limit on one part need not cover its container. Keep compatible additions. If both can hold, do both.
-- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits. After changes, recheck earlier requirements. In `progress.md` record the latest result for each requirement. Run new tests on their own. Confirm each requested case ran and would catch its own bug. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. Keep missing, uncollected or interrupted cases open. Where rules interact, predict the exact output and order from the request. Read the full assertion and inputs. Preserve earlier cases and rerun after editing. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
+- Keep one current `## Next Step` in `task_plan.md`. Retry rejected work in smaller authorized edits, one operation per call. After changes, recheck earlier requirements. In `progress.md` record the latest result for each requirement. Run new tests on their own. Confirm each requested case ran and would catch its own bug. Test the nearest case that must stay unchanged, too. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. Keep missing, uncollected or interrupted cases open. Where rules interact, predict the exact output and order from the request. Read the full assertion and inputs. Preserve earlier cases and rerun after editing. Save open defects and confirm the save. Never weaken a test to pass or restore a superseded rule.
 
 ### Save and resume the goal
 

@@ -283,6 +283,12 @@ def load(path, binding):
     return state
 
 
+def interrupted(exit_code):
+    # Direct POSIX children report -signal. Windows STATUS_CONTROL_C_EXIT
+    # may be stored as an unsigned DWORD or its negative signed equivalent.
+    return exit_code is None or exit_code < 0 or exit_code == 0xC000013A
+
+
 def goal_brief(expected, *, include_warnings=False):
     """Hook entry point. Never hash project inputs or evaluate a command here."""
     selection = selected(expected)
@@ -299,7 +305,7 @@ def goal_brief(expected, *, include_warnings=False):
             attempt = state["attempts"][name]
             if not attempt or attempt["revision"] != revisions[name]:
                 warnings.add("pending")
-            elif attempt["exit"] is None:
+            elif interrupted(attempt["exit"]):
                 warnings.add("interrupted")
             elif attempt["exit"] != 0:
                 warnings.add("failed")
@@ -321,6 +327,8 @@ def current(root, snapshot, attempt, *, tracked=False, cache=None):
     require(isinstance(inputs, dict) and 1 <= len(inputs) <= 64, "invalid input list")
     result["inputs"] = list(inputs)
     require(type(attempt["exit"]) is int, "invalid exit status")
+    if interrupted(attempt["exit"]):
+        return dict(result, status="unverified", reason="check interrupted")
     if attempt["exit"] != 0:
         if tracked:
             try:
@@ -431,7 +439,7 @@ def assess_independent(name, scope, state, results):
     result = results[name]
     if attempt is None:
         reason = "no_attempt"
-    elif attempt["exit"] is None:
+    elif interrupted(attempt["exit"]):
         reason = "interrupted"
     elif attempt.get("scope") != scope:
         reason = "scope_changed" if "scope" in attempt else "scope_missing"
@@ -460,7 +468,7 @@ def decide(args, results, verified):
         return "handoff", "unresolved_request"
     if verified:
         return "finish", "required_checks_current"
-    if any(r.get("reason") == "started without a result" for r in results.values()):
+    if any("exit" in r and interrupted(r["exit"]) for r in results.values()):
         return "handoff", "inspect_interrupted_check"
     if args.steps_left <= 0:
         return "handoff", "no_remaining_steps"

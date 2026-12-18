@@ -6,7 +6,6 @@ import argparse
 import ctypes
 import hashlib
 import os
-import re
 import stat
 import sys
 from pathlib import Path
@@ -17,10 +16,6 @@ MAX_BYTES = {
     "transcript": 64 * 1024,
 }
 _FRAME_DOMAIN = b"planning-with-files-context-v1\0"
-_WALL_CLOCK_UTC = re.compile(rb"T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z")
-_WALL_CLOCK_OFFSET = re.compile(
-    rb"T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})"
-)
 _DARWIN_SYSTEM_ALIASES = {
     Path("/var"): Path("/private/var"),
     Path("/tmp"): Path("/private/tmp"),
@@ -228,9 +223,7 @@ def frame_bytes(
     """Return readable data framing with a content-derived collision nonce."""
     if kind not in MAX_BYTES:
         raise ValueError(f"unsupported context kind: {kind}")
-    if kind == "progress":
-        data = _WALL_CLOCK_UTC.sub(b"T00:00:00Z", data)
-        data = _WALL_CLOCK_OFFSET.sub(rb"T00:00:00\2", data)
+    # Saved timestamps can be deadlines or failure evidence. Frame them as written.
     payload, byte_truncated = _bounded_utf8(data, limit or MAX_BYTES[kind])
     truncated = truncated or byte_truncated
     digest = hashlib.sha256(payload).hexdigest()

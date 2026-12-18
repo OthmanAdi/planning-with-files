@@ -28,7 +28,7 @@ hooks:
         - type: command
           command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; [ -n \"${CLAUDE_PLUGIN_ROOT:-}\" ] || [ -f \"$SH\" ] || SH=$(ls \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\" 2>/dev/null | head -1); [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
-  version: "3.33.0"
+  version: "3.34.0"
 ---
 
 # Planning with Files
@@ -73,7 +73,7 @@ Refresh `## Next Step` in `task_plan.md` whenever the phase status or immediate 
 
 ## Create and validate
 
-Use the Claude plugin's `/planning-with-files:plan` (aliases `/pwf` and `/start`) when available, or follow these steps. Create files only for a new task.
+Use the Claude plugin's `/planning-with-files:plan` (aliases `/planning-with-files:pwf` and `/planning-with-files:start`) when available, or follow these steps. Create files only for a new task.
 
 Set `PWF_SKILL_DIR` (PowerShell `$env:PWF_SKILL_DIR`) to the installed skill directory. Run from the validated project root. A name creates `.planning/<id>/`. Keep the printed ID. Omit the name only for legacy root work.
 
@@ -99,8 +99,8 @@ Report an invalid existing plan to its owner before changing it. If initializati
 ## Check the work
 
 - From the current request, predict an exact result where rules interact, including any required order. Read the full assertion and its inputs before editing. Check both test and output against that prediction, even when green. Correct both if needed, preserve earlier cases and rerun. Never weaken a test to pass.
-- If an edit failed or was cut off, inspect the file and retry a smaller authorized change. After repeated failure, change approach or explain the blocker.
-- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. If a case is missing, uncollected or interrupted, keep that requirement open.
+- If an edit failed or was cut off, inspect the file and retry one smaller authorized change. Send one operation per call after a tool error. After repeated failure, change approach or explain the blocker.
+- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Test the nearest case that must stay unchanged, too. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. If a case is missing, uncollected or interrupted, keep that requirement open.
 - Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
 - At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. Report the last observed outcome, even when an earlier run passed. Respect read-only and stop requests.
 
@@ -122,4 +122,4 @@ Legacy Stop is advisory. Opt in at initialization with `--autonomous` or `--gate
 
 Use `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) for read-only inventory. Add `--json` or `-Json` for [structured output](plan-inventory.md). Inventory does not select a task. [Archive or restore](reference.md#list-switch-archive-or-restore) only IDs the user approves.
 
-Claude plugin tools include `/plan-attest`, `/plan-doctor` and `/plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Scheduling and cancellation require host support and confirmation. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).
+Claude plugin tools include `/planning-with-files:plan-attest`, `/planning-with-files:plan-doctor` and `/planning-with-files:plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Scheduling and cancellation require host support and confirmation. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).

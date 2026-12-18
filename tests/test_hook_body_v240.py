@@ -17,7 +17,7 @@ This file therefore has two halves:
   * InjectPlanBehaviorTests — run ``scripts/inject-plan.sh`` directly with
     ``CLAUDE_SKILL_DIR`` set, preserving every behavioral assertion the old
     scalar tests made (slug beats root, corrupt active_plan fall-through, legacy
-    root, pretool injection, timestamp normalization, SHA cache populate, tamper
+    root, pretool injection, timestamp preservation, SHA cache populate, tamper
     block with inverted resolution order). The behavioral contract is unchanged;
     only the place the logic lives moved.
 """
@@ -647,10 +647,7 @@ class InjectPlanBehaviorTests(unittest.TestCase):
         self.assertIn(f"expected={digest}", result.stdout)
         self.assertNotIn("INJECTED LINE", result.stdout)
 
-    def test_progress_tail_timestamps_normalized(self) -> None:
-        # Sub-second + tz-suffix timestamps in the injected progress tail are
-        # collapsed to a stable epoch-zero form so the KV-cache prefix stays warm
-        # (legacy mode keeps the raw tail, only timestamps normalized).
+    def test_progress_tail_preserves_saved_timestamps(self) -> None:
         plan_dir = self.tmp / ".planning" / "2026-05-21-cache-hygiene"
         plan_dir.mkdir(parents=True)
         (plan_dir / "task_plan.md").write_text("# Plan\n", encoding="utf-8")
@@ -666,10 +663,8 @@ class InjectPlanBehaviorTests(unittest.TestCase):
 
         result = self._run("userprompt")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertNotIn("T19:15:42", result.stdout)
-        self.assertNotIn("T20:01:09", result.stdout)
-        self.assertNotIn("T21:30:37", result.stdout)
-        self.assertIn("T00:00:00", result.stdout)
+        self.assertIn(progress, result.stdout)
+        self.assertNotIn("T00:00:00", result.stdout)
 
     def test_pretooluse_injects_plan_data(self) -> None:
         # PreToolUse uses the same resolution chain and emits the plan head

@@ -353,6 +353,7 @@ IDE_MANIFESTS[".gemini"]["scripts/inject-plan.py"] = ".gemini/hooks/inject-plan.
 # The plugin fallback resolves helpers beside the root injector. Keep the new
 # standalone adapter and its loop asset in the same verified inventory.
 IDE_MANIFESTS["."] = {
+    "scripts/resolve-plan-dir.sh": "scripts/resolve-plan-dir.sh",
     "scripts/verify-plan.py": "scripts/verify-plan.py",
     "scripts/inject-plan.sh": "scripts/inject-plan.sh",
     "scripts/inject-plan.py": "scripts/inject-plan.py",

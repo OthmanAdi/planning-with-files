@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.34.0] - 2026-12-18
+
+### Added
+
+- Use `--quick` or `-Quick` to save a single outcome with one phase and one check. The three planning files still work without the verification helper.
+- Optional [goal tracking](skills/planning-with-files/verification.md) keeps corrections in order and checks evidence against the selected task and current inputs. `/planning-with-files:plan-verify` shows the evidence without running tests.
+- For multiple fixes, record the result for each requirement and verify that each regression test detects its own bug. An optional [independent check](docs/tracked-stop.md) can hold a handoff while evidence is missing or stale.
+
+### Fixed
+
+- Stop hooks for Arabic, German, Spanish, Simplified Chinese and Traditional Chinese now recognize `--gate`. They report unfinished phases and stay quiet when no plan is active or all phases are complete.
+- Recovery preserves timestamps in saved progress, including deadlines and failure times. The task selector handles a Windows byte order mark and avoids showing unrelated work when a pointer is invalid.
+- When a child check is interrupted, the verification guard asks for inspection before retrying. It preserves the exit status.
+
+- Claude Code receives compaction instructions on standard output. Localized commands and the doctor command handle installation paths with spaces.
+- Pi rejects intervals that overflow the timer and invalid execution arguments. Its installation guide registers the extension alongside the skill.
+- Continue resolves its installed helpers. The installation guides distinguish Claude plugin commands, OpenClaw skill installation and OpenCode configuration versions.
+
+### Security
+
+- Personal Codex hook registrations use installed helpers instead of searching the working directory. For project-only hooks, generate a registration with the trusted checkout path. [Update existing registrations](docs/codex.md) as well as the scripts.
+
+### Thanks
+
+- [Shivansh Dwivedi (@shvuuuu)](https://github.com/shvuuuu) fixed the five translated Stop checkers and added regression tests in [#416](https://github.com/OthmanAdi/planning-with-files/pull/416).
+
 ## [3.33.0] - 2026-12-15
 
 ### Added

@@ -373,6 +373,9 @@ if [ -n "${PLAN_ID:-}" ]; then
     resolve_from_env && exit 0
     exit 0
 fi
+# As in resolve-plan-dir.ps1, a directory or link rejects selection. A
+# regular stale hint may still fall through to a single live named plan.
+if [ -L "$ACTIVE_FILE" ] || [ -d "$ACTIVE_FILE" ]; then exit 0; fi
 if resolve_from_active_file; then exit 0; fi
 if resolve_latest_dir; then exit 0; fi
 # A failed named selection must never silently become a legacy one.

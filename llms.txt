@@ -1,8 +1,11 @@
 # planning-with-files
 
-> Persistent file-based planning for AI coding agents and long-running agent tasks. The agent keeps task_plan.md, findings.md, and progress.md on disk so plans survive /clear, context loss, and crashes, with automatic session recovery, an opt-in deterministic completion gate, and multi-agent shared state. Manus-style. Installs across 60+ agents via the SKILL.md open standard.
+> Planning with Files is an open-source planning skill for AI coding agents. It helps reduce context drift and plan drift during long-running agent tasks. The agent records goals in task_plan.md, decisions in findings.md and checks in progress.md. Saved work survives /clear and context loss. After a reset, the agent can reopen the selected files and compare the latest request with the current code.
 
 ## Docs
+
+- [Verify a goal or a correction](https://github.com/OthmanAdi/planning-with-files/blob/master/skills/planning-with-files/verification.md) explains what makes a test result current, stale or incomplete.
+- [Installation by host](https://github.com/OthmanAdi/planning-with-files/blob/master/docs/installation.md) covers the skill, plugins, commands and hooks.
 
 - [README](https://github.com/OthmanAdi/planning-with-files/blob/master/README.md): what it is, quick install, usage, and FAQ
 - [SKILL.md](https://github.com/OthmanAdi/planning-with-files/blob/master/skills/planning-with-files/SKILL.md): the canonical skill definition and install spec
@@ -14,39 +17,45 @@
 
 ## Key facts
 
-- Category: persistent planning for AI coding agents. Not a memory or retrieval system: it manages planning continuity for the active task.
-- Pattern: structured note-taking. Durable plan state is written to disk and re-injected at the start of each turn.
-- Evidence: 96.7% workflow-fidelity pass rate with the skill vs 6.7% without in the formal eval; a 1084-test suite guards the mechanisms.
-- Differentiators: an opt-in completion gate, multi-agent shared state on disk, and a one-command install across 60+ agents.
-- Problem it solves: context rot and lost plans. The agent recovers its goals and progress after context loss, /clear, and crashes.
-- License: MIT.
+- Purpose: persistent planning for AI coding agents. The skill tracks the current task alongside existing memory and retrieval systems.
+- Compatibility: 60+ agents through the Agent Skills standard. Hook and command support varies by host.
+- License: MIT. Automatic recovery reads project planning files. Access to local session records requires an explicit request.
+- Evidence: In the v2.21.0 evaluation, agents met 96.7% of the file-workflow assertions. The [v3.20.0 snapshot](https://github.com/OthmanAdi/planning-with-files/blob/v3.20.0/llms.txt) reported 1084 repository tests. Neither number measures the chance of completing an arbitrary coding task.
 
 ## FAQ
 
 ### How do I stop my coding agent from losing its plan after /clear or a crash?
 
-Keep the plan on disk. planning-with-files writes task_plan.md, findings.md, and progress.md as durable files, re-injects the active plan at the start of each turn, and runs session recovery after /clear or a crash, so the plan survives /clear and context loss instead of dying with the window. In internal benchmark v1, a session killed mid-task resumed in 5.0 turns with the skill versus 13.3 for a raw agent with no planning method.
+Save the current goal, constraints and next step before the interruption. For session recovery, reopen the same project and select the task by PLAN_ID when there are several. Ask the agent to read the three files and compare them with actual changes. In internal benchmark v1, the average return to work took 5.0 turns with the skill versus 13.3 for a raw agent. That experiment used transcript catchup. Current automatic recovery reads only project planning files. We have no equivalent timing for the current method.
 
 ### What is the difference between planning-with-files and an agent memory tool?
 
-Agent memory tools recall facts from past sessions. planning-with-files manages the active execution state of the task the agent is working on right now: phases, status, dependencies, and the completion check. It solves planning continuity, not retrieval, and the two are complementary.
+Memory tools recall facts across sessions. This skill keeps the active task's goals, changes and checks in readable project files. Both can run together.
 
 ### How does this prevent context rot?
 
-Context rot is the drift that sets in as the context window fills and earlier instructions get crowded out. Because the plan is re-injected from disk at the start of each turn, the goals and phase status stay in the model's attention window however long the session runs. This is structured note-taking: durable state lives outside the window and is read back in when needed.
+A short saved plan makes the goal available when a long conversation pushes earlier instructions out of view. Active hooks on supported hosts can reload an excerpt. The agent should read the whole selected plan and inspect the current files before relying on it.
+
+### How do I reduce plan drift after a change request?
+
+Record what changed and keep earlier requirements that still apply. If the user adds a CSV download to a private report, test both the download and the access restriction.
+
+### Can it prevent AI coding hallucinations?
+
+No skill can guarantee that. Ask for the specific test and result behind each completion claim. The optional verification guard checks registered evidence against the selected task and inputs. It cannot detect a missing requirement the host never registered or a case the tests never exercised.
 
 ### Which coding agents does this work with?
 
-60+ agents, including Claude Code, OpenAI Codex CLI, Cursor, GitHub Copilot, Kiro, OpenCode, Continue, Pi, Hermes Agent by Nous Research (native plugin for the CLI and Hermes Desktop), and DeepSeek Harness (native plugin), each via a one-command install. Distribution follows the Agent Skills standard: the repo ships the canonical SKILL.md plus an in-tree .agents/skills/ layout, so tools that read the standard path discover the current skill from a plain git clone.
+Claude Code, Codex, Cursor, Pi, Hermes Agent, OpenCode, Qoder CLI, Continue and other compatible agents can use the planning files. Check the installation guide for native hooks and slash commands. Claude Code plugin users can invoke /planning-with-files:plan and /planning-with-files:status.
 
 ### How does this work with Claude Code's plan mode?
 
-They are complementary stages, not alternatives. Plan mode designs the approach before execution; planning-with-files persists execution state on disk while the work runs. After accepting a plan-mode plan, write it into task_plan.md as phases, and from that point the files survive /clear, compaction, and session death, which transcript-bound plan-mode output does not.
+Use plan mode to agree on the approach. Save approved phases in task_plan.md and record evidence as work proceeds. The plugin's /planning-with-files:plan command opens the saved workflow.
 
 ### What happens to the plan files after a task is complete?
 
-They are working memory, not a tracked deliverable: gitignored by default and not archived automatically, so the next task overwrites the root plan. Anything worth keeping should be promoted into code, a commit, or a doc. A completion-triggered archive step is a welcome opt-in extension.
+Existing files are preserved. Start a new named task for separate work. The owner can preview and approve archiving or restoring a named plan.
 
 ### How much overhead does the skill add?
 
-Steady state, about 330 tokens re-injected per user turn. That is the cost of persistent planning for long-running agent tasks: automatic recovery, plan re-surfacing, and tamper detection run as mechanisms rather than habits the model may forget. For tasks under 5 tool calls, skip the skill entirely.
+The [long-running task guide](https://github.com/OthmanAdi/planning-with-files/blob/master/docs/long-running-agent-tasks.md) reports about 330 tokens per user turn in its steady-state example. Actual cost depends on the active hooks and notes. Use quick mode for one saved outcome. Simple questions can stay in chat.

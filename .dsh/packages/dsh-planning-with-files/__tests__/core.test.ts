@@ -249,9 +249,28 @@ describe("injection", () => {
     expect(context.startsWith(`${BANNER}\n\n`)).toBe(true)
     expect(context).toContain("===BEGIN-PWF-DATA kind=plan nonce=")
     expect(context).toContain("kind=progress")
-    expect(context).toContain("T00:00:00Z")
-    expect(context).not.toContain("T12:34:56Z")
+    expect(context).toContain("- started 2026-09-02T12:34:56Z")
     expect(context).not.toContain("[planning-with-files] plan:")
+  })
+
+  it("frames saved times deterministically and reflects time-only edits", () => {
+    fs.writeFileSync(path.join(root, "task_plan.md"), "# Plan\n")
+    const file = path.join(root, "progress.md")
+    const progress =
+      "- Do not deploy before 2026-12-19T13:30:00Z\n" +
+      "- Failed at 2026-12-19T09:16:03.221Z\n" +
+      "- Retry at 2026-12-19T14:30:00+02:00 and 2026-12-19T08:30:00.123456-05:00\n"
+    fs.writeFileSync(file, progress)
+    const first = buildContext(root, root)
+    expect(first).toContain(progress)
+    expect(first).toContain(`sha256=${sha(file)}`)
+    expect(buildContext(root, root)).toBe(first)
+
+    const changed = progress.replace("13:30", "15:30")
+    fs.writeFileSync(file, changed)
+    const next = buildContext(root, root)
+    expect(next).toContain(changed)
+    expect(next).toContain(`sha256=${sha(file)}`)
   })
 
   it("names a slug plan, honours its attestation, and refuses tampered or unattested v3 plans", () => {

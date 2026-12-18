@@ -219,6 +219,51 @@ def test_missing_or_stale_is_retryable_but_interrupted_attempt_requires_handoff(
     assert guard(task, brief, *RETRY)["outcomes"]["base"]["status"] == "unverified"
 
 
+def test_interrupted_child_retires_a_pass_and_requires_inspection(task, monkeypatch):
+    brief = init(task)
+    for name in brief["required"]:
+        check(task, name, brief)
+    if sys.platform == "win32":
+        code = "import sys; sys.tracebacklimit = 0; raise KeyboardInterrupt"
+    else:
+        code = "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"
+    output = cli(task, "check", "base", "--scope", brief["scope"], "--input", "base",
+                 "--", sys.executable, "-I", "-c", code, rc=1)
+    assert b"base: unverified" in output
+    held = guard(task, brief, *RETRY)
+    assert held["pending"] == ["base"] and held["checks"] == "unverified"
+    assert held["reason"] == "inspect_interrupted_check"
+    assert held["outcomes"]["base"]["exit"] in (0xC000013A, -1073741510, -15)
+    review = guard(task, brief, *REVIEW, *RETRY)
+    assert review["reason"] == "inspect_interrupted_check"
+    assert review["independent"] == {"id": "base", "status": "unverified", "reason": "interrupted"}
+    assert guard(task, brief, *RETRY, "--stop")["reason"] == "user_stop"
+    monkeypatch.chdir(task.parents[1])
+    api = runpy.run_path(str(SCRIPT))
+    plan_hash, recovered = api["goal_brief"](str(task), include_warnings=True)
+    assert dict(recovered, plan_sha256=plan_hash) == dict(brief, warnings=["interrupted"])
+    check(task, "base", brief)
+    guard(task, brief, *REVIEW, action="finish", rc=0)
+
+
+@pytest.mark.parametrize("exit_code", [-2, -1073741510, 0xC000013A])
+def test_stored_interrupt_takes_precedence_over_a_real_failure(task, exit_code):
+    brief = init(task)
+    (task.parents[1] / "tests").write_bytes(b"wrong")
+    check(task, "tests", brief, rc=1)
+    check(task, "base", brief)
+    api = runpy.run_path(str(SCRIPT))
+    path = task / api["RECEIPT"]
+    record = json.loads(path.read_bytes())["record"]
+    record["attempts"]["base"]["exit"] = exit_code
+    api["store"](path, record)
+    held = guard(task, brief, *RETRY)
+    assert held["outcomes"]["base"]["exit"] == exit_code
+    assert held["outcomes"]["base"]["status"] == "unverified"
+    assert held["outcomes"]["tests"]["status"] == "failed"
+    assert held["reason"] == "inspect_interrupted_check"
+
+
 def test_legacy_record_cannot_be_promoted_by_guard(task):
     cli(task, "init", "tests")
     check(task, "tests")

@@ -104,8 +104,6 @@ _SLUG_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*\Z")
 _WS_BYTES = b" \t\n\r\x0b\x0c"
 _UTF8_BOM = b"\xef\xbb\xbf"
 _CHECKED_RE = re.compile(rb"^[ \t\x0b\x0c\r]*-[ \t\x0b\x0c\r]*\[[xX]\]")
-_TS_Z_RE = re.compile(rb"T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z")
-_TS_OFFSET_RE = re.compile(rb"T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})")
 _CONTROL_TO_SPACE = bytes.maketrans(
     bytes(list(range(1, 10)) + list(range(11, 32))), b" " * 30
 )
@@ -249,6 +247,22 @@ def strip_ws(data):
     return bytes(b for b in data if b not in _WS_BYTES and b != 0)
 
 
+def unsafe_active_pointer(path):
+    """A directory or link rejects selection, even when its target is absent."""
+    return is_link(path) or is_dir(path)
+
+
+def read_active_slug(path):
+    """Read an ordinary pointer with the same BOM handling as resolve-plan-dir.sh."""
+    try:
+        active = strip_ws(read_bytes(path))
+    except OSError:
+        return ""
+    if active.startswith(_UTF8_BOM):
+        active = active[len(_UTF8_BOM):]
+    return active.decode("ascii") if slug_is_valid(active) else ""
+
+
 def line_count(data):
     """`awk 'END { print NR + 0 }'`."""
     if not data:
@@ -281,29 +295,6 @@ def tail_lines(data, n):
     if data.endswith(b"\n"):
         out += b"\n"
     return out
-
-
-def normalize_wall_clock(data):
-    """The two `sed -E` substitutions applied to the progress tail.
-
-    Git for Windows ships a sed that reads CRLF as the line terminator: it
-    drops exactly one trailing carriage return from every newline-terminated
-    line it processes and keeps a lone trailing "\\r" on an unterminated last
-    line ("l2\\r\\r\\n" becomes "l2\\r\\n", "l4\\r" stays). Claude Code on
-    Windows runs the shell chain through that Git Bash, so on Windows this
-    twin does the same; GNU sed on Linux and BSD sed on macOS keep the byte.
-    """
-    strip_cr = os.name == "nt"
-    parts = data.split(b"\n")
-    out = []
-    for index, line in enumerate(parts):
-        terminated = index < len(parts) - 1
-        if strip_cr and terminated and line.endswith(b"\r"):
-            line = line[:-1]
-        line = _TS_Z_RE.sub(b"T00:00:00Z", line)
-        line = _TS_OFFSET_RE.sub(lambda m: b"T00:00:00" + m.group(2), line)
-        out.append(line)
-    return b"\n".join(out)
 
 
 def cache_dir(name):
@@ -1066,6 +1057,7 @@ class Injector(object):
         scope = ""
         explicit = bool(plan_prefix)
         plan_id = env.get("PLAN_ID", "")
+        active_file = plan_prefix + ".planning/.active_plan"
         ambiguous = plan_is_ambiguous(
             plan_prefix + ".planning", plan_root_pin if plan_root_pin else ".", plan_id
         )
@@ -1093,16 +1085,15 @@ class Injector(object):
                         "pin; a broken pin fails closed rather than selecting another plan."
                     )
                 raise Bail()
-        elif is_file(plan_prefix + ".planning/.active_plan"):
-            try:
-                active = strip_ws(read_bytes(plan_prefix + ".planning/.active_plan"))
-            except OSError:
-                active = b""
-            if active and slug_is_valid(active):
-                slug = active.decode("ascii")
+        elif unsafe_active_pointer(active_file):
+            raise Bail()
+        elif is_file(active_file):
+            slug = read_active_slug(active_file)
+            if slug:
                 if is_dir(plan_prefix + ".planning/" + slug) and not is_link(plan_prefix + ".planning/" + slug):
                     resolved = plan_prefix + ".planning/" + slug
                     scope = "scoped"
+        has_named_plan = False
         if not resolved and is_dir(plan_prefix + ".planning"):
             newest = ""
             newest_mt = 0
@@ -1122,6 +1113,7 @@ class Injector(object):
                     continue
                 if not is_file(candidate + "/task_plan.md"):
                     continue
+                has_named_plan = True
                 mtime = mtime_seconds(candidate)
                 if mtime > newest_mt:
                     newest_mt = mtime
@@ -1130,6 +1122,10 @@ class Injector(object):
                 resolved = newest
                 scope = "scoped"
         if not resolved and is_file(plan_prefix + "task_plan.md"):
+            # Match --include-pinned-root. Only an unbound cwd may use a
+            # legacy file after a stale pointer failed to select a named plan.
+            if plan_root_pin and (has_named_plan or os.path.lexists(active_file)):
+                raise Bail()
             resolved = plan_prefix + "."
             scope = "root"
         if not resolved:
@@ -1444,7 +1440,7 @@ class Injector(object):
                 view, truncated = self.bounded(raw, PROGRESS_VIEW_LIMIT, False)
                 self.frame("progress", view, truncated)
             else:
-                raw = normalize_wall_clock(tail_lines(progress, 20))[: PROGRESS_VIEW_LIMIT + 1]
+                raw = tail_lines(progress, 20)[: PROGRESS_VIEW_LIMIT + 1]
                 semantic = line_count(progress) > 20
                 view, truncated = self.bounded(raw, PROGRESS_VIEW_LIMIT, semantic)
                 self.frame("progress", view, truncated)
@@ -1686,15 +1682,11 @@ def resolve_plan_dir(env=None):
         return ("", "")
 
     active_file = fs_root + "/.active_plan"
+    if unsafe_active_pointer(active_file):
+        return ("", "")
     if is_file(active_file):
-        try:
-            active = strip_ws(read_bytes(active_file))
-        except OSError:
-            active = b""
-        if active.startswith(_UTF8_BOM):
-            active = active[len(_UTF8_BOM):]
-        if slug_is_valid(active):
-            slug = active.decode("ascii")
+        slug = read_active_slug(active_file)
+        if slug:
             candidate = fs_root + "/" + slug
             if is_dir(candidate) and not is_link(candidate) and within(candidate):
                 return found(slug)
@@ -1762,17 +1754,17 @@ class ClaudeDispatcher(object):
         spelled, fs = resolve_plan_dir(self.env)
         if spelled and is_file(fs + "/task_plan.md"):
             return (spelled, fs)
-        if self.env.get("PLAN_ID", ""):
+        if spelled or self.env.get("PLAN_ID", ""):
             return ("", "")
         pin = self.env.get("PWF_PLAN_ROOT", "")
         if pin:
             # Empty resolver output can indicate either a rejected selector
             # or a pinned legacy plan. Never substitute the launch directory.
-            if (not spelled and inject("preflight", self.env).strip() == b"PWF_PLAN_ELIGIBLE_V1"
+            if (inject("preflight", self.env).strip() == b"PWF_PLAN_ELIGIBLE_V1"
                     and is_file(pin + "/task_plan.md")):
                 return (pin, pin)
             return ("", "")
-        if plan_is_ambiguous(".planning", "."):
+        if unsafe_active_pointer(".planning/.active_plan") or plan_is_ambiguous(".planning", "."):
             return ("", "")
         if is_file("task_plan.md"):
             return (".", ".")

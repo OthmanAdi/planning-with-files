@@ -78,14 +78,7 @@ if (Test-Path -LiteralPath $planFile -PathType Leaf) {
     Write-Output ""
     Write-Output "=== recent progress ==="
     if (Test-Path -LiteralPath $progressFile -PathType Leaf) {
-        # Timestamp normalization matches scripts/inject-plan.sh and the sh twin
-        # (KV-cache stability, v2.40): wall-clock times in the injected tail move
-        # every fire otherwise.
-        Get-Content -LiteralPath $progressFile -Tail 20 -Encoding UTF8 |
-            ForEach-Object {
-                $line = $_ -replace 'T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z', 'T00:00:00Z'
-                $line -replace 'T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})', 'T00:00:00$2'
-            }
+        Get-Content -LiteralPath $progressFile -Tail 20 -Encoding UTF8
         Write-Output "[planning-with-files] Preview may omit failures. Read the selected progress.md and verify current results before claiming success."
     }
     Write-Output ""

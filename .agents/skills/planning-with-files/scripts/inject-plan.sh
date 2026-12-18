@@ -294,6 +294,8 @@ is_within_root() {
 # Shared .active_plan and directory mtime cannot identify this session's plan.
 # Check before selection or preflight, even when isolation was never armed.
 PLAN_AMBIGUOUS=0
+HAS_NAMED_PLAN=0
+ACTIVE_FILE="${PLAN_PREFIX}.planning/.active_plan"
 if [ -z "${PLAN_ID:-}" ]; then
     PLAN_COUNT=0
     if [ -d "${PLAN_PREFIX}.planning/sessions" ] && [ -f "${PLAN_PREFIX}task_plan.md" ]; then
@@ -304,6 +306,7 @@ if [ -z "${PLAN_ID:-}" ]; then
         [ -L "$plan_candidate_dir" ] && continue
         [ -f "$plan_candidate" ] || continue
         slug_is_valid "${plan_candidate_dir##*/}" || continue
+        HAS_NAMED_PLAN=1
         PLAN_COUNT=$((PLAN_COUNT + 1))
         if [ "$PLAN_COUNT" -gt 1 ]; then PLAN_AMBIGUOUS=1; break; fi
     done
@@ -343,8 +346,13 @@ if [ -n "${PLAN_ID:-}" ]; then
         fi
         exit 0
     fi
-elif [ -f "${PLAN_PREFIX}.planning/.active_plan" ]; then
-    AP=$(tr -d '\r\n[:space:]' < "${PLAN_PREFIX}.planning/.active_plan" 2>/dev/null)
+elif [ -L "$ACTIVE_FILE" ] || [ -d "$ACTIVE_FILE" ]; then
+    # A rejected pointer must not select a different plan by mtime.
+    exit 0
+elif [ -f "$ACTIVE_FILE" ]; then
+    AP=$(tr -d '\r\n[:space:]' < "$ACTIVE_FILE" 2>/dev/null)
+    UTF8_BOM=$(printf '\357\273\277')
+    AP=${AP#"$UTF8_BOM"}
     if [ -n "$AP" ] && slug_is_valid "$AP" && [ -d "${PLAN_PREFIX}.planning/${AP}" ] && [ ! -L "${PLAN_PREFIX}.planning/${AP}" ]; then
         RESOLVED="${PLAN_PREFIX}.planning/${AP}"; SCOPE="scoped"
     fi
@@ -362,7 +370,14 @@ if [ -z "$RESOLVED" ] && [ -d "${PLAN_PREFIX}.planning" ]; then
     done
     [ -n "$NEWEST" ] && { RESOLVED="$NEWEST"; SCOPE="scoped"; }
 fi
-if [ -z "$RESOLVED" ] && [ -f "${PLAN_PREFIX}task_plan.md" ]; then RESOLVED="${PLAN_PREFIX}."; SCOPE="root"; fi
+if [ -z "$RESOLVED" ] && [ -f "${PLAN_PREFIX}task_plan.md" ]; then
+    # Match resolve-plan-dir.sh --include-pinned-root. An unbound cwd keeps
+    # the historical legacy fallback after a stale pointer.
+    if [ -n "$PLAN_PREFIX" ] && { [ "$HAS_NAMED_PLAN" = 1 ] || [ -e "$ACTIVE_FILE" ] || [ -L "$ACTIVE_FILE" ]; }; then
+        exit 0
+    fi
+    RESOLVED="${PLAN_PREFIX}."; SCOPE="root"
+fi
 [ -z "$RESOLVED" ] && exit 0
 
 # Do not probe or execute any interpreter until a real plan exists. Before
@@ -1529,7 +1544,7 @@ echo ''
 # Progress context. In autonomous/gated mode the raw progress.md tail is
 # replaced by a structured ledger summary (security A1.5: the raw tail is
 # injected every turn with no attestation). Legacy mode keeps the exact v2
-# raw-tail output, timestamp-normalized for KV-cache stability.
+# raw progress tail. Timestamps can be deadlines or failure evidence.
 case "$MODE" in
     autonomous|gated)
         PROGRESS_SNAPSHOT=$(mktemp "$SNAP_ROOT/progress.XXXXXX" 2>/dev/null) || exit 0
@@ -1540,7 +1555,7 @@ case "$MODE" in
             # private directory. It never reopens live planning files.
             sh "$LSUM_SH" "$LEDGER_SNAPSHOT_DIR" 2>/dev/null | head -c 32769 > "$RAW_PROGRESS"
         else
-            tail -20 "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null | sed -E 's/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z/T00:00:00Z/g; s/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})/T00:00:00\2/g' | head -c 32769 > "$RAW_PROGRESS"
+            tail -20 "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null | head -c 32769 > "$RAW_PROGRESS"
             PROGRESS_LINE_COUNT=$(awk 'END { print NR + 0 }' "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null)
             case "$PROGRESS_LINE_COUNT" in ''|*[!0-9]*) PROGRESS_LINE_COUNT=21 ;; esac
             [ "$PROGRESS_LINE_COUNT" -gt 20 ] && PROGRESS_SEMANTIC_TRUNCATED=true
@@ -1553,7 +1568,7 @@ case "$MODE" in
     *)
         PROGRESS_SNAPSHOT=$(mktemp "$SNAP_ROOT/progress.XXXXXX" 2>/dev/null) || exit 0
         RAW_PROGRESS=$(mktemp "$SNAP_ROOT/raw-progress.XXXXXX" 2>/dev/null) || exit 0
-        tail -20 "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null | sed -E 's/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z/T00:00:00Z/g; s/T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})/T00:00:00\2/g' | head -c 32769 > "$RAW_PROGRESS"
+        tail -20 "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null | head -c 32769 > "$RAW_PROGRESS"
         PROGRESS_LINE_COUNT=$(awk 'END { print NR + 0 }' "$PROGRESS_SOURCE_SNAPSHOT" 2>/dev/null)
         case "$PROGRESS_LINE_COUNT" in ''|*[!0-9]*) PROGRESS_LINE_COUNT=21 ;; esac
         PROGRESS_LINE_TRUNCATED=false

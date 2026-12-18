@@ -1,15 +1,7 @@
 """Byte-determinism tests for the plan-injection surfaces (issue #210).
 
-The question behind issue #210: does re-injecting plan context every turn
-break prompt caching? The canonical injection script answers it by being
-byte-deterministic — identical stdout for identical on-disk state — and by a
-sed pass (v2.40) that normalizes wall-clock times in the injected progress.md
-tail so the KV-cache prefix stays warm across turns.
-
-The suite proved byte-stability for ledger-summary.sh (test_ledger.py) but
-never for inject-plan.sh itself, and the two dedicated IDE hooks under
-.cursor/hooks/ and .codex/hooks/ emitted the raw progress tail WITHOUT the
-normalization until the fix this file pins.
+Unchanged input must yield identical output. A clock value saved to progress.md
+is part of that input. It can describe a deadline, a failure, or a retry window.
 
 Covers:
   * inject-plan.sh fired twice against an untouched fixture is byte-identical
@@ -18,15 +10,7 @@ Covers:
     autonomous mode (ledger summary instead of the raw progress tail).
   * pretool output is unaffected by a progress.md append — this is the block
     that fires most often, so its stability matters most.
-  * userprompt DOES change after a progress.md append. That is intent, not a
-    bug: the tail is fresh context, only its timestamps are frozen.
-  * No raw wall-clock time survives into injected output on any of the three
-    routes: scripts/inject-plan.sh, .cursor/hooks/user-prompt-submit.sh,
-    .codex/hooks/user-prompt-submit.sh. The two dedicated hooks are exercised
-    against a legacy-root fixture (task_plan.md / progress.md at the fixture
-    root): the cursor hook reads only ./task_plan.md, and the codex hook falls
-    back to the root files when no .planning/ dir exists (its resolver shim
-    finds nothing to resolve).
+  * userprompt includes new progress, preserving the original times on every route.
 """
 from __future__ import annotations
 
@@ -74,7 +58,7 @@ PLAN_CONTENT = (
 )
 
 # The RAWPROGRESS marker lets the autonomous test assert the raw tail is NOT
-# injected; the timestamps exercise the v2.40 normalization in legacy mode.
+# injected; the timestamps must survive the legacy progress preview.
 PROGRESS_CONTENT = (
     "## Session RAWPROGRESS\n"
     "- worked at 2026-08-01T11:02:55Z\n"
@@ -286,21 +270,8 @@ sys.stdout.buffer.write(out.encode("utf-8"))
 
 
 @unittest.skipUnless(have_sh(), "sh not available on this platform")
-class NoRawWallClockTests(unittest.TestCase):
-    """No raw wall-clock time may reach the model on ANY injection route.
-
-    Legacy-root fixture (task_plan.md / progress.md at the fixture root): the
-    cursor hook reads only ./task_plan.md and ./progress.md, and the codex hook
-    falls back to the root files when no .planning/ dir exists, so this single
-    fixture shape exercises all three routes on the same input.
-
-    The plan file deliberately contains no timestamps — the injected plan HEAD
-    is not normalized on any route (plan content is user-owned); only the
-    progress tail carries machine-written wall-clock times.
-    """
-
-    RAW_CLOCK = "T11:02:55"
-    RAW_CLOCK_SUBSEC = "T09:16:03"
+class SavedProgressTimeTests(unittest.TestCase):
+    """The same saved times must reach all adapters on every read."""
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="pwf-wallclock-"))
@@ -331,29 +302,16 @@ class NoRawWallClockTests(unittest.TestCase):
             check=False,
         )
 
-    def _assert_normalized(self, stdout: str, route: str) -> None:
+    def _assert_preserved(self, stdout: str, route: str) -> None:
         # Vacuous-pass guard: the route must actually have injected the tail.
         self.assertTrue(
             "=== recent progress ===" in stdout
             or "===BEGIN-PWF-DATA kind=progress nonce=" in stdout,
             f"{route}: expected a progress payload in the injected output",
         )
-        self.assertNotIn(
-            self.RAW_CLOCK,
-            stdout,
-            f"{route}: raw wall-clock time leaked into injected output "
-            f"(KV-cache buster — every turn gets a different byte stream)",
-        )
-        self.assertNotIn(
-            self.RAW_CLOCK_SUBSEC,
-            stdout,
-            f"{route}: raw sub-second wall-clock time leaked into injected output",
-        )
-        self.assertIn(
-            "T00:00:00Z",
-            stdout,
-            f"{route}: expected the normalized epoch-zero form in the tail",
-        )
+        self.assertIn("2026-08-01T11:02:55Z", stdout, route)
+        self.assertIn("2026-08-01T09:16:03.221Z", stdout, route)
+        self.assertNotIn("2026-08-01T00:00:00Z", stdout, route)
 
     def test_progress_preview_warns_when_a_failure_falls_outside_the_tail(self) -> None:
         # A summary below the test table may describe an earlier revision.
@@ -386,32 +344,32 @@ class NoRawWallClockTests(unittest.TestCase):
                 self.assertIn("Preview may omit failures", output)
                 self.assertIn("verify current results before claiming success", output)
 
-    def test_canonical_inject_plan_normalizes_wall_clock(self) -> None:
+    def test_canonical_inject_plan_preserves_saved_time(self) -> None:
         result = self._run(["sh", str(INJECT_PLAN), "--context=userprompt"])
         self.assertEqual(0, result.returncode, result.stderr)
-        self._assert_normalized(result.stdout, "scripts/inject-plan.sh")
+        self._assert_preserved(result.stdout, "scripts/inject-plan.sh")
 
-    def test_cursor_hook_normalizes_wall_clock(self) -> None:
+    def test_cursor_hook_preserves_saved_time(self) -> None:
         result = self._run(["sh", str(CURSOR_HOOK)])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("ACTIVE PLAN", result.stdout)
-        self._assert_normalized(result.stdout, ".cursor/hooks/user-prompt-submit.sh")
+        self._assert_preserved(result.stdout, ".cursor/hooks/user-prompt-submit.sh")
 
-    def test_codex_hook_normalizes_wall_clock(self) -> None:
+    def test_codex_hook_preserves_saved_time(self) -> None:
         result = self._run(["sh", str(CODEX_HOOK)])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("ACTIVE PLAN", result.stdout)
-        self._assert_normalized(result.stdout, ".codex/hooks/user-prompt-submit.sh")
+        self._assert_preserved(result.stdout, ".codex/hooks/user-prompt-submit.sh")
 
-    def test_hermes_adapter_normalizes_wall_clock(self) -> None:
+    def test_hermes_adapter_preserves_saved_time(self) -> None:
         # The Hermes plugin builds its injection in Python rather than in shell,
-        # so it never received the v2.40 sed pass. Same contract, same fixture.
+        # so test it with the same input as the shell adapters.
         # Its package directory name contains a dash, so it cannot be imported
         # by name; load it under a synthetic package instead.
         result = self._run([sys.executable, "-c", _HERMES_PROBE])
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("ACTIVE PLAN", result.stdout)
-        self._assert_normalized(result.stdout, ".hermes/plugins/planning-with-files")
+        self._assert_preserved(result.stdout, ".hermes/plugins/planning-with-files")
 
 
 if __name__ == "__main__":

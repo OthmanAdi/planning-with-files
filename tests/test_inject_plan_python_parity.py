@@ -183,9 +183,9 @@ class InjectorParityTests(ParityCase):
             "validate": "PWF_PLAN_ACCEPTED_V1",
         })
         self.assertIn(b"kind=progress", out["userprompt"])
-        self.assertIn(b"T00:00:00Z", out["userprompt"])
-        self.assertIn(b"T00:00:00+02:00", out["userprompt"])
-        self.assertNotIn(b"T05:46:32Z", out["userprompt"])
+        self.assertIn(b"T05:46:32Z", out["userprompt"])
+        self.assertIn(b"T06:01:02.250+02:00", out["userprompt"])
+        self.assertNotIn(b"T00:00:00Z", out["userprompt"])
 
     def test_no_plan_is_silent_everywhere(self):
         self.assert_parity(forbid={c: "planning-with-files" for c in CONTEXTS})
@@ -202,25 +202,18 @@ class InjectorParityTests(ParityCase):
         # The frame's own newline is the only one between the payload and END.
         self.assert_parity(expect={"userprompt": "- [ ] two\n===END-PWF-DATA kind=plan"})
 
-    @unittest.skipIf(sys.platform == "darwin", "BSD sed appends a newline the GNU reference and the twin do not")
     def test_progress_without_trailing_newline(self):
         self.legacy_root(progress="# P\n- last line has no newline")
         self.assert_parity(expect={"userprompt": "no newline\n===END-PWF-DATA kind=progress"})
 
-    def test_crlf_progress_tail_matches_the_local_sed(self):
-        """Git for Windows' sed drops the CR before each LF; GNU and BSD sed keep it.
-
-        The twin mirrors whichever the local reference does, and the frame's
-        bytes= and sha256= prove it: a single kept or dropped byte changes both.
-        """
-        progress = b"l1\r\nl2\r\r\nl3 at 2026-01-01T10:11:12Z\r\nl4 at 2026-01-01T10:11:12.5+02:00\r\n"
+    def test_crlf_progress_tail_preserves_saved_deadlines_and_failure_times(self):
+        progress = (b"l1\r\nl2\r\r\nNo rollout before 2026-12-19T13:30:00Z.\r\n"
+                    b"FAILED at 2026-12-19T13:25:21.330+02:00\r\n"
+                    b"Retry after 2026-12-19T12:01:30.09-07:00\r\n")
         self.legacy_root(progress=progress)
         out = self.assert_parity(contexts=("userprompt",))
-        body = out["userprompt"]
-        if os.name == "nt":
-            self.assertIn(b"l1\nl2\r\nl3 at 2026-01-01T00:00:00Z\nl4 at 2026-01-01T00:00:00+02:00\n", body)
-        else:
-            self.assertIn(b"l1\r\nl2\r\r\nl3 at 2026-01-01T00:00:00Z\r\nl4 at 2026-01-01T00:00:00+02:00\r\n", body)
+        self.assertIn(progress, out["userprompt"])
+        self.assertNotIn(b"T00:00:00", out["userprompt"])
 
     def test_progress_missing_empty_and_symlinked(self):
         self.legacy_root(progress=None)
@@ -262,7 +255,7 @@ class InjectorParityTests(ParityCase):
         write(self.project / ".planning" / ".active_plan", "2026-09-01-alpha\n".encode("utf-16"))
         self.assert_parity(expect={"userprompt": "Task Plan: 2026-09-01-alpha"})
 
-    def test_bom_pointer_is_rejected_and_single_live_plan_wins(self):
+    def test_bom_pointer_to_absent_directory_still_allows_single_live_plan(self):
         self.slug("2026-09-03-beta", mtime=1_700_000_100)
         write(self.project / ".planning" / ".active_plan", b"\xef\xbb\xbf2026-09-01-alpha\n")
         self.assert_parity(expect={"userprompt": "Task Plan: 2026-09-03-beta"})

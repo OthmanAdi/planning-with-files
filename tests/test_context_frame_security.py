@@ -142,16 +142,22 @@ class ContextFrameSecurityTests(unittest.TestCase):
                     self.assertIn("line-99", tail)
                     self.assertIn("truncated=true", tail)
 
-    def test_progress_normalization_precedes_digest_and_nonce(self) -> None:
-        raw = b"worked 2026-08-29T13:42:41.123+02:00\n"
-        normalized = b"worked 2026-08-29T00:00:00+02:00\n"
-        expected_digest = hashlib.sha256(normalized).hexdigest()
+    def test_progress_digest_and_nonce_cover_saved_timestamps(self) -> None:
+        raw = (
+            b"Do not deploy before 2026-12-19T13:30:00Z\n"
+            b"FAILED at 2026-12-19T13:42:41.123+02:00\n"
+        )
+        expected_digest = hashlib.sha256(raw).hexdigest()
+        expected_nonce = hashlib.sha256(
+            b"planning-with-files-context-v1\0progress\0" + raw
+        ).hexdigest()[:24]
         for module in MODULES:
             with self.subTest(module=module.__name__):
                 frame = module.frame_bytes("progress", raw)
-                self.assertNotIn("13:42:41", frame)
-                self.assertIn("T00:00:00+02:00", frame)
-                self.assertIn(f"sha256={expected_digest}", frame)
+                self.assertIn(raw.decode("ascii"), frame)
+                self.assertIn(f"bytes={len(raw)} sha256={expected_digest}", frame)
+                self.assertIn(f"nonce={expected_nonce}", frame)
+                self.assertEqual(frame, module.frame_bytes("progress", raw))
 
     def test_missing_attestation_refuses_autonomous_and_gated_modes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

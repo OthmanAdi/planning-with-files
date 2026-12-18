@@ -111,6 +111,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Shivansh Dwivedi](https://github.com/shvuuuu)**, [PR #416](https://github.com/OthmanAdi/planning-with-files/pull/416)
+  - Fixed Stop reminders in Arabic, German, Spanish, Simplified Chinese and Traditional Chinese. Added tests for missing, unfinished and completed plans.
+
 - **[Pablo Miguel Argudo](https://github.com/pma1999)**, [PR #415](https://github.com/OthmanAdi/planning-with-files/pull/415)
   - Ran six Hermes CLI recovery trials and documented the two phase-format failures with redacted receipts and grader output.
 
@@ -581,6 +584,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 130 (129 community contributors plus the maintainer)
+**Total Contributors:** 131 (130 community contributors plus the maintainer)
 
-*Last updated: 2026-12-15*
+*Last updated: 2026-12-18*

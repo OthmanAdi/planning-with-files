@@ -40,8 +40,6 @@ const PROGRESS_TAIL_LINES = 20
 const MAX_SOURCE_BYTES = 4 * 1024 * 1024
 const MAX_BYTES: Record<string, number> = { plan: 64 * 1024, progress: 16 * 1024 }
 const FRAME_DOMAIN = Buffer.from("planning-with-files-context-v1\0", "utf8")
-const WALL_CLOCK_UTC = /T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z/g
-const WALL_CLOCK_OFFSET = /T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([+-][0-9]{2}:[0-9]{2})/g
 
 export type Env = Record<string, string | undefined>
 
@@ -341,10 +339,6 @@ export function ambiguityNotice(conflicts: string[]): string {
 // framing (parity with context_frame.py)
 // ---------------------------------------------------------------------------
 
-export function normalizeWallClock(text: string): string {
-  return text.replace(WALL_CLOCK_UTC, "T00:00:00Z").replace(WALL_CLOCK_OFFSET, "T00:00:00$2")
-}
-
 function boundedUtf8(data: Buffer, limit: number): { payload: Buffer; truncated: boolean } {
   if (data.length <= limit) return { payload: data, truncated: false }
   let cut = limit
@@ -365,7 +359,7 @@ export function selectLines(text: string, opts: { head?: number; tail?: number }
 }
 
 export function frameBytes(kind: "plan" | "progress", data: Buffer, truncated = false): string {
-  if (kind === "progress") data = Buffer.from(normalizeWallClock(data.toString("utf8")), "utf8")
+  // Saved timestamps are part of the payload. Unchanged bytes already yield a stable frame.
   const bounded = boundedUtf8(data, MAX_BYTES[kind])
   const payload = bounded.payload
   const wasTruncated = truncated || bounded.truncated

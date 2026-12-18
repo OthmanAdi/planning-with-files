@@ -360,6 +360,20 @@ class HermesAdapterTests(unittest.TestCase):
             self.assertEqual(1, result["counts"]["pending"])
             self.assertIn("Validated setup", result["recent_progress"])
 
+    def test_status_and_injection_preserve_saved_progress_times(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "task_plan.md").write_text("# Plan\n", encoding="utf-8")
+            progress = (
+                "Do not deploy before 2026-12-19T13:30:00Z\n"
+                "FAILED at 2026-12-19T07:25:41.123-05:00"
+            )
+            (root / "progress.md").write_bytes((progress + "\n").encode())
+            status = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
+            self.assertEqual(progress, status["recent_progress"])
+            context = hooks_module.build_user_prompt_context(root)
+            self.assertIn(progress, context)
+
     def test_pre_llm_hook_injects_context_when_plan_exists(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
