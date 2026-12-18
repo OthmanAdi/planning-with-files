@@ -1766,29 +1766,73 @@ def hook_json(event_name, context):
     )
 
 
+def _windows_turn_user():
+    """Return a SID pointer backed by the current process's TOKEN_USER buffer."""
+    import ctypes
+
+    api = ctypes.windll.advapi32
+    token = ctypes.c_void_p()
+    if not api.OpenProcessToken(ctypes.c_void_p(-1), 8, ctypes.byref(token)):  # TOKEN_QUERY
+        raise OSError("cannot query marker owner")
+    try:
+        user = ctypes.create_string_buffer(256)
+        size = ctypes.c_ulong()
+        if not api.GetTokenInformation(token, 1, user, len(user), ctypes.byref(size)):
+            raise OSError("cannot read marker owner")
+        return ctypes.c_void_p.from_buffer(user)
+    finally:
+        ctypes.windll.kernel32.CloseHandle(token)
+
+
+def _create_windows_turn_directory(root):
+    """Set owner and protected permissions at creation, never repair an existing path."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [("length", wintypes.DWORD), ("descriptor", ctypes.c_void_p),
+                    ("inherit", wintypes.BOOL)]
+
+    api = ctypes.windll.advapi32
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    sid = ctypes.c_wchar_p()
+    descriptor = ctypes.c_void_p()
+    try:
+        # mkdir(0700) leaves ownership to the token default, which may be
+        # Administrators. Name this user explicitly in both the owner and ACL.
+        if not api.ConvertSidToStringSidW(_windows_turn_user(), ctypes.byref(sid)):
+            raise OSError("cannot identify marker owner")
+        sddl = "O:{0}D:P(A;OICI;FA;;;{0})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)".format(sid.value)
+        if not api.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl, 1, ctypes.byref(descriptor), None):
+            raise OSError("cannot protect marker directory")
+        attrs = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        if not kernel.CreateDirectoryW(root, ctypes.byref(attrs)):
+            error = ctypes.get_last_error()
+            if error != 183:  # ERROR_ALREADY_EXISTS, still verify the opened directory below
+                raise ctypes.WinError(error)
+    finally:
+        if descriptor:
+            kernel.LocalFree(descriptor)
+        if sid:
+            kernel.LocalFree(sid)
+
+
 def _private_windows_turn_directory(fd):
     """Only trust the user's own directory and a restricted Windows DACL."""
     import ctypes
     import msvcrt
 
     api = ctypes.windll.advapi32
-    kernel = ctypes.windll.kernel32
     pointer = ctypes.c_void_p
     ref = ctypes.byref
-    token, owner, acl, descriptor = pointer(), pointer(), pointer(), pointer()
+    owner, acl, descriptor = pointer(), pointer(), pointer()
     try:
-        # TOKEN_QUERY, TokenUser. TOKEN_USER starts with the user's SID.
-        if not api.OpenProcessToken(pointer(-1), 8, ref(token)):
-            return False
-        user = ctypes.create_string_buffer(256)
-        size = ctypes.c_ulong()
-        if not api.GetTokenInformation(token, 1, user, len(user), ref(size)):
-            return False
         # SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION.
         if api.GetSecurityInfo(pointer(msvcrt.get_osfhandle(fd)), 1, 5,
                                ref(owner), None, ref(acl), None, ref(descriptor)):
             return False
-        if not owner or not acl or not api.EqualSid(owner, pointer.from_buffer(user)):
+        if not owner or not acl or not api.EqualSid(owner, _windows_turn_user()):
             return False
         # Accept only simple allow entries for the owner, SYSTEM or admins.
         # The ACL header's AceCount is at offset 4 and ACCESS_ALLOWED_ACE's
@@ -1805,10 +1849,8 @@ def _private_windows_turn_directory(fd):
                 return False
         return True
     finally:
-        if token:
-            kernel.CloseHandle(token)
         if descriptor:
-            kernel.LocalFree(descriptor)
+            ctypes.windll.kernel32.LocalFree(descriptor)
 
 
 def _open_turn_directory(base, create):
@@ -1858,11 +1900,8 @@ def _open_turn_directory(base, create):
         import msvcrt
 
         root = os.path.join(os.path.realpath(base), "pwf-turn")
-        if create:
-            try:
-                os.mkdir(root, 0o700)
-            except FileExistsError:
-                pass
+        if create and not os.path.lexists(root):
+            _create_windows_turn_directory(root)
         # OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, no
         # FILE_SHARE_DELETE. Hold the directory open through claim or clear.
         handle = _winapi.CreateFile(root, 0x20080, 3, 0, 3, 0x02200000, 0)

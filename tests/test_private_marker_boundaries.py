@@ -113,6 +113,39 @@ class PrivateMarkerTests(unittest.TestCase):
         self.assertTrue(marker.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows access control")
+    def test_new_windows_cache_has_explicit_user_ownership_and_access(self):
+        # The token's default owner can be a group on elevated runners.
+        # Check the on-disk ACL independently of the hook's own validator.
+        import subprocess
+
+        self.cache.mkdir()
+        self.assertFalse(self.seen())
+        script = """
+        $ErrorActionPreference = 'Stop'
+        $acl = [IO.Directory]::GetAccessControl($env:PWF_TEST_DIRECTORY)
+        $sid = [System.Security.Principal.SecurityIdentifier]
+        $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        if ($acl.GetOwner($sid) -ne $user) { throw 'not owned by current user' }
+        if (-not $acl.AreAccessRulesProtected) { throw 'inherited DACL' }
+        $access = $acl.GetAccessRules($true, $false, $sid)
+        if ($user -notin $access.IdentityReference) { throw 'missing explicit user access' }
+        """
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                       env=dict(os.environ, PWF_TEST_DIRECTORY=str(self.root)), check=True)
+        self.assertTrue(self.seen())
+
+    @unittest.skipUnless(os.name == "nt", "Windows access control")
+    def test_existing_windows_cache_with_extra_readers_is_never_repaired(self):
+        import subprocess
+
+        self.root.mkdir(parents=True)
+        subprocess.run(["icacls", str(self.root), "/grant", "*S-1-5-32-545:(OI)(CI)(RX)"],
+                       check=True, stdout=subprocess.DEVNULL)
+        self.assertFalse(self.seen())
+        self.assertFalse(self.seen())
+        self.assertEqual([], list(self.root.iterdir()))
+
+    @unittest.skipUnless(os.name == "nt", "Windows access control")
     def test_failed_directory_access_check_keeps_reminder_and_marker(self):
         self.assertFalse(self.seen())
         marker, = self.root.iterdir()
