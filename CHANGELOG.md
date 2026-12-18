@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.34.1] - 2026-12-18
+
+### Security
+
+- Plan initialization isolates Python imports when generating task IDs and uses operating system randomness for framing tokens. Update the installed helper scripts before working in an unfamiliar checkout.
+- Ledger and phase writers check the selected project and task before writing. A failed ledger lock leaves the other writer's lock in place.
+- Hook reminders use private marker storage. Automatic session start reads planning files directly. Explicit history requests reject conflicting modes and incomplete project identities.
+- Autonomous and gated progress summaries use phase and worker numbers and fixed event categories. If the summary helper is unavailable, the agent receives a notice. Raw worker notes stay out of that block.
+
+### Fixed
+
+- When both standalone and marketplace copies are installed, fallback lookup now follows the documented search order. The subagent filter checks whether a plan is eligible before parsing the event.
+- The [verification guide](skills/planning-with-files/verification.md) explains how to review a project check before authorizing it. An explicit `check` runs a command with the caller's permissions.
+
 ## [3.34.0] - 2026-12-18
 
 ### Added

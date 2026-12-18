@@ -44,8 +44,11 @@ from __future__ import annotations
 
 import glob
 import importlib.util
+import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -101,10 +104,9 @@ REQUIRED_SIBLING_SCRIPTS = (
 NOT_FOUND_NOTICE = "hook script not found"
 
 # Hosts whose variants carry the generated first-match-wins loop dispatch
-# (plus the five language variants under skills/). The canonical skill and the
-# .agents mirror install through Claude Code where CLAUDE_SKILL_DIR is always
-# set; they keep the legacy ls-fallback shape and their silent-when-absent
-# behavior, pinned by test_hook_body_v240.py.
+# (plus the five language variants under skills/). The canonical skill, .pi
+# and .agents use the two fixed Claude fallback paths and stay silent when
+# neither the host-selected script nor a fallback is present.
 LOOP_DISPATCH_HOSTS = (
     ".codebuddy",
     ".codex",
@@ -380,13 +382,11 @@ class HookDispatchParityTests(unittest.TestCase):
                                 "dispatch cannot resolve on its host",
                             )
 
-    def test_loop_dispatch_uses_first_match_wins_not_ls_head(self):
+    def test_dispatch_uses_first_match_wins_not_ls_head(self):
         # ``ls a b c | head -1`` SORTS, so the marketplace copy beat the
         # host-native one whenever both existed. The eleven converted variants
         # must use the first-match-wins loop and must not carry the ls idiom.
-        files = self._loop_dispatch_files()
-        self.assertTrue(files, "no loop-dispatch variants discovered")
-        for f, data in files:
+        for f, data in self.files:
             with self.subTest(file=str(f.relative_to(REPO_ROOT))):
                 for event in DISPATCH_EVENTS:
                     commands = _event_commands(data["hooks"], event)
@@ -405,12 +405,13 @@ class HookDispatchParityTests(unittest.TestCase):
                             f"{f}: {event} scalar still uses the ls-discovery "
                             "idiom",
                         )
-                        self.assertRegex(
-                            cmd,
-                            FIRST_MATCH_LOOP_RE,
-                            f"{f}: {event} scalar carries no first-match-wins "
-                            "discovery loop",
-                        )
+                        if _is_loop_dispatch(f):
+                            self.assertRegex(
+                                cmd,
+                                FIRST_MATCH_LOOP_RE,
+                                f"{f}: {event} scalar carries no first-match-wins "
+                                "discovery loop",
+                            )
 
     def test_pwf_script_dir_is_the_first_candidate(self):
         # The opt-in escape hatch for workspace installs must win over every
@@ -428,7 +429,7 @@ class HookDispatchParityTests(unittest.TestCase):
                         for candidate_list in loops:
                             first = candidate_list.split('" "')[0].strip('"')
                             self.assertTrue(
-                                first.startswith("${PWF_SCRIPT_DIR}/"),
+                                first.startswith("${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/"),
                                 f"{f}: {event} scalar's first candidate is "
                                 f"{first!r}, not the ${{PWF_SCRIPT_DIR}} "
                                 "escape hatch",
@@ -553,6 +554,99 @@ class HookDispatchParityTests(unittest.TestCase):
                             "anchored at $HOME or an allowed env var — a "
                             "cloned repo could plant the script it executes",
                         )
+
+
+@unittest.skipUnless(shutil.which("sh"), "requires POSIX sh")
+class FixedFallbackTests(unittest.TestCase):
+    """Run the actual dispatchers with disposable, distinguishable installs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="pwf dispatch ")
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.home = self.base / "test home"
+        self.skill = self.home / ".claude/skills/planning-with-files/scripts"
+        self.market = self.home / ".claude/plugins/marketplaces/planning-with-files/scripts"
+        self.wrapper = self.base / "gate-stop.sh"
+        shutil.copyfile(REPO_ROOT / "skills/planning-with-files/scripts/gate-stop.sh", self.wrapper)
+        self.env = dict(os.environ, HOME=self.home.as_posix(), LC_ALL="C")
+        for key in ("CLAUDE_PLUGIN_ROOT", "CLAUDE_SKILL_DIR", "CODEBUDDY_PLUGIN_ROOT",
+                    "PWF_SCRIPT_DIR", "PLANNING_DISABLED", "PWF_GUARD_SCOPE",
+                    "PWF_GUARD_INDEPENDENT"):
+            self.env.pop(key, None)
+
+    def install(self, directory, script, label):
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / script).write_bytes(
+            f'IFS= read -r line\nprintf "{label} %s %s" "$1" "$line"\nexit 23\n'.encode()
+        )
+
+    def dispatch(self, args, expected, status=0):
+        result = subprocess.run(
+            ["sh", *args], cwd=self.base, env=self.env, input=b"{}\n",
+            capture_output=True, timeout=15,
+        )
+        self.assertEqual(status, result.returncode, result.stderr)
+        self.assertEqual(expected.encode(), result.stdout)
+        self.assertEqual(b"", result.stderr)
+
+    def commands(self, variant):
+        path = REPO_ROOT / variant / "planning-with-files/SKILL.md"
+        hooks = _load_yaml(_frontmatter(path.read_text(encoding="utf-8")))["hooks"]
+        return {event: _event_commands(hooks, event)[0] for event in HELPER_EVENTS}
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "requires PyYAML")
+    def test_all_events_prefer_skill_over_marketplace(self):
+        self.install(self.market, "skill-hook.sh", "market")
+        self.install(self.skill, "skill-hook.sh", "skill")
+        for variant in ("skills", ".agents/skills", ".pi/skills"):
+            for event, command in self.commands(variant).items():
+                with self.subTest(variant=variant, event=event):
+                    self.dispatch(["-c", command], f"skill {HELPER_EVENTS[event]} {{}}")
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "requires PyYAML")
+    def test_selected_directories_still_win_and_marketplace_is_last(self):
+        selected = self.base / "selected skill"
+        override = self.base / "user scripts"
+        self.env["CLAUDE_SKILL_DIR"] = selected.as_posix()
+        self.install(self.market, "skill-hook.sh", "market")
+        command = self.commands("skills")["Stop"]
+        self.dispatch(["-c", command], "market --event=stop {}")
+        self.install(self.skill, "skill-hook.sh", "skill")
+        self.install(selected / "scripts", "skill-hook.sh", "selected")
+        self.dispatch(["-c", command], "selected --event=stop {}")
+        self.env["PWF_SCRIPT_DIR"] = override.as_posix()
+        self.install(override, "skill-hook.sh", "override")
+        self.dispatch(["-c", self.commands(".codex/skills")["Stop"]], "override --event=stop {}")
+
+    def test_gate_preserves_stdin_and_exit_code_in_priority_order(self):
+        for directory, label in ((self.market, "market"), (self.skill, "skill"),
+                                 (self.wrapper.parent, "sibling")):
+            with self.subTest(label=label):
+                self.install(directory, "check-complete.sh", label)
+                self.dispatch([str(self.wrapper)], f"{label} --gate {{}}", status=23)
+
+    @unittest.skipUnless(importlib.util.find_spec("yaml"), "requires PyYAML")
+    def test_empty_or_unset_home_never_probes_root(self):
+        # Set HOME inside sh because some hosts populate it at shell startup.
+        commands = [cmd for _, data in _hooks_bearing_files()
+                    for cmd in _all_commands(data["hooks"])]
+        self.assertTrue(commands)
+        runner = self.base / "trace.sh"
+        runner.write_bytes(("\n".join(f"({cmd}) || exit 1" for cmd in commands) + "\n").encode())
+        for setup in ("unset HOME", "HOME=''"):
+            for script in (runner, self.wrapper):
+                with self.subTest(setup=setup, script=script.name):
+                    result = subprocess.run(
+                        ["sh", "-uxc", setup + '; . "$0"', script.as_posix()],
+                        cwd=self.base, env=self.env, input="{}\n", text=True,
+                        capture_output=True, timeout=30,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr[-500:])
+                    # Bash also traces unexpanded loop source. Inspect only
+                    # the paths actually passed to the file tests.
+                    for line in result.stderr.splitlines():
+                        self.assertNotRegex(line, r""" -f ['"]?/(?:\.[^/]+/|(?:scripts/)?skill-hook\.sh)""")
 
 
 if __name__ == "__main__":

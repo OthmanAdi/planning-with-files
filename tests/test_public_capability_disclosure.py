@@ -49,6 +49,8 @@ def test_session_history_skill_descriptions_disclose_consent_boundary():
         assert "--replay" in description
         assert "commands declared in Markdown" in description
         assert "no network upload path" in description
+        assert "authorized verify-plan.py check" in description
+        assert "caller privileges" in description
 
 
 def test_continuation_disclosure_matches_adapter_capability():

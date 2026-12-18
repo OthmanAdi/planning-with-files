@@ -98,7 +98,11 @@ class DispatcherScalarShapeTests(unittest.TestCase):
                 scalar,
                 f"{event} scalar missing plugin marketplace fallback path",
             )
-            self.assertIn("head -1", scalar, f"{event} scalar must pick a single path")
+            self.assertLess(
+                scalar.index("$HOME/.claude/skills/"),
+                scalar.index("$HOME/.claude/plugins/marketplaces/"),
+                f"{event} must prefer the standalone skill to the marketplace copy",
+            )
 
     def test_lifecycle_scalars_pass_distinct_helper_events(self) -> None:
         for event, flag in self.HELPER_EVENTS.items():

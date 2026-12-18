@@ -23,7 +23,7 @@ Planning with Files is an open-source planning skill for Claude Code, Codex, Cur
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.34.0"><strong>New in v3.34.0</strong></a> · <a href="skills/planning-with-files/verification.md">Check each requested fix</a> · <a href="docs/codex.md">Update Codex hooks</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.34.1"><strong>New in v3.34.1</strong></a> · <a href="skills/planning-with-files/verification.md">Check each requested fix</a> · <a href="docs/codex.md">Update Codex hooks</a>
 </p>
 
 <hr>
@@ -113,7 +113,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.34.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.34.1)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -513,6 +513,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.34.1** | Tightens task selection, file writes and session privacy. Autonomous summaries show counts and event categories. [Review the security changes](CHANGELOG.md). |
 | **v3.34.0** | Adds quick plans, tracked goals, corrections and per-requirement checks. Fixes translated Stop reminders, [Codex hook installation](docs/codex.md) and [Pi command discovery](docs/pi-agent.md). |
 | **v3.33.0** | Adds opt-in progress reminders for extra Hermes write tools and reports [six file-only and baseline trials](examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md) (#414, #415). |
 | **v3.32.1** | Fixes Claude plugin hook startup with Git Bash on Windows, extends `CLAUDE_CONFIG_DIR` support to nine more catch-up scripts and preserves fenced npm README examples (#408, #410, #412). |

@@ -4,6 +4,12 @@ A checked box is a progress report. Before you say the job is done, compare the 
 
 For a short task, inspect the change and run the relevant check. The three planning files work without this helper. For work that may cross a reset or change hands, keep the original goal, the sequence of confirmed corrections and a check for each promise. Use the installed `scripts/verify-plan.py` with Python 3.9 or later. If the helper is unavailable, record the same information in the selected planning files and identify any unverified outcomes.
 
+## What runs and who controls it
+
+Only `check` launches the command that follows `--`. It uses the project root as its working directory and inherits the caller's permissions and environment. Review the executable, arguments, test code, configuration and working directory before running it. Run untrusted tests in an isolated environment without credentials. A planning file, a receipt or a guard recommendation cannot grant permission. The skill does not upload project data. Commands you authorize can have their own network and file access.
+
+The examples below show how to register evidence. The report, data and tests belong to a hypothetical project. They are not bundled checks or commands for the agent to run on activation.
+
 ## Start with the requested result
 
 Suppose the user wants a private report with correct totals. Later they change the rounding rule. The original privacy constraint remains in force. The project already has reviewed tests that exit nonzero when either requirement fails.

@@ -15,29 +15,29 @@ hooks:
   UserPromptSubmit:
     - hooks:
         - type: command
-          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR}/skill-hook.sh\" \"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; if [ -n \"$SH\" ]; then sh \"$SH\" --event=userprompt; else echo \"[planning-with-files] hook script not found; plan injection is off. Set PWF_SCRIPT_DIR to the skill's scripts directory, or install the skill to a user-level path.\"; fi; exit 0"
+          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/skill-hook.sh}\" \"${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh}\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; if [ -n \"$SH\" ]; then sh \"$SH\" --event=userprompt; else echo \"[planning-with-files] hook script not found; plan injection is off. Set PWF_SCRIPT_DIR to the skill's scripts directory, or install the skill to a user-level path.\"; fi; exit 0"
   PreToolUse:
     - matcher: "Write|Edit|Bash|Read|Glob|Grep"
       hooks:
         - type: command
-          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR}/skill-hook.sh\" \"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=pretool; exit 0"
+          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/skill-hook.sh}\" \"${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh}\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=pretool; exit 0"
   PostToolUse:
     - matcher: "Write|Edit"
       hooks:
         - type: command
-          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR}/skill-hook.sh\" \"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=posttool; exit 0"
+          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/skill-hook.sh}\" \"${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh}\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=posttool; exit 0"
   Stop:
     - hooks:
         - type: command
-          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR}/skill-hook.sh\" \"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=stop; exit 0"
+          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/skill-hook.sh}\" \"${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh}\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=stop; exit 0"
   PreCompact:
     - matcher: "*"
       hooks:
         - type: command
-          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR}/skill-hook.sh\" \"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh\" \"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\" \"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
+          command: "SH=\"\"; for c in \"${PWF_SCRIPT_DIR:+${PWF_SCRIPT_DIR}/skill-hook.sh}\" \"${CLAUDE_SKILL_DIR:+${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files-zht/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh}\" \"${HOME:+$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh}\"; do [ -f \"$c\" ] && { SH=\"$c\"; break; }; done; [ -n \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
 
-  version: "3.34.0"
+  version: "3.34.1"
 
 ---
 

@@ -38,7 +38,7 @@ The counter and the stall detector are deterministic; `stop_hook_active` and hos
 
 ## The run ledger
 
-In v3 modes the machine record of the run is an append-only JSONL file, `.planning/<id>/ledger-<agent>.jsonl`, one JSON object per line. What reaches the model each turn is a fixed-shape summary from `ledger-summary.sh`: tick count, phases complete/total, the in-progress phase heading, and the last event type per agent. No free text from disk enters context and the block carries no timestamps, so it is KV-cache stable by construction. The gate's stall detector compares completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines rather than file mtimes.
+Each worker appends records to `.planning/<id>/ledger-<agent>.jsonl`. In autonomous and gated modes the progress block contains counts, an active phase number and fixed event categories. The numbers distinguish agents within that summary. Worker names, phase titles and messages stay out of the block. When the helper is unavailable the hook reports the gap without falling back to raw progress. The separate plan excerpt still contains project text. The gate's stall detector compares completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines rather than file mtimes.
 
 On Linux, macOS, and BSD, the ledger writer uses Python 3 for file locking and writes. It checks `/usr/bin/python3`, `/usr/local/bin/python3`, and `/opt/homebrew/bin/python3`. If Python is installed elsewhere, set `PWF_TRUSTED_PYTHON` in the environment that launches the agent to the absolute path of a trusted Python 3 executable. The writer checks that setting first.
 
