@@ -98,6 +98,7 @@ def run_scalar(
         input=stdin_data,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=60,
     )
 
@@ -302,6 +303,48 @@ class StopScalarBehaviorTests(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0)
                 self.assertIn('"decision":"block"', result.stdout, result.stdout)
+
+    def test_language_variants_gate_their_plan(self) -> None:
+        # The language skills also get gate-stop.sh from the sync, and it runs
+        # their translated check-complete.sh with --gate. That flag must not be
+        # read as the plan path. As in the canonical checker, the automatic
+        # check reports an unfinished plan and stays silent with no plan or a
+        # finished one.
+        drop = ("PLAN_ID", "PLANNING_DISABLED", "PWF_PLAN_ROOT", "PWF_SCRIPT_DIR")
+        checker = 'sh "$CLAUDE_SKILL_DIR/scripts/check-complete.sh"'
+        stdin = '{"stop_hook_active": false}'
+        for lang in ("ar", "de", "es", "zh", "zht"):
+            with self.subTest(lang=lang):
+                skill_dir = REPO_ROOT / "skills" / "i18n" / f"planning-with-files-{lang}"
+                env = {"CLAUDE_SKILL_DIR": str(skill_dir)}
+                stop_scalar = extract_stop_scalar(skill_dir / "SKILL.md")
+                project = self.tmp / lang
+                project.mkdir()
+
+                def run(command: str, stdin_data: str = "") -> subprocess.CompletedProcess:
+                    return run_scalar(command, project, env, stdin_data, drop)
+
+                # No plan yet: the explicit report keeps its notice, the gate is silent.
+                notice = run(checker)
+                self.assertNotEqual(notice.stdout, "")
+                self.assertEqual(notice.stderr, "")
+                gate = run(checker + " --gate")
+                self.assertEqual((gate.stdout, gate.stderr), ("", ""))
+
+                # The skill's own initializer writes a plan: Stop reports it.
+                self.assertEqual(run('sh "$CLAUDE_SKILL_DIR/scripts/init-session.sh"').returncode, 0)
+                report = run(checker).stdout
+                self.assertRegex(report, r"\b0/[1-9]")
+                self.assertEqual(run(stop_scalar, stdin).stdout, report)
+
+                # Every phase complete: the report says so, the gate is silent.
+                plan = project / "task_plan.md"
+                text = plan.read_text(encoding="utf-8").replace("- [ ]", "- [x]")
+                text = re.sub(r"(?m)^(- \*\*.+\*\*[ \t]+)(?:pending|in_progress)$", r"\1complete", text)
+                plan.write_text(text, encoding="utf-8", newline="\n")
+                self.assertRegex(run(checker).stdout, r"\b([1-9])/\1\b")
+                self.assertEqual(run(checker + " --gate").stdout, "")
+                self.assertEqual(run(stop_scalar, stdin).stdout, "")
 
 
 @unittest.skipUnless(POWERSHELL, "requires PowerShell")

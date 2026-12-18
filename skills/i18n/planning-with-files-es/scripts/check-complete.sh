@@ -4,10 +4,13 @@
 # Llamado por el hook Stop para informar el estado de finalización de la tarea
 
 # Explicit creation validation; the existing localized advisory path stays unchanged.
+# --gate is the automatic Stop check that gate-stop.sh runs.
+GATE=0
 VALIDATE=0
 VALIDATION_PLAN=""
 for _arg in "$@"; do
     case "$_arg" in
+        --gate) GATE=1 ;;
         --validate) VALIDATE=1 ;;
         *) [ -z "$VALIDATION_PLAN" ] && VALIDATION_PLAN="$_arg" ;;
     esac
@@ -21,7 +24,7 @@ fi
 # sessions that share a cwd with a plan but never opted into it.
 [ "${PLANNING_DISABLED:-}" = "1" ] && [ "$VALIDATE" -eq 0 ] && exit 0
 
-[ "$VALIDATE" -ne 0 ] || PLAN_FILE="${1:-task_plan.md}"
+[ "$VALIDATE" -ne 0 ] || PLAN_FILE="${VALIDATION_PLAN:-task_plan.md}"
 
 if [ "$VALIDATE" -eq 0 ] && [ ! -f "$PLAN_FILE" ]; then
     # Automatic gate checks have nothing to report without a plan (header:
@@ -188,7 +191,7 @@ fi
 if [ "$UNKNOWN" -ne 0 ]; then
   echo "[planning-with-files] Plan format or read error: phase completion unavailable."
 elif [ "$COMPLETE" -eq "$TOTAL" ] && [ "$TOTAL" -gt 0 ]; then
-    echo "[planning-with-files-es] Todas las fases completadas ($COMPLETE/$TOTAL). Si el usuario tiene trabajo adicional, añadir fases en task_plan.md antes de comenzar."
+    [ "$GATE" -eq 1 ] || echo "[planning-with-files-es] Todas las fases completadas ($COMPLETE/$TOTAL). Si el usuario tiene trabajo adicional, añadir fases en task_plan.md antes de comenzar."
 else
     echo "[planning-with-files-es] Tarea en progreso ($COMPLETE/$TOTAL fases completadas). Actualizar progress.md antes de detenerse."
     if [ "$IN_PROGRESS" -gt 0 ]; then
