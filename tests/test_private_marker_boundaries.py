@@ -54,6 +54,15 @@ class PrivateMarkerTests(unittest.TestCase):
         self.seen("clear")
         self.assertFalse(marker.exists())
 
+    def test_non_ascii_cache_path_records_and_clears_one_reminder(self):
+        cache = self.home / "Café 東京"
+        self.env["XDG_CACHE_HOME"] = str(cache)
+        self.assertFalse(self.seen())
+        self.assertTrue(self.seen())
+        self.seen("clear")
+        self.assertEqual([], list((cache / "pwf-turn").iterdir()))
+        self.assertFalse(self.seen())
+
     def test_multiple_links_do_not_suppress_or_get_cleared(self):
         self.assertFalse(self.seen())
         marker, = self.root.iterdir()

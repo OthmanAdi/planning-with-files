@@ -1896,7 +1896,7 @@ def _open_turn_directory(base, create):
         finally:
             os.close(parent)
     elif os.name == "nt":
-        import _winapi
+        import ctypes
         import msvcrt
 
         root = os.path.join(os.path.realpath(base), "pwf-turn")
@@ -1904,11 +1904,17 @@ def _open_turn_directory(base, create):
             _create_windows_turn_directory(root)
         # OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT, no
         # FILE_SHARE_DELETE. Hold the directory open through claim or clear.
-        handle = _winapi.CreateFile(root, 0x20080, 3, 0, 3, 0x02200000, 0)
+        # Use the wide API explicitly. Python 3.10's _winapi.CreateFile
+        # can fail to reopen a directory whose name contains non-ASCII text.
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateFileW.restype = ctypes.c_void_p
+        handle = kernel.CreateFileW(root, 0x20080, 3, None, 3, 0x02200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
         try:
             fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
         except OSError:
-            _winapi.CloseHandle(handle)
+            kernel.CloseHandle(ctypes.c_void_p(handle))
             raise
     else:
         raise ValueError("unsupported marker platform")
