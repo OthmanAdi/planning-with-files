@@ -133,14 +133,14 @@ short_uuid() {
     _py="${PYTHON_BIN:-}"
     if [ -z "$_py" ]; then
         for _c in python3 python py; do
-            if command -v "$_c" >/dev/null 2>&1 && "$_c" -c "import uuid" >/dev/null 2>&1; then
+            if command -v "$_c" >/dev/null 2>&1 && "$_c" -I -B -c "import uuid" >/dev/null 2>&1; then
                 _py="$_c"
                 break
             fi
         done
     fi
     if [ -n "$_py" ]; then
-        "$_py" -c "import uuid; print(uuid.uuid4().hex[:8])"
+        "$_py" -I -B -c "import uuid; print(uuid.uuid4().hex[:8])"
         return
     fi
     if command -v uuidgen >/dev/null 2>&1; then
@@ -152,22 +152,68 @@ short_uuid() {
 }
 
 gen_nonce() {
-    # 16 hex chars for the plan-data delimiter framing (security strand rec 8).
-    # short_uuid() yields 8 hex chars; concatenate two draws and clip to 16 so
-    # the result stays exactly 16 even if a fallback path over-produces.
-    _n1="$(short_uuid)"
-    _n2="$(short_uuid)"
-    # short_uuid's third-level fallback is printf '%08x' "$(date +%s)" with
-    # 1-second resolution: two draws in the same second return the SAME 8 hex,
-    # collapsing the nonce to the epoch value doubled (32 bits, not 64). When
-    # the halves match, mix the PID into the second half so the nonce keeps 64
-    # bits of unpredictability on the no-uuid fallback path (Alpine/minimal).
-    if [ "$_n1" = "$_n2" ]; then
-        printf '%08x%08x' "$(date +%s)" "$$" | tr -d '\n' | cut -c1-16
-    else
-        printf '%s%s' "$_n1" "$_n2" | tr -d '\n' | cut -c1-16
+    # Never use the untitled-plan slug fallback for a framing nonce.
+    # Git Bash's od understands its /dev/urandom even when native Windows
+    # coreutils come first in PATH. Check the read status before formatting.
+    if [ -r /dev/urandom ] && _bytes=$(PATH=/usr/bin:/bin od -An -N8 -tx1 /dev/urandom 2>/dev/null); then
+        _hex=$(printf '%s' "$_bytes" | PATH=/usr/bin:/bin tr -d '[:space:]')
+        case "$_hex" in
+            *[!0-9a-f]*) ;;
+            ????????????????) printf '%s\n' "$_hex"; return 0 ;;
+        esac
     fi
+    for _rng in "${PWF_TRUSTED_PYTHON:-}" "${PYTHON_BIN:-}" python3 python py; do
+        [ -n "$_rng" ] || continue
+        if _hex=$("$_rng" -I -B -c "import secrets; print(secrets.token_hex(8))" 2>/dev/null); then
+            case "$_hex" in
+                *[!0-9a-f]*) continue ;;
+                ????????????????) printf '%s\n' "$_hex"; return 0 ;;
+            esac
+        fi
+    done
+    printf '%s\n' '[planning-with-files] Secure randomness unavailable for the mode marker.' >&2
+    return 1
 }
+
+# Git Bash and other hosts without dir_fd support. Work inside the selected
+# directory and replace entries by rename. Never truncate a prior marker.
+reset_mode_files() (
+    set -eC
+    new_nonce=$(gen_nonce) || exit 1
+    PATH=/usr/bin:/bin
+    CDPATH= cd -P -- "$1"
+    check_marker() {
+        if [ ! -L "$1" ]; then
+            [ -e "$1" ] || return 0
+            if [ -f "$1" ] && [ -w "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ]; then
+                return 0
+            fi
+        fi
+        printf 'Unsafe mode file: %s\n' "$1" >&2
+        exit 1
+    }
+    for name in .stop_blocks .nonce .mode .gate_last_complete .gate_last_progress .gate_last_ledger; do
+        check_marker "$name"
+    done
+    pending="$(mktemp -d .pwf-mode-XXXXXXXX)"
+    trap 'rm -f -- "$pending/.stop_blocks" "$pending/.nonce" "$pending/.mode"; rmdir -- "$pending"' EXIT
+    trap 'exit 1' HUP INT TERM
+    printf '0\n' > "$pending/.stop_blocks"
+    printf '%s\n' "$new_nonce" > "$pending/.nonce"
+    if [ "$MODE" = "gated" ]; then
+        printf 'autonomous gate\n' > "$pending/.mode"
+    else
+        printf 'autonomous\n' > "$pending/.mode"
+    fi
+    for name in .gate_last_complete .gate_last_progress .gate_last_ledger; do
+        check_marker "$name"
+        rm -f -- "$name"
+    done
+    for name in .stop_blocks .nonce .mode; do
+        check_marker "$name"
+        mv -f -- "$pending/$name" .
+    done
+)
 
 # Apply v3 opt-in mode side effects to a plan directory.
 #   $1 = plan dir; dotfiles live directly inside it.
@@ -297,27 +343,7 @@ except (OSError, ValueError):
 PWF_MODE_PY
             ;;
         *)
-            for path in "$_mode_dir/.stop_blocks" "$_mode_dir/.nonce" "$_mode_dir/.mode"; do
-                if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
-                    printf 'Unsafe mode file: %s\n' "$path" >&2
-                    exit 1
-                fi
-            done
-            # (a) reset the gate block counter and drop the prior run's markers.
-            printf '0\n' > "${_mode_dir}/.stop_blocks"
-            rm -f "${_mode_dir}/.gate_last_complete" "${_mode_dir}/.gate_last_progress" \
-                "${_mode_dir}/.gate_last_ledger" 2>/dev/null || true
-
-            # (b) write a fresh 16-hex nonce for delimiter framing.
-            gen_nonce > "${_mode_dir}/.nonce"
-
-            # write the mode marker. gated implies autonomous, so it carries both tokens.
-            if [ "$MODE" = "gated" ]; then
-                printf 'autonomous gate\n' > "${_mode_dir}/.mode"
-            else
-                printf 'autonomous\n' > "${_mode_dir}/.mode"
-            fi
-
+            reset_mode_files "$_mode_dir"
             ;;
     esac
 
