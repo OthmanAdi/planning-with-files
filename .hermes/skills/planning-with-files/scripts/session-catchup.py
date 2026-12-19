@@ -344,7 +344,7 @@ def get_sessions_sorted_opencode(storage_dir: Path) -> List[Path]:
 def get_session_first_timestamp(session_file: Path) -> Optional[str]:
     """Get the timestamp of the first message in a session."""
     try:
-        with open(session_file, 'r') as f:
+        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
             for line in f:
                 try:
                     data = json.loads(line)
@@ -367,7 +367,7 @@ def scan_for_planning_update(session_file: Path) -> Tuple[int, Optional[str]]:
     last_update_file = None
 
     try:
-        with open(session_file, 'r') as f:
+        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
             for line_num, line in enumerate(f):
                 if '"Write"' not in line and '"Edit"' not in line:
                     continue
@@ -410,7 +410,7 @@ def extract_messages_from_session(session_file: Path, after_line: int = -1) -> L
     result = []
 
     try:
-        with open(session_file, 'r') as f:
+        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
             for line_num, line in enumerate(f):
                 if after_line >= 0 and line_num <= after_line:
                     continue
@@ -485,6 +485,19 @@ def extract_messages_from_session(session_file: Path, after_line: int = -1) -> L
     return result
 
 
+def configure_utf8_stdio() -> None:
+    """Keep replay text intact when the host defaults to a legacy code page."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding='utf-8', errors='replace')
+            except (OSError, ValueError):
+                # Replaced/captured streams may not permit reconfiguration.
+                # The hook remains advisory, so retain the existing stream.
+                pass
+
+
 def main():
     mode, project_path = parse_cli_args(sys.argv)
 
@@ -493,6 +506,8 @@ def main():
     # and transcript discovery.
     if mode == 'no-history':
         return
+
+    configure_utf8_stdio()
 
     # Detect IDE
     ide = detect_ide()

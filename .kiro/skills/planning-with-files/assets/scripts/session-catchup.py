@@ -48,7 +48,20 @@ def extract_section(content: str, heading: str) -> str | None:
     return text[:500] if text else None
 
 
+def configure_utf8_stdio() -> None:
+    """Keep plan text intact when the host defaults to a legacy code page."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                # Replaced/captured streams may not permit reconfiguration.
+                pass
+
+
 def main() -> None:
+    configure_utf8_stdio()
     project_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.getcwd())
     plan_dir = os.path.join(project_dir, ".kiro", "plan")
     plan_files = {
