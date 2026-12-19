@@ -111,7 +111,8 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
-- **[Shivansh Dwivedi](https://github.com/shvuuuu)**, [PR #416](https://github.com/OthmanAdi/planning-with-files/pull/416)
+- **[Shivansh Dwivedi](https://github.com/shvuuuu)**, [PR #417](https://github.com/OthmanAdi/planning-with-files/pull/417) and [PR #416](https://github.com/OthmanAdi/planning-with-files/pull/416)
+  - Restored explicit session catch-up for named plans and fixed UTF-8 transcript reading in MastraCode. Added tests across the shipped readers.
   - Fixed Stop reminders in Arabic, German, Spanish, Simplified Chinese and Traditional Chinese. Added tests for missing, unfinished and completed plans.
 
 - **[Pablo Miguel Argudo](https://github.com/pma1999)**, [PR #415](https://github.com/OthmanAdi/planning-with-files/pull/415)
@@ -586,4 +587,4 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 **Total Contributors:** 131 (130 community contributors plus the maintainer)
 
-*Last updated: 2026-12-18*
+*Last updated: 2026-12-19*

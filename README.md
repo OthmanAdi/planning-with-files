@@ -515,7 +515,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
-| **v3.34.2** | Checkbox updates require the reviewed plan digest. History replay no longer directs the agent to run commands or resume work. [Review the change](docs/attestation-locking.md#review-checkbox-changes). |
+| **v3.34.2** | Explicit session recovery now finds named plans ([#417](https://github.com/OthmanAdi/planning-with-files/pull/417)). Replay no longer directs agents to act. [Checkbox updates require the reviewed plan digest](docs/attestation-locking.md#review-checkbox-changes). |
 | **v3.34.1** | Tightens task selection, file writes and session privacy. Autonomous summaries show counts and event categories. [Review the security changes](CHANGELOG.md). |
 | **v3.34.0** | Adds quick plans, tracked goals, corrections and per-requirement checks. Fixes translated Stop reminders, [Codex hook installation](docs/codex.md) and [Pi command discovery](docs/pi-agent.md). |
 | **v3.33.0** | Adds opt-in progress reminders for extra Hermes write tools and reports [six file-only and baseline trials](examples/file-only-recovery/reports/hermes-cli-v1.0.4/README.md) (#414, #415). |

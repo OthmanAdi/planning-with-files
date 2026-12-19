@@ -12,6 +12,15 @@ All notable changes to this project will be documented in this file.
 - Local history replay ends with the requested excerpts. It no longer tells the agent to run Git, update planning files or resume work. Metadata output explains that viewing excerpts requires a separate request.
 - Host instructions require authorization for the selected plan before recording or clearing a digest. Scheduling and cancellation stay within the host's supported controls and the user's request.
 
+### Fixed
+
+- When a project has only a named plan under `.planning/<id>/`, explicit `--metadata` and `--replay` requests can now find prior work. Automatic startup still reads no session history. Invalid plan names, linked plan directories and directories named `task_plan.md` do not activate history discovery.
+- MastraCode reads UTF-8 transcripts and preserves Unicode in replay output when the host defaults to a legacy Windows code page.
+
+### Thanks
+
+- [Shivansh Dwivedi (@shvuuuu)](https://github.com/shvuuuu) restored named-plan catch-up, corrected MastraCode transcript decoding and added cross-adapter tests in [#417](https://github.com/OthmanAdi/planning-with-files/pull/417).
+
 ## [3.34.1] - 2026-12-18
 
 ### Security
