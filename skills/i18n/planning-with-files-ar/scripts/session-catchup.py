@@ -11,6 +11,7 @@
 import hashlib
 import json
 import re
+import stat
 import sys
 import os
 from pathlib import Path
@@ -646,6 +647,35 @@ def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
     return mode or 'no-history', project_path or os.getcwd()
 
 
+def has_project_plan(project_path: str) -> bool:
+    """Check for a real root file or a direct named plan before reading history."""
+    def plain(path, kind):
+        try:
+            info = path.lstat()
+        except (OSError, ValueError):
+            return False
+        return kind(info.st_mode) and not (
+            getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        )
+
+    project = Path(project_path)
+    if any(plain(project / name, stat.S_ISREG) for name in PLANNING_FILES):
+        return True
+    plans = project / '.planning'
+    if not plain(plans, stat.S_ISDIR):
+        return False
+    try:
+        # Match resolve-plan-dir.sh's slug_is_valid and skip linked directories.
+        return any(
+            re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9._-]*', entry.name)
+            and plain(entry, stat.S_ISDIR)
+            and plain(entry / 'task_plan.md', stat.S_ISREG)
+            for entry in plans.iterdir()
+        )
+    except OSError:
+        return False
+
+
 def main():
     mode, project_path = parse_cli_args(sys.argv)
 
@@ -654,12 +684,7 @@ def main():
     if mode == 'no-history':
         return
 
-    # Root planning files or a named plan (.planning/<id>/task_plan.md)
-    # indicate an active task.
-    has_planning_files = any(
-        Path(project_path, f).exists() for f in PLANNING_FILES
-    ) or any(Path(project_path, '.planning').glob('*/task_plan.md'))
-    if not has_planning_files:
+    if not has_project_plan(project_path):
         # No planning files in this project; skip catchup to avoid noise.
         return
 

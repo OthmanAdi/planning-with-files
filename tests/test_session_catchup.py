@@ -755,6 +755,81 @@ class SessionCatchupNamedPlanTests(unittest.TestCase):
         self.assertEqual("", self.run_main("--metadata"))
         self.assertEqual("", self.run_main("--replay"))
 
+    def test_invalid_plan_paths_do_not_trigger_history_discovery(self):
+        # Even a same-project transcript must stay unread without a real plan.
+        self.write_session(self.project_dir / "task_plan.md")
+        plans = self.project_dir / ".planning"
+        (plans / "sessions" / "task_plan.md").mkdir(parents=True)
+        for slug in (".scratch", "two words", "-draft"):
+            (plans / slug).mkdir()
+            (plans / slug / "task_plan.md").write_text("# Not a valid plan ID")
+        for copy in shipped_copies():
+            rel = copy.relative_to(REPO_ROOT)
+            if rel.parts[0] in ("scripts", ".hermes"):
+                continue  # These readers do not use the project-plan gate.
+            reader = load_copy(copy)
+            for mode in ("--metadata", "--replay"):
+                with self.subTest(copy=rel.as_posix(), mode=mode), ExitStack() as stack:
+                    argv = ["session-catchup.py", mode, self.project_path]
+                    stack.enter_context(mock.patch.object(reader.sys, "argv", argv))
+                    for name in ("get_session_candidates", "get_project_dir", "detect_ide"):
+                        if hasattr(reader, name):
+                            stack.enter_context(mock.patch.object(
+                                reader, name, side_effect=AssertionError("unexpected discovery")
+                            ))
+                    with redirect_stdout(io.StringIO()) as output:
+                        reader.main()
+                    self.assertEqual("", output.getvalue())
+
+    def test_root_directory_is_not_a_file_and_does_not_hide_a_named_plan(self):
+        (self.project_dir / "progress.md").mkdir()
+        self.write_session(self.project_dir / "progress.md")
+        self.assertEqual("", self.run_main("--replay"))
+        self.write_session(self.make_named_plan())
+        self.assertIn("SESSION CATCHUP AVAILABLE", self.run_main("--metadata"))
+
+    def test_named_plan_directory_in_place_of_file_stays_silent(self):
+        plan = self.project_dir / ".planning" / "sessions" / "task_plan.md"
+        plan.mkdir(parents=True)
+        self.write_session(plan)
+        self.assertEqual("", self.run_main("--metadata"))
+        self.assertEqual("", self.run_main("--replay"))
+
+    def test_linked_named_plan_does_not_enable_history(self):
+        outside = self.root / "other"
+        outside.mkdir()
+        (outside / "task_plan.md").write_text("# Other project")
+        plans = self.project_dir / ".planning"
+        plans.mkdir()
+        alias = plans / "linked"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(outside), str(alias))
+        else:
+            alias.symlink_to(outside, target_is_directory=True)
+            (plans / "test").mkdir()
+            (plans / "test" / "task_plan.md").symlink_to(outside / "task_plan.md")
+        self.write_session(alias / "task_plan.md")
+        self.assertEqual("", self.run_main("--metadata"))
+        self.assertEqual("", self.run_main("--replay"))
+
+    def test_mastracode_replays_utf8_on_cp1252_stdout(self):
+        self.write_session(self.make_named_plan())
+        transcript, = self.claude_project_dir.glob("*.jsonl")
+        with transcript.open("a", encoding="utf-8") as output:
+            json.dump({"type": "user", "message": {"content":
+                       "Preserve the project label \u4e01 in the output."}}, output, ensure_ascii=False)
+            output.write("\n")
+        script = REPO_ROOT / ".mastracode/skills/planning-with-files/scripts/session-catchup.py"
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(self.root / ".claude"),
+                   PYTHONIOENCODING="cp1252:strict")
+        result = subprocess.run(
+            [sys.executable, str(script), "--replay", self.project_path],
+            env=env, capture_output=True, timeout=20,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("Preserve the project label \u4e01", result.stdout.decode("utf-8"))
+
     def test_every_copy_lets_a_named_plan_through(self):
         self.make_named_plan()
 
