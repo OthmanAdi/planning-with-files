@@ -855,6 +855,19 @@ def has_project_plan(project_path: str) -> bool:
         return False
 
 
+def configure_utf8_stdio() -> None:
+    """Keep replay text intact when the host defaults to a legacy code page."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding='utf-8', errors='replace')
+            except (OSError, ValueError):
+                # Replaced/captured streams may not permit reconfiguration.
+                # The hook remains advisory, so retain the existing stream.
+                pass
+
+
 def main():
     mode, project_path = parse_cli_args(sys.argv)
 
@@ -863,6 +876,8 @@ def main():
     # and transcript database discovery.
     if mode == 'no-history':
         return
+
+    configure_utf8_stdio()
 
     if not has_project_plan(project_path):
         # No planning files in this project; skip catchup to avoid noise.
