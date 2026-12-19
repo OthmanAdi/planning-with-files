@@ -8,13 +8,13 @@
   &nbsp;&nbsp;&nbsp;<a href="https://trendshift.io/repositories/17191" title="Trendshift: #1 daily across all languages, January 6, 2026"><img src="https://trendshift.io/api/badge/trendshift/repositories/17191/daily" alt="Trendshift: #1 Repository of the Day across all languages" width="250" height="55" align="middle"></a>
 </div>
 
-<h1 align="center">Planning with Files for AI coding agents</h1>
+<h1 align="center">Your AI coding agent says “done.” Where’s the proof?</h1>
 
-<p align="center"><strong>Your agent says “done.” Which requirements did it actually test?</strong></p>
+<p align="center"><strong>You asked for a private download. The agent tested “download” and skipped “private.”</strong></p>
 
-Planning with Files is an open-source planning skill for Claude Code, Codex, Cursor and other AI coding agents. It helps fight **context drift** and **plan drift** by saving the goal, decisions and test results in three Markdown files. After a context reset, your agent can pick up the same task and see what still needs checking.
+Every test is green. Anyone with the link can still get the file. Before you ship, ask **“Can I download it while signed out? Show me the test.”**
 
-**Imagine shipping a private export that anyone can download.** The agent tested the download. It never tried the link as a signed-out user. Whether you’re vibe coding a prototype or handing off a production fix, ask for a check that would catch the failure you fear.
+This open-source planning skill helps **Claude Code, Codex, Cursor and other AI coding agents** keep track of requirements across context resets. It fights **context drift** and **plan drift** by saving the goal, your corrections and test results in three Markdown files. The [optional verification guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.34.2/skills/planning-with-files/verification.md) flags missing, failed or stale checks for the requirements you track.
 
 <p align="center">
   <a href="#readme-nav-quick-install"><strong>Install the skill</strong></a> ·
@@ -88,9 +88,11 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 
 ---
 
-## How does Planning with Files stop an AI agent from losing the plan?
+<a name="how-does-planning-with-files-stop-an-ai-agent-from-losing-the-plan"></a>
 
-The agent saves the task in your project. You can reopen the files yourself, give them to another coding agent or resume after `/clear`. On supported hosts, active hooks bring the selected plan back into the conversation.
+## How do you keep AI coding agents from forgetting requirements?
+
+Save each requirement with a check that would fail if the agent missed it. Planning with Files keeps that record in your project so you can inspect it, switch agents or resume after `/clear`. On supported hosts, active hooks bring the selected plan back into the conversation.
 
 | What can go wrong | What to keep on disk | What to ask the agent |
 |---|---|---|
@@ -428,7 +430,7 @@ Save the current goal, each correction and the latest check before the session e
 
 ### Can Planning with Files prevent AI hallucinations?
 
-No skill can guarantee that. Planning with Files helps you catch false completion claims. When an agent says a bug is fixed, ask which test failed on the original code and passed on the current version. A missing test or an interrupted run leaves the fix unverified. [See how to check two fixes separately](https://github.com/OthmanAdi/planning-with-files/blob/v3.34.2/skills/planning-with-files/verification.md#check-each-requested-fix).
+No. To catch a hallucinated fix, ask for the same test failing on the original code and passing on the current version. A missing test or an interrupted run leaves the fix unverified. [See how to check two fixes separately](https://github.com/OthmanAdi/planning-with-files/blob/v3.34.2/skills/planning-with-files/verification.md#check-each-requested-fix).
 
 ### What is the best way to plan a long coding task with AI?
 
