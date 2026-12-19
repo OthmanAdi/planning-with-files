@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.34.2] - 2026-12-19
+
+### Security
+
+- The optional shell checkbox helper now requires `--reviewed-sha256` before enrollment or an update can record new plan bytes. A missing or stale digest leaves the previous attestation in place. If you use either checkbox mode, follow the [review instructions](docs/attestation-locking.md#review-checkbox-changes). Normal full attestation is unchanged.
+- Local history replay ends with the requested excerpts. It no longer tells the agent to run Git, update planning files or resume work. Metadata output explains that viewing excerpts requires a separate request.
+- Host instructions require authorization for the selected plan before recording or clearing a digest. Scheduling and cancellation stay within the host's supported controls and the user's request.
+
 ## [3.34.1] - 2026-12-18
 
 ### Security
