@@ -780,6 +780,33 @@ class SessionCatchupNamedPlanTests(unittest.TestCase):
                         reader.main()
 
 
+class SessionCatchupTranscriptEncodingTests(unittest.TestCase):
+    def test_every_copy_reads_transcripts_as_utf8(self):
+        # Without an encoding, open() uses the locale's, which is the ANSI code
+        # page on Windows. U+4E01 is E4 B8 81 in UTF-8, and cp1252 has no 0x81.
+        text = "\u4e01"
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "session.jsonl"
+            transcript.write_text(
+                json.dumps({"type": "user", "message": {"content": text}}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+            def open_with_cp1252_default(file, mode="r", *args, **kwargs):
+                if "b" not in mode:
+                    kwargs.setdefault("encoding", "cp1252")
+                return io.open(file, mode, *args, **kwargs)
+
+            for copy in shipped_copies():
+                reader = load_copy(copy)
+                if not hasattr(reader, "parse_session_messages"):
+                    continue
+                with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                    with mock.patch.object(reader, "open", open_with_cp1252_default, create=True):
+                        messages = reader.parse_session_messages(transcript)
+                    self.assertEqual(text, messages[0]["message"]["content"])
+
+
 class OpencodeToolResultAnnotationTests(unittest.TestCase):
     """_format_opencode_part outcome annotations (v3.8.0), schema-defensive.
 
