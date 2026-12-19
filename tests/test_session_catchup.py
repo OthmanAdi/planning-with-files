@@ -855,10 +855,16 @@ class SessionCatchupNamedPlanTests(unittest.TestCase):
                         reader.main()
 
 
+def open_with_cp1252_default(file, mode="r", *args, **kwargs):
+    # Without an encoding, open() uses the locale's, which is the ANSI code
+    # page on Windows. U+4E01 is E4 B8 81 in UTF-8, and cp1252 has no 0x81.
+    if "b" not in mode:
+        kwargs.setdefault("encoding", "cp1252")
+    return io.open(file, mode, *args, **kwargs)
+
+
 class SessionCatchupTranscriptEncodingTests(unittest.TestCase):
     def test_every_copy_reads_transcripts_as_utf8(self):
-        # Without an encoding, open() uses the locale's, which is the ANSI code
-        # page on Windows. U+4E01 is E4 B8 81 in UTF-8, and cp1252 has no 0x81.
         text = "\u4e01"
         with tempfile.TemporaryDirectory() as tmp:
             transcript = Path(tmp) / "session.jsonl"
@@ -866,11 +872,6 @@ class SessionCatchupTranscriptEncodingTests(unittest.TestCase):
                 json.dumps({"type": "user", "message": {"content": text}}, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
-
-            def open_with_cp1252_default(file, mode="r", *args, **kwargs):
-                if "b" not in mode:
-                    kwargs.setdefault("encoding", "cp1252")
-                return io.open(file, mode, *args, **kwargs)
 
             for copy in shipped_copies():
                 reader = load_copy(copy)
@@ -880,6 +881,107 @@ class SessionCatchupTranscriptEncodingTests(unittest.TestCase):
                     with mock.patch.object(reader, "open", open_with_cp1252_default, create=True):
                         messages = reader.parse_session_messages(transcript)
                     self.assertEqual(text, messages[0]["message"]["content"])
+
+    def test_line_by_line_readers_read_transcripts_as_utf8(self):
+        # The .hermes and top-level copies read transcripts in three functions
+        # of their own instead of parse_session_messages.
+        text = "Keep the project label \u4e01 in the output"
+        records = [
+            {"type": "user", "timestamp": "2026-12-19T10:00:00Z", "message": {"content": text}},
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "Write", "input": {"file_path": "/p/task_plan.md"}},
+            ]}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            transcript = Path(tmp) / "session.jsonl"
+            transcript.write_text(
+                "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
+                encoding="utf-8",
+            )
+
+            readers = ("get_session_first_timestamp", "scan_for_planning_update",
+                       "extract_messages_from_session")
+            for copy in shipped_copies():
+                reader = load_copy(copy)
+                if not all(hasattr(reader, name) for name in readers):
+                    continue
+                with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                    with mock.patch.object(reader, "open", open_with_cp1252_default, create=True):
+                        first_timestamp = reader.get_session_first_timestamp(transcript)
+                        update = reader.scan_for_planning_update(transcript)
+                        messages = reader.extract_messages_from_session(transcript)
+                    self.assertEqual("2026-12-19T10:00:00Z", first_timestamp)
+                    self.assertEqual((1, "task_plan.md"), update)
+                    self.assertEqual([text], [m["content"] for m in messages if m["role"] == "user"])
+
+
+class LegacyCodePageOutputTests(unittest.TestCase):
+    """Catch-up output with the cp1252 stdout that Windows gives Python under a pipe."""
+
+    TEXT = "Preserve the project label \u4e01 in the output."
+
+    def test_copies_that_skip_the_newest_session_replay_utf8(self):
+        # The .hermes and top-level copies replay from the sessions before the
+        # newest one, so the plan update goes in an older transcript.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "project"
+            project.mkdir()
+            plan = project / "task_plan.md"
+            plan.write_text("# Task Plan\n", encoding="utf-8")
+            module = load_module(SCRIPT_SOURCE)
+            store = root / ".claude" / "projects" / module._claude_sanitize(
+                module.normalize_path(str(project))
+            )
+            store.mkdir(parents=True)
+            sessions = [
+                ("11111111-aaaa-bbbb-cccc-000000000001.jsonl", [
+                    {"type": "assistant", "cwd": str(project), "message": {"content": [
+                        {"type": "tool_use", "name": "Write", "input": {"file_path": str(plan)}},
+                    ]}},
+                    {"type": "user", "cwd": str(project), "message": {"content": self.TEXT}},
+                ]),
+                ("22222222-aaaa-bbbb-cccc-000000000002.jsonl", [
+                    {"type": "user", "cwd": str(project), "message": {"content": "The current session"}},
+                ]),
+            ]
+            for mtime, (name, records) in enumerate(sessions, start=1_700_000_000):
+                path = store / name
+                path.write_text(
+                    "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
+                    encoding="utf-8",
+                )
+                os.utime(path, (mtime, mtime))
+
+            env = dict(os.environ, CLAUDE_CONFIG_DIR=str(root / ".claude"),
+                       PYTHONIOENCODING="cp1252:strict")
+            env.pop("OPENCODE_DATA_DIR", None)  # Would send both copies down the OpenCode path.
+            for rel in (".hermes/skills/planning-with-files/scripts/session-catchup.py",
+                        "scripts/session-catchup.py"):
+                with self.subTest(copy=rel):
+                    result = subprocess.run(
+                        [sys.executable, str(REPO_ROOT / rel), "--replay", str(project)],
+                        env=env, capture_output=True, timeout=20,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn(self.TEXT, result.stdout.decode("utf-8"))
+
+    def test_kiro_report_prints_utf8(self):
+        # The .kiro variant prints plan files rather than transcripts.
+        with tempfile.TemporaryDirectory() as tmp:
+            plans = Path(tmp) / ".kiro" / "plan"
+            plans.mkdir(parents=True)
+            (plans / "task_plan.md").write_text(
+                f"# Task Plan\n\n## Goal\n{self.TEXT}\n", encoding="utf-8"
+            )
+            script = REPO_ROOT / ".kiro/skills/planning-with-files/assets/scripts/session-catchup.py"
+            result = subprocess.run(
+                [sys.executable, str(script), tmp],
+                env=dict(os.environ, PYTHONIOENCODING="cp1252:strict"),
+                capture_output=True, timeout=20,
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertIn(f"Goal: {self.TEXT}", result.stdout.decode("utf-8"))
 
 
 class OpencodeToolResultAnnotationTests(unittest.TestCase):
