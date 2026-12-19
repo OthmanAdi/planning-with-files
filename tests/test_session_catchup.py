@@ -11,6 +11,8 @@ from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+from test_session_catchup_copies_exact_basename import REPO_ROOT, load_copy, shipped_copies
+
 
 SCRIPT_SOURCE = (
     Path(__file__).resolve().parents[1]
@@ -650,6 +652,115 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
             "  Tools: Bash: pytest -q -> FAILED (pytest: command not found)\n",
             self.run_main(),
         )
+
+
+class SessionCatchupNamedPlanTests(unittest.TestCase):
+    """Explicit catch-up for a project whose plan lives in .planning/<id>/."""
+
+    def setUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tempdir.cleanup)
+        self.root = Path(self.tempdir.name)
+        env_patch = mock.patch.dict(os.environ)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("CLAUDE_CONFIG_DIR", None)
+        self.project_dir = self.root / "project"
+        self.project_dir.mkdir()
+        self.project_path = str(self.project_dir)
+        self.module = load_module(SCRIPT_SOURCE)
+        sanitized = self.module._claude_sanitize(
+            self.module.normalize_path(self.project_path)
+        )
+        self.claude_project_dir = self.root / ".claude" / "projects" / sanitized
+        self.claude_project_dir.mkdir(parents=True)
+
+    def make_named_plan(self):
+        # init-session.sh "Name" writes .planning/<id>/ and nothing at the root.
+        plan = self.project_dir / ".planning" / "2026-12-19-demo" / "task_plan.md"
+        plan.parent.mkdir(parents=True)
+        plan.write_text("# Task Plan\n", encoding="utf-8")
+        return plan
+
+    def write_session(self, plan_file):
+        records = [
+            {
+                "type": "assistant",
+                "cwd": self.project_path,
+                "message": {"content": [{"type": "text", "text": "x" * 6000}]},
+            },
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": "toolu_plan",
+                            "name": "Write",
+                            "input": {"file_path": str(plan_file)},
+                        }
+                    ]
+                },
+            },
+            {
+                "type": "user",
+                "message": {"content": "Now refactor the parser after the plan update"},
+            },
+        ]
+        path = self.claude_project_dir / "22222222-aaaa-bbbb-cccc-000000000002.jsonl"
+        with path.open("w", encoding="utf-8") as f:
+            for record in records:
+                f.write(json.dumps(record) + "\n")
+
+    def run_main(self, mode):
+        stdout = io.StringIO()
+        with mock.patch("pathlib.Path.home", return_value=self.root):
+            with mock.patch.object(
+                self.module.sys,
+                "argv",
+                ["session-catchup.py", mode, self.project_path],
+            ):
+                with redirect_stdout(stdout):
+                    self.module.main()
+        return stdout.getvalue()
+
+    def test_named_plan_without_root_files_gets_catchup(self):
+        self.write_session(self.make_named_plan())
+
+        self.assertIn("SESSION CATCHUP AVAILABLE", self.run_main("--metadata"))
+        self.assertIn(
+            "Now refactor the parser after the plan update", self.run_main("--replay")
+        )
+
+    def test_project_without_a_plan_stays_silent(self):
+        self.write_session(self.project_dir / "task_plan.md")
+
+        self.assertEqual("", self.run_main("--metadata"))
+        self.assertEqual("", self.run_main("--replay"))
+
+    def test_every_copy_lets_a_named_plan_through(self):
+        self.make_named_plan()
+
+        class Reached(Exception):
+            pass
+
+        def reached(*args, **kwargs):
+            raise Reached
+
+        argv = ["session-catchup.py", "--metadata", self.project_path]
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                with ExitStack() as stack:
+                    stack.enter_context(mock.patch.object(reader.sys, "argv", argv))
+                    # The first discovery step of each copy. Reaching it means
+                    # the plan check passed; the root and .hermes copies have
+                    # no such check.
+                    for name in ("get_session_candidates", "get_project_dir", "detect_ide"):
+                        if hasattr(reader, name):
+                            stack.enter_context(mock.patch.object(reader, name, reached))
+                    with self.assertRaises(Reached):
+                        reader.main()
 
 
 class OpencodeToolResultAnnotationTests(unittest.TestCase):

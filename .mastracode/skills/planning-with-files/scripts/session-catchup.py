@@ -404,10 +404,11 @@ def main():
     if mode == 'no-history':
         return
 
-    # Check if planning files exist (indicates active task)
+    # Root planning files or a named plan under .planning/ indicate an
+    # active task.
     has_planning_files = any(
         Path(project_path, f).exists() for f in PLANNING_FILES
-    )
+    ) or Path(project_path, '.planning').is_dir()
     if not has_planning_files:
         # No planning files in this project; skip catchup to avoid noise.
         return
