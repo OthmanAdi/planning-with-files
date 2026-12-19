@@ -8,13 +8,13 @@
   &nbsp;&nbsp;&nbsp;<a href="https://trendshift.io/repositories/17191" title="Trendshift: #1 daily across all languages, January 6, 2026"><img src="https://trendshift.io/api/badge/trendshift/repositories/17191/daily" alt="Trendshift: #1 Repository of the Day across all languages" width="250" height="55" align="middle"></a>
 </div>
 
-<h1 align="center">Your AI coding agent says “done.” Where’s the proof?</h1>
+<h1 align="center">Planning with Files for coding agents</h1>
 
-<p align="center"><strong>You asked for a private download. The agent tested “download” and skipped “private.”</strong></p>
+<p align="center"><strong>Your agent can forget a requirement and still tell you it’s done.</strong></p>
 
-Every test is green. Anyone with the link can still get the file. Before you ship, ask **“Can I download it while signed out? Show me the test.”**
+This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **context drift** and **plan drift**. It saves your goal, corrections and test results in three Markdown files so your agent can pick up the same task after a context reset, a crash or a handoff.
 
-This open-source planning skill helps **Claude Code, Codex, Cursor and other AI coding agents** keep track of requirements across context resets. It fights **context drift** and **plan drift** by saving the goal, your corrections and test results in three Markdown files. The [optional verification guard](skills/planning-with-files/verification.md) flags missing, failed or stale checks for the requirements you track.
+**Before you ship, ask for proof of each fix.** The [optional verification guard](skills/planning-with-files/verification.md) flags missing, failed or outdated checks so you can see which requirements still need testing.
 
 <p align="center">
   <a href="#readme-nav-quick-install"><strong>Install the skill</strong></a> ·
@@ -92,7 +92,7 @@ Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-sel
 
 ## How do you keep AI coding agents from forgetting requirements?
 
-Save each requirement with a check that would fail if the agent missed it. Planning with Files keeps that record in your project so you can inspect it, switch agents or resume after `/clear`. On supported hosts, active hooks bring the selected plan back into the conversation.
+Save each requirement with a check that would fail if the agent missed it. Keep that record in your project so you can inspect it, switch agents or resume after `/clear`. On supported hosts, active hooks bring the selected plan back into the conversation.
 
 | What can go wrong | What to keep on disk | What to ask the agent |
 |---|---|---|
