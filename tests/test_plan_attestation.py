@@ -580,6 +580,59 @@ class PlanAttestationTests(unittest.TestCase):
         self.assertEqual(list(self.tmp.glob(".pwf-writer.*")), [])
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
+    def test_checkboxes_never_approve_an_unreviewed_change(self):
+        plan = self.tmp / "task_plan.md"
+        plan.write_bytes(b"- [ ] one\n- [ ] two\n")
+        receipt = self.tmp / ".plan-attestation"
+        self.assertEqual(self._run().returncode, 0)
+        self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+        cache, = (self.tmp / "home" / ".pwf-checkbox-v1").iterdir()
+        state = (receipt.read_bytes(), cache.read_bytes())
+        plan.write_bytes(b"- [x] one\n- [ ] two\n")
+        approved = sha256_of(plan)
+        result = self._run("--checkbox-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("review", result.stderr.lower())
+        self.assertEqual(state, (receipt.read_bytes(), cache.read_bytes()))
+        plan.write_bytes(b"- [x] one\n- [x] two\n")
+        for mode in ("--checkbox-only", "--enable-checkbox-only"):
+            for extra in ([], ["--reviewed-sha256", approved], ["--reviewed-sha256", "bad"]):
+                with self.subTest(mode=mode, extra=extra):
+                    refused = self._run(mode, *extra, env={"PWF_REVIEWED_SHA256": sha256_of(plan)})
+                    self.assertNotEqual(refused.returncode, 0)
+                    self.assertEqual(state, (receipt.read_bytes(), cache.read_bytes()))
+        plan.write_bytes(b"- [x] one\n- [ ] two\n")
+        result = self._run("--checkbox-only", "--reviewed-sha256", approved)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt.read_text().strip(), approved)
+        self.assertEqual(self._run("--checkbox-only").returncode, 0)
+
+    @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
+    def test_checkbox_enrollment_requires_a_reviewed_baseline(self):
+        plan = self.tmp / "task_plan.md"
+        plan.write_bytes(b"- [ ] first\n")
+        receipt = self.tmp / ".plan-attestation"
+        for opts in ([], ["--reviewed-sha256", ""], ["--reviewed-sha256", "0" * 64]):
+            result = self._run("--enable-checkbox-only", *opts)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(receipt.exists())
+        reviewed = sha256_of(plan)
+        result = self._run("--enable-checkbox-only", "--reviewed-sha256", reviewed)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt.read_text().strip(), reviewed)
+        plan.write_bytes(b"- [x] first\n")
+        self.assertNotEqual(self._run("--reviewed-sha256", reviewed).returncode, 0)
+        self.assertEqual(receipt.read_text().strip(), reviewed)
+
+    def _reviewed_checkbox(self, mode, *args):
+        # Supply the fixture's reviewed bytes so every original scope,
+        # locking and storage test still exercises its own restriction.
+        directory = self.tmp
+        if args and args[0] == "--target" and args[1] != "root":
+            directory = self.tmp / ".planning" / args[1]
+        return self._run(mode, "--reviewed-sha256", sha256_of(directory / "task_plan.md"), *args)
+
+    @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_only_enrollment_and_exact_bytes(self):
         plan = self.tmp / "task_plan.md"
         before = b"# Plan\r\n- [ ] one [ ]\r\n* [ ] two\r\n"
@@ -587,24 +640,24 @@ class PlanAttestationTests(unittest.TestCase):
         plan.write_bytes(before)
         self.assertEqual(self._run().returncode, 0)
         self.assertFalse((self.tmp / ".attested-plan").exists())
-        self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
-        result = self._run("--enable-checkbox-only", "--target", "root")
+        self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
+        result = self._reviewed_checkbox("--enable-checkbox-only", "--target", "root")
         self.assertEqual(result.returncode, 0, result.stderr)
         for other in (after.rstrip(), after.replace(b"one [ ]", b"one [x]"),
                       after + b"- [x] extra\n", after.replace(b"\r", b""),
                       after.replace(b"one", b"two")):
             with self.subTest(other=other):
                 plan.write_bytes(other)
-                self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+                self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
                 self.assertEqual((self.tmp / ".plan-attestation").read_text().strip(),
                                  hashlib.sha256(before).hexdigest())
         plan.write_bytes(after)
-        result = self._run("--checkbox-only")
+        result = self._reviewed_checkbox("--checkbox-only")
         self.assertEqual(result.returncode, 0, result.stderr)
         plan.write_bytes(before)
-        self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         plan.write_bytes(after.replace(b"* [ ]", b"* [x]"))
-        self.assertEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         self.assertEqual(self._run("--clear").returncode, 0)
         self.assertEqual(list((self.tmp / "home" / ".pwf-checkbox-v1").iterdir()), [])
 
@@ -616,7 +669,7 @@ class PlanAttestationTests(unittest.TestCase):
         metadata = self.tmp / "home" / ".pwf-checkbox-v1"
         metadata.parent.mkdir(exist_ok=True)
         metadata.symlink_to(other)
-        self.assertNotEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
         self.assertTrue(metadata.is_symlink())
         self.assertEqual(other.read_bytes(), b"keep")
 
@@ -626,26 +679,26 @@ class PlanAttestationTests(unittest.TestCase):
             directory = self.tmp / ".planning" / slug
             directory.mkdir(parents=True)
             (directory / "task_plan.md").write_bytes(b"- [ ] one\n")
-        self.assertEqual(self._run("--enable-checkbox-only", "--target", "alpha").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only", "--target", "alpha").returncode, 0)
         self.assertEqual(self._run("--target", "beta").returncode, 0)
         for slug in ("alpha", "beta"):
             (self.tmp / ".planning" / slug / "task_plan.md").write_bytes(b"- [x] one\n")
-        self.assertNotEqual(self._run("--checkbox-only", "--target", "beta").returncode, 0)
-        self.assertEqual(self._run("--checkbox-only", "--target", "alpha").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--checkbox-only", "--target", "beta").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--checkbox-only", "--target", "alpha").returncode, 0)
         self.assertEqual(self._run("--target", "alpha").returncode, 0)
-        self.assertNotEqual(self._run("--checkbox-only", "--target", "alpha").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--checkbox-only", "--target", "alpha").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_only_skips_code_examples(self):
         plan = self.tmp / "task_plan.md"
         old = b"~~~md\n- [ ] sample\n~~~\n    - [ ] code\n- [ ] actual\n"
         plan.write_bytes(old)
-        self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
         for word in (b"sample", b"code"):
             plan.write_bytes(old.replace(b"[ ] " + word, b"[x] " + word))
-            self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+            self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         plan.write_bytes(old.replace(b"[ ] actual", b"[x] actual"))
-        self.assertEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_only_requires_standalone_tasks(self):
@@ -653,14 +706,14 @@ class PlanAttestationTests(unittest.TestCase):
         before = (b"- parent\n  - [ ] nested\n-    [ ] padded\n*\t[ ] tab\n"
                   b"<!-- details\n- [ ] example\n-->\n- [ ] standalone\n")
         plan.write_bytes(before)
-        self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
         for word in (b"nested", b"padded", b"tab", b"example"):
             plan.write_bytes(before.replace(b"[ ] " + word, b"[x] " + word))
-            self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+            self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         plan.write_bytes(before.replace(b"[ ] standalone", b"[x] standalone"))
-        self.assertEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         plan.write_bytes(b"<pre>\n- [ ] example\n</pre>\n")
-        self.assertNotEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_only_fence_context_and_bom_offsets(self):
@@ -671,21 +724,21 @@ class PlanAttestationTests(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 before = prefix + fence + b"\n- [ ] example\n" + fence + b"\n- [ ] actual\n"
                 plan.write_bytes(before)
-                self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
                 plan.write_bytes(before.replace(b"[ ] example", b"[x] example"))
-                self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+                self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
                 plan.write_bytes(before.replace(b"[ ] actual", b"[x] actual"))
-                self.assertEqual(self._run("--checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         plan.write_bytes(bom + b"- [ ] first\n")
-        self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
         plan.write_bytes(bom + b"- [x] first\n")
-        self.assertEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_cache_has_no_plan_text_and_is_private(self):
         plan = self.tmp / "task_plan.md"
         plan.write_bytes(b"- [ ] private content\n")
-        self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+        self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
         cache = self.tmp / "home" / ".pwf-checkbox-v1"
         record, = cache.iterdir()
         self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
@@ -694,7 +747,7 @@ class PlanAttestationTests(unittest.TestCase):
         previous = (self.tmp / ".plan-attestation").read_bytes()
         record.write_bytes(b"unrelated")
         plan.write_bytes(b"- [x] private content\n")
-        self.assertNotEqual(self._run("--checkbox-only").returncode, 0)
+        self.assertNotEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
         self.assertEqual(previous, (self.tmp / ".plan-attestation").read_bytes())
         self.assertEqual(record.read_bytes(), b"unrelated")
         self.assertEqual(self._run("--clear").returncode, 0)
@@ -708,7 +761,8 @@ class PlanAttestationTests(unittest.TestCase):
         code = script.split("<<'PWF_CHECKBOX_PY'\n", 1)[1].split("\nPWF_CHECKBOX_PY", 1)[0]
         # Shell dispatch enters the physical plan directory before invoking Python.
         physical_plan = self.tmp.resolve() / "task_plan.md"
-        argv = ["checkbox", "checkbox-only", str(physical_plan), ".plan-attestation"]
+        argv = ["checkbox", "checkbox-only", str(physical_plan), ".plan-attestation",
+                sha256_of(physical_plan)]
         with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, HOME=str(self.tmp / "home")):
             exec(compile(code, "<checkbox helper>", "exec"), {"__name__": "__main__"})
 
@@ -719,7 +773,7 @@ class PlanAttestationTests(unittest.TestCase):
         for failure in ("cache", "digest"):
             with self.subTest(failure=failure):
                 plan.write_bytes(previous)
-                self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
                 plan.write_bytes(b"- [x] task\n")
                 replace = os.replace
                 def fail_write(src, dest, **kwargs):
@@ -732,7 +786,7 @@ class PlanAttestationTests(unittest.TestCase):
                     self._checkbox_helper()
                 self.assertEqual((self.tmp / ".plan-attestation").read_text().strip(),
                                  hashlib.sha256(previous).hexdigest())
-                self.assertEqual(self._run("--checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
 
     @unittest.skipUnless(os.name == "posix", "checkbox mode uses POSIX descriptors")
     def test_checkbox_success_rechecks_plan_generation(self):
@@ -740,7 +794,7 @@ class PlanAttestationTests(unittest.TestCase):
         for checked, changed_at in ((False, 1), (True, 3)):
             with self.subTest(checked=checked):
                 plan.write_bytes(b"- [ ] task\n")
-                self.assertEqual(self._run("--enable-checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--enable-checkbox-only").returncode, 0)
                 if checked:
                     plan.write_bytes(b"- [x] task\n")
                 real_stat = os.stat
@@ -758,7 +812,7 @@ class PlanAttestationTests(unittest.TestCase):
                         SystemExit, "Plan changed during attestation"):
                     self._checkbox_helper()
                 self.assertEqual(seen, changed_at)
-                self.assertEqual(self._run("--checkbox-only").returncode, 0)
+                self.assertEqual(self._reviewed_checkbox("--checkbox-only").returncode, 0)
 
     def sha256_of(self, path: Path) -> str:
         return hashlib.sha256(path.read_bytes()).hexdigest()

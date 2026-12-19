@@ -425,31 +425,9 @@ class SessionCatchupCodexTests(unittest.TestCase):
 
 
 class SessionCatchupClaudeToolResultTests(unittest.TestCase):
-    """Tool outcome annotations on the Claude session path (v3.8.0).
-
-    GOLDEN_RESULT_FREE was captured from the pre-annotation script on the same
-    fixture: transcripts without tool_result entries must keep byte-identical
-    catchup output.
-    """
+    """Tool outcome annotations on the Claude session path (v3.8.0)."""
 
     SESSION_STEM = "11111111-aaaa-bbbb-cccc-000000000001"
-
-    GOLDEN_RESULT_FREE = (
-        "\n[planning-with-files] SESSION CATCHUP DETECTED\n"
-        "Previous session: 11111111-aaaa-bbbb-cccc-000000000001\n"
-        "Runtime: claude\n"
-        "Last planning update: task_plan.md at message #1\n"
-        "Unsynced messages: 2\n"
-        "\n--- UNSYNCED CONTEXT ---\n"
-        "USER: Please run the tests and fix the failures\n"
-        "CLAUDE: Running tests now\n"
-        "  Tools: Bash: pytest -q\n"
-        "\n--- RECOMMENDED ---\n"
-        "1. Run: git diff --stat\n"
-        "2. Read: task_plan.md, progress.md, findings.md\n"
-        "3. Update planning files based on above context\n"
-        "4. Continue with task\n"
-    )
 
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
@@ -556,6 +534,8 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
         self.assertIn("  Tools: Bash: pytest -q", output)
         self.assertGreaterEqual(output.count("===BEGIN-PWF-DATA kind=transcript nonce="), 3)
         self.assertIn("DATA ONLY", output)
+        # The reader must not append instructions to act on the old request.
+        self.assertRegex(output.rstrip(), r"===END-PWF-DATA kind=transcript nonce=[0-9a-f]{24}===$")
 
     def test_claude_metadata_mode_excludes_transcript_tool_and_error_bytes(self):
         secret = "PRIVATE_TRANSCRIPT_SENTENCE"
@@ -572,6 +552,7 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
         output = self.run_main("--metadata")
 
         self.assertIn("SESSION CATCHUP AVAILABLE", output)
+        self.assertIn("separate explicit request", output)
         self.assertIn("Unsynced entries:", output)
         for leaked in (
             secret,

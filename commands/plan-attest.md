@@ -5,7 +5,7 @@ disable-model-invocation: true
 allowed-tools: "Bash"
 ---
 
-Run the installed attestation helper with the operation from $ARGUMENTS. Use exactly one row below.
+Use exactly one operation from $ARGUMENTS. Before recording or clearing a digest, verify that the owner authorized that operation for the selected plan. If the target or permission is unclear, stop and ask. Showing a stored digest is read-only. Run the installed attestation helper using the matching row below.
 
 | Operation | Shell | PowerShell |
 | --- | --- | --- |

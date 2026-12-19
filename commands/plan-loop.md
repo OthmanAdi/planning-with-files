@@ -23,6 +23,8 @@ Claude may run a UserPromptSubmit hook before the scheduled prompt reaches the a
 
 ## Start the schedule
 
+Schedule only the task and interval the user authorized. Use the host's native controls. Do not create an operating system service, cron entry or scheduled task as a fallback.
+
 Build a single-line prompt containing the captured values and all tick guards in order. Send it and any optional task prompt to native `/loop <interval> <guarded prompt>`. Use the exposed `loop` skill through the Skill tool when available. Put any custom prompt at the end as the task to execute only after the tick guards pass.
 
-Report the confirmed cadence, selected path and scheduler job ID only after the host confirms scheduling. If dispatch is unavailable or refused, give the user the exact guarded `/loop` command to paste and say it has not been scheduled. If the result is uncertain, check scheduled tasks before retrying. Cancel the scheduled job separately by ID through the host's scheduling controls.
+Report the confirmed cadence, selected path and scheduler job ID only after the host confirms scheduling. If dispatch is unavailable or refused, give the user the exact guarded `/loop` command to paste and say it has not been scheduled. If the result is uncertain, check scheduled tasks before retrying. Cancel the scheduled job separately by ID only with user authorization. Verify the result in the host.

@@ -529,7 +529,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"Runtime: {runtime_name}")
     print(f"Unsynced entries: {unsynced_count}")
     print("Transcript excerpts are excluded from metadata mode.")
-    print("Run session-catchup.py --replay to inspect bounded same-project excerpts.")
+    print("Viewing excerpts requires a separate explicit request from the user.")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -712,12 +712,6 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
             print(f"\n[Session: {current_session}...]")
         print(frame_untrusted_context('transcript', f"  {msg['summary']}"))
 
-    print("\n--- RECOMMENDED ---")
-    print("1. Run: git diff --stat")
-    print("2. Read: task_plan.md, progress.md, findings.md")
-    print("3. Update planning files based on above context")
-    print("4. Continue with task")
-
 
 def main():
     mode, project_path = parse_cli_args(sys.argv)
@@ -828,12 +822,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"CLAUDE: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  Tools: {', '.join(msg['tools'][:4])}"))
-
-    print("\n--- RECOMMENDED ---")
-    print("1. Run: git diff --stat")
-    print("2. Read: task_plan.md, progress.md, findings.md")
-    print("3. Update planning files based on above context")
-    print("4. Continue with task")
 
 
 if __name__ == '__main__':

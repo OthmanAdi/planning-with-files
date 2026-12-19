@@ -514,7 +514,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"运行环境：{runtime_name}")
     print(f"未同步条目数：{unsynced_count}")
     print("元数据模式不包含会话摘录、工具命令、路径或会话标识符。")
-    print("如需检查有限的同项目摘录，请明确运行 session-catchup.py --replay。")
+    print("只有用户另行明确提出请求，才能显示会话摘录。")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -680,12 +680,6 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
             current_session = msg.get('session')
             print(f"\n[会话：{current_session}...]")
         print(frame_untrusted_context('transcript', f"  {msg['summary']}"))
-
-    print("\n--- 建议 ---")
-    print("1. 运行：git diff --stat")
-    print("2. 读取：task_plan.md、progress.md、findings.md")
-    print("3. 根据上述上下文更新规划文件")
-    print("4. 继续执行任务")
 
 
 def parse_session_messages(session_file: Path) -> List[Dict[str, Any]]:
@@ -983,12 +977,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  工具：{', '.join(msg['tools'][:4])}"))
-
-    print("\n--- 建议 ---")
-    print("1. 运行：git diff --stat")
-    print("2. 读取：task_plan.md、progress.md、findings.md")
-    print("3. 根据上述上下文更新规划文件")
-    print("4. 继续执行任务")
 
 
 if __name__ == '__main__':

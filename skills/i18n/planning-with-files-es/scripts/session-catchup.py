@@ -630,10 +630,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"Entorno de ejecución: {runtime_name}")
     print(f"Entradas no sincronizadas: {unsynced_count}")
     print("El modo de metadatos excluye los extractos de transcripciones.")
-    print(
-        "Ejecuta session-catchup.py --replay para inspeccionar extractos "
-        "limitados del mismo proyecto."
-    )
+    print("Mostrar extractos requiere una solicitud expresa y por separado del usuario.")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -721,12 +718,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  Herramientas: {', '.join(msg['tools'][:4])}"))
-
-    print("\n--- RECOMENDACIONES ---")
-    print("1. Ejecutar: git diff --stat")
-    print("2. Leer: task_plan.md, progress.md, findings.md")
-    print("3. Actualizar archivos de planificación según el contexto anterior")
-    print("4. Continuar con la tarea")
 
 
 if __name__ == '__main__':

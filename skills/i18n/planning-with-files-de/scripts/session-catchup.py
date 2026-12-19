@@ -543,7 +543,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"Laufzeitumgebung: {runtime_name}")
     print(f"Nicht synchronisierte Einträge: {unsynced_count}")
     print("Der Metadatenmodus gibt keine Transkript-, Befehls-, Pfad- oder Sitzungs-ID-Bytes aus.")
-    print("Führe session-catchup.py --replay aus, um begrenzte, gerahmte Auszüge desselben Projekts zu prüfen.")
+    print("Auszüge dürfen nur auf gesonderten ausdrücklichen Wunsch des Nutzers angezeigt werden.")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -714,12 +714,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  Werkzeuge: {', '.join(msg['tools'][:4])}"))
-
-    print("\n--- EMPFOHLEN ---")
-    print("1. Ausführen: git diff --stat")
-    print("2. Lesen: task_plan.md, progress.md, findings.md")
-    print("3. Planungsdateien basierend auf obigem Kontext aktualisieren")
-    print("4. Mit der Aufgabe fortfahren")
 
 
 if __name__ == '__main__':

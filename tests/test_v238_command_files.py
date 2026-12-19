@@ -130,8 +130,16 @@ class V238CommandFileTests(unittest.TestCase):
         self.assertIn("scheduler job ID only after the host confirms scheduling", body)
         self.assertIn("exact guarded `/loop` command to paste", body)
         self.assertIn("check scheduled tasks before retrying", body)
-        self.assertIn("Cancel the scheduled job separately by ID", body)
+        self.assertIn("Cancel the scheduled job separately by ID only with user authorization", body)
+        self.assertIn("Schedule only the task and interval the user authorized", body)
+        self.assertIn("Do not create an operating system service", body)
         self.assertNotIn("the goal stops the loop", body)
+
+    def test_attestation_command_requires_owner_and_target_for_writes(self) -> None:
+        body = (COMMANDS_DIR / "plan-attest.md").read_text(encoding="utf-8")
+        self.assertIn("Before recording or clearing a digest", body)
+        self.assertIn("owner authorized that operation for the selected plan", body)
+        self.assertIn("Showing a stored digest is read-only", body)
 
     def test_ticks_preserve_the_integrity_boundary(self) -> None:
         for path in (PLAN_LOOP, LOOP_TEMPLATE):

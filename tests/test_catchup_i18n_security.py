@@ -215,6 +215,9 @@ class CatchupI18nSecurityTests(unittest.TestCase):
                 self.assertNotIn("\x1b", rendered)
                 self.assertNotIn("[31mCONTROL", rendered)
                 self.assertIn("===BEGIN-PWF-DATA kind=transcript nonce=", rendered)
+                self.assertRegex(
+                    rendered.rstrip(), r"===END-PWF-DATA kind=transcript nonce=[0-9a-f]{24}===$"
+                )
 
     def test_bare_invocation_never_probes_local_session_stores(self):
         for locale in LOCALES:

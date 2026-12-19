@@ -156,9 +156,10 @@ compute_hash() {
 }
 
 mode="attest"
+reviewed_sha256=""
 target=""
 usage_error() {
-    printf "Usage: %s [--show|--clear|--enable-checkbox-only|--checkbox-only] [--target root|<plan-id>]\n" "$0" >&2
+    printf "Usage: %s [--show|--clear|--enable-checkbox-only|--checkbox-only] [--reviewed-sha256 <digest>] [--target root|<plan-id>]\n" "$0" >&2
     exit 2
 }
 case "${1:-}" in
@@ -168,7 +169,12 @@ case "${1:-}" in
         shift ;;
     --enable-checkbox-only|--checkbox-only)
         mode="${1#--}"
-        shift ;;
+        shift
+        if [ "${1:-}" = "--reviewed-sha256" ]; then
+            [ "$#" -ge 2 ] && [ -n "$2" ] || usage_error
+            reviewed_sha256="$2"
+            shift 2
+        fi ;;
 esac
 if [ "${1:-}" = "--target" ]; then
     [ "$#" -eq 2 ] && [ -n "$2" ] || usage_error
@@ -208,7 +214,7 @@ checkbox_state() {
         printf '[plan-attest] Checkbox enrollment requires POSIX Python 3.\n' >&2
         return 1
     }
-    python3 -I - "$1" "${plan_file}" "${attestation_file##*/}" <<'PWF_CHECKBOX_PY'
+    python3 -I - "$1" "${plan_file}" "${attestation_file##*/}" "$reviewed_sha256" <<'PWF_CHECKBOX_PY'
 # Private cache records contain byte offsets and filesystem identities, never plan text.
 import hashlib
 import json
@@ -219,7 +225,7 @@ import stat
 import sys
 from contextlib import ExitStack
 
-mode, plan_path, attest = sys.argv[1:]
+mode, plan_path, attest, reviewed = sys.argv[1:]
 def refuse(reason):
     raise ValueError(reason)
 
@@ -312,6 +318,13 @@ def run(stack):
     except FileNotFoundError:
         stored = digest_info = None
     digest = hashlib.sha256(snapshot).hexdigest().encode("ascii") + b"\n"
+    # Enrollment restricts the kind of change. Only a separate review of
+    # these exact bytes can authorize writing a new digest in either mode.
+    if reviewed:
+        if reviewed != digest.decode("ascii").strip():
+            refuse("The reviewed SHA-256 does not match the selected plan. Review it again.")
+    elif stored is None or digest.rstrip() != stored.rstrip():
+        refuse("Review the selected plan first. Supply its approved --reviewed-sha256 digest.")
     boxes = {}
     # Only standalone, flush-left "- [ ]" and "* [ ]" with one ASCII space
     # after the bullet are eligible. Indented tasks stay under strict approval.

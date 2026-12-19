@@ -160,6 +160,7 @@ class OpenCodeCatchupTests(unittest.TestCase):
         self.assertIn(self.module.safe_session_label("ses_old"), output)
         self.assertNotIn("ses_old", output)
         self.assertIn("Tool edit", output, "follow-up edit after plan write should appear in catchup")
+        self.assertRegex(output.rstrip(), r"===END-PWF-DATA kind=transcript nonce=[0-9a-f]{24}===$")
 
     def test_malformed_tool_shapes_are_skipped_without_hiding_healthy_parts(self) -> None:
         self.seed.add_part(

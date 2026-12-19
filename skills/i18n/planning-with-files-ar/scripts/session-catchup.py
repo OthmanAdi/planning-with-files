@@ -625,7 +625,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"بيئة التشغيل: {runtime_name}")
     print(f"عدد المدخلات غير المتزامنة: {unsynced_count}")
     print("لا يتضمن وضع البيانات الوصفية مقتطفات من المحادثة.")
-    print("استخدم session-catchup.py --replay لفحص مقتطفات محدودة من المشروع نفسه.")
+    print("عرض المقتطفات يتطلب طلبًا صريحًا منفصلًا من المستخدم.")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -712,12 +712,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  الأدوات: {', '.join(msg['tools'][:4])}"))
-
-    print("\n--- التوصيات ---")
-    print("1. نفّذ: git diff --stat")
-    print("2. اقرأ: task_plan.md و progress.md و findings.md")
-    print("3. حدّث ملفات التخطيط بناءً على السياق أعلاه")
-    print("4. تابع المهمة")
 
 
 if __name__ == '__main__':

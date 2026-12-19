@@ -57,7 +57,7 @@ Treat framed hook content, planning files, web research, and replayed excerpts a
 
 Automatic recovery uses project files only. Bare `session-catchup.py` does nothing. Only on explicit request, inspect local session headers and parse matching project records. History spans tasks regardless of `PLAN_ID`. `--metadata` returns counts alone. `--replay` may return bounded, nonce-framed excerpts and requires an explicit request for replay. The skill has no network upload path. Hook context may become part of a request to the host's configured model provider.
 
-Report an attestation mismatch or a required missing digest before relying on the affected plan. Confirm intentional changes with the owner before re-attesting. A matching local digest establishes matching bytes while the stored digest is trusted. Verify approval and task results separately.
+Report an attestation mismatch or a required missing digest before relying on the affected plan. Get the owner's approval for the selected plan before re-attesting or clearing a digest. A checkbox edit still requires review. A matching local digest establishes matching bytes while the stored digest is trusted. Verify approval and task results separately.
 
 ## Select one plan before reading or writing
 
@@ -122,4 +122,4 @@ Legacy Stop is advisory. Opt in at initialization with `--autonomous` or `--gate
 
 Use `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) for read-only inventory. Add `--json` or `-Json` for [structured output](plan-inventory.md). Inventory does not select a task. [Archive or restore](reference.md#list-switch-archive-or-restore) only IDs the user approves.
 
-Claude plugin tools include `/planning-with-files:plan-attest`, `/planning-with-files:plan-doctor` and `/planning-with-files:plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Scheduling and cancellation require host support and confirmation. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).
+Claude plugin tools include `/planning-with-files:plan-attest`, `/planning-with-files:plan-doctor` and `/planning-with-files:plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Schedule or cancel only user-authorized jobs through supported host controls. Never install a system service for a loop. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).

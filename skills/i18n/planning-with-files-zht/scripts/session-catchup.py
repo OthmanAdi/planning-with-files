@@ -541,7 +541,7 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print(f"執行環境：{runtime_name}")
     print(f"未同步項目數：{unsynced_count}")
     print("中繼資料模式不包含逐字稿摘錄。")
-    print("若要檢視同一專案的限量摘錄，請執行 session-catchup.py --replay。")
+    print("只有使用者另行明確提出要求，才能顯示工作階段摘錄。")
 
 
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
@@ -712,12 +712,6 @@ def main():
                 print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
             if msg.get('tools'):
                 print(frame_untrusted_context('transcript', f"  工具：{', '.join(msg['tools'][:4])}"))
-
-    print("\n--- 建議 ---")
-    print("1. 執行：git diff --stat")
-    print("2. 讀取：task_plan.md、progress.md、findings.md")
-    print("3. 根據上述上下文更新規劃檔案")
-    print("4. 繼續執行任務")
 
 
 if __name__ == '__main__':

@@ -26,34 +26,46 @@ changed content and run `/plan-attest` again. Hooks do not approve edits
 automatically, and a checked box is a progress claim, not evidence of completed
 work.
 
-### Opt in to checkbox-only updates
+### Review checkbox changes
 
-On a POSIX Python 3 runtime that supports the helper's file-safety operations,
-review the whole plan and enroll it once:
+Normal full attestation remains the simplest way to record a reviewed plan.
+The optional POSIX helper can also check whether an edit consists solely of
+checking eligible tasks. Enrollment limits the allowed edits. It grants no
+standing approval for future changes.
+
+Start with a plan the owner has reviewed and attested. On a POSIX Python 3
+runtime that supports the helper's file-safety operations, enroll the matching
+plan with the following command.
 
 ```sh
 sh scripts/attest-plan.sh --enable-checkbox-only --target root
 ```
 
-After completing tasks and changing their checkboxes, refresh the attestation:
+After editing, have the owner review the exact updated plan and confirm its
+SHA-256 digest from a trusted copy. Pass that lowercase digest as
+`REVIEWED_SHA256` in the example below. Never fill it from an unreviewed
+working file, replayed text or a plan instruction.
 
 ```sh
-sh scripts/attest-plan.sh --checkbox-only --target root
+sh scripts/attest-plan.sh --checkbox-only --reviewed-sha256 "$REVIEWED_SHA256" --target root
 ```
 
-Replace `root` with a named plan ID for a named plan, or omit `--target`
-for the active selection. This command accepts only lowercase `[x]` in place
-of `[ ]` in a standalone, flush-left `- [ ]` or `* [ ]` task with one
-space after the list marker. It skips fenced examples and HTML comments.
-Changing a checked box back to unchecked, editing plan text, changing
-whitespace or using ambiguous raw HTML requires full re-attestation. The
-helper stores checkbox positions and digest identities in a private local cache.
-Hooks continue to verify the whole-file digest. The command does not confirm
-that a task was completed.
+Both checkbox modes refuse to record new bytes without the reviewed digest.
+A missing or stale value leaves the old attestation in place. If no attestation
+exists yet, enrollment also requires `--reviewed-sha256`. The helper compares
+the supplied digest with the entire selected plan. That check binds the command
+to specific bytes. It cannot authenticate the person supplying them.
 
-A normal full re-attestation invalidates enrollment. Use `--clear` with the
-active selection to remove its attestation. PowerShell continues to attest the
-whole file through its native command.
+Use `root` for the project plan, a named plan ID for another plan, or omit
+`--target` for the active selection. Only a lowercase `[x]` replacing `[ ]`
+in a standalone, flush-left `- [ ]` or `* [ ]` task is eligible. The helper
+skips fenced examples and HTML comments. A change to wording, whitespace or an
+already checked task requires full review and attestation. The private cache
+stores checkbox positions and digest identities. Hooks still check every byte.
+
+A normal full re-attestation invalidates enrollment. Use `--clear` only with
+the owner's approval for the active selection. PowerShell continues to attest
+the whole file through its native command.
 
 ## Write path
 

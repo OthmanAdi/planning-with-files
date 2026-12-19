@@ -17,6 +17,13 @@ def reader(request):
     return load_copy(request.param)
 
 
+def test_metadata_does_not_prompt_an_agent_to_start_replay(reader, capsys):
+    reader.emit_metadata_report("claude", 2)
+    output = capsys.readouterr().out
+    assert "--replay" not in output
+    assert "===BEGIN-PWF-DATA" not in output
+
+
 def test_conflicting_modes_fail_before_discovery(reader, monkeypatch, tmp_path, capsys):
     def forbidden(*args, **kwargs):
         pytest.fail("conflicting flags reached project or history discovery")
