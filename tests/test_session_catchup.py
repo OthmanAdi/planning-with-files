@@ -738,6 +738,23 @@ class SessionCatchupNamedPlanTests(unittest.TestCase):
         self.assertEqual("", self.run_main("--metadata"))
         self.assertEqual("", self.run_main("--replay"))
 
+    def test_planning_folder_without_a_plan_stays_silent(self):
+        # Session attachments and archived plans are not an active plan.
+        (self.project_dir / ".planning" / "sessions").mkdir(parents=True)
+        archived = self.project_dir / ".planning" / ".archive" / "2026-12-01-old" / "task_plan.md"
+        archived.parent.mkdir(parents=True)
+        archived.write_text("# Task Plan\n", encoding="utf-8")
+        # A transcript without cwd, which --replay reports as quarantined
+        # once it looks at the store.
+        legacy = self.claude_project_dir / "33333333-aaaa-bbbb-cccc-000000000003.jsonl"
+        legacy.write_text(
+            json.dumps({"type": "user", "message": {"content": "x" * 6000}}) + "\n",
+            encoding="utf-8",
+        )
+
+        self.assertEqual("", self.run_main("--metadata"))
+        self.assertEqual("", self.run_main("--replay"))
+
     def test_every_copy_lets_a_named_plan_through(self):
         self.make_named_plan()
 
