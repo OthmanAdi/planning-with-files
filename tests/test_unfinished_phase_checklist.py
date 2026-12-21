@@ -93,3 +93,16 @@ def test_compact_nested_open_task_after_hidden_example(tmp_path, run_script):
     assert refusal.returncode == 1 and "line 9" in refusal.stderr
     path.write_text(first_done.replace("[ ] Verify nested", "[x] Verify nested"), encoding="utf-8")
     assert run_script("phase-status", "1", "complete").returncode == 0
+
+
+@pytest.mark.parametrize("heading", ["###  Phase 2: Verify", "###\tPhase 2: Verify"])
+def test_extra_heading_whitespace_still_counts_each_phase(tmp_path, run_script, heading):
+    path = tmp_path / "task_plan.md"
+    path.write_text(
+        "### Phase 1: Export\n- [x] Create export\n- **Status:** complete\n\n"
+        f"{heading}\n- [ ] Reopen the export\n- **Status:** in_progress\n",
+        encoding="utf-8",
+    )
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "2 1"
+    assert run_script("check-complete", "--validate").returncode == 0
+    assert "1/2 phases complete" in run_script("check-complete").stdout
