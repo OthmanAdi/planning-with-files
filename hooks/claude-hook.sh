@@ -315,6 +315,10 @@ case "$EVENT" in
         # nudge exactly once per turn (#239). It runs before emit_context
         # because that function exits early on several paths.
         clear_turn_marker
+        if [ "${PWF_SKIP_SLASH:-}" = "1" ] && [ -f "$FAST_PATH" ] && find_python; then
+            _command=$(printf '%s' "$HOOK_PAYLOAD" | "$FOUND_PYTHON" -I -B "$FAST_PATH" --hook-slash 2>/dev/null) || _command=""
+            [ "$_command" != "slash" ] || exit 0
+        fi
         emit_context "UserPromptSubmit" "userprompt"
         ;;
     pre-tool-use)

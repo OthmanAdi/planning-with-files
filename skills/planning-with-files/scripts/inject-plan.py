@@ -860,6 +860,16 @@ def smart_plan_extract(data):
 # The injector: twin of inject-plan.sh.
 # --------------------------------------------------------------------------
 
+def hook_is_slash_command(payload):
+    """Match only the top-level command token, never a path or embedded text."""
+    try:
+        data = json.loads(payload)
+    except (ValueError, UnicodeError, RecursionError):
+        return False
+    prompt = data.get("prompt") if isinstance(data, dict) else None
+    return isinstance(prompt, str) and bool(re.match(r"\s*/[\w:-][\w.:-]*(?:\s|$)", prompt))
+
+
 def hook_is_main(payload):
     """Classify raw Claude metadata before identity validation or state access.
 
@@ -2053,7 +2063,7 @@ class ClaudeDispatcher(object):
             return b""
         return hook_json("SessionStart", output)
 
-    def dispatch(self, event):
+    def dispatch(self, event, payload=""):
         if self.env.get("PLANNING_DISABLED", "") == "1":
             return b""
         if event == "session-start":
@@ -2062,6 +2072,9 @@ class ClaudeDispatcher(object):
             return self.session_start()
         if event == "user-prompt-submit":
             self.clear_turn_marker()
+            if self.env.get("PWF_SKIP_SLASH") == "1" and hook_is_slash_command(payload):
+                pretool_cache("clear", self.env)
+                return b""
             return self.emit_context("UserPromptSubmit", "userprompt")
         if event == "pre-tool-use":
             return self.emit_context("PreToolUse", "pretool")
@@ -2094,6 +2107,10 @@ def main(argv):
         if len(argv) == 3:
             sys.stdout.buffer.write(goal_context(argv[1], argv[2]))
         return 0
+    if argv and argv[0] == "--hook-slash":
+        if hook_is_slash_command(sys.stdin.buffer.read()):
+            print("slash")
+        return 0
     if argv and argv[0] == "--hook-main-agent":
         print("main" if hook_is_main(sys.stdin.read()) else "skip")
         return 0
@@ -2119,12 +2136,13 @@ def main(argv):
     context, event = parse_args(argv)
     try:
         if event is not None:
-            payload = sys.stdin.read()
+            payload = (sys.stdin.buffer.read() if event == "user-prompt-submit"
+                       and os.environ.get("PWF_SKIP_SLASH") == "1" else sys.stdin.read())
             if (os.environ.get("PWF_SKIP_SUBAGENTS") == "1"
                     and event in ("pre-tool-use", "post-tool-use")
                     and not hook_is_main(payload)):
                 return 0
-            output = ClaudeDispatcher(hook_identity(payload, os.environ)).dispatch(event)
+            output = ClaudeDispatcher(hook_identity(payload, os.environ)).dispatch(event, payload)
         else:
             output = inject(context)
     except Exception:
