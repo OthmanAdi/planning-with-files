@@ -33,14 +33,8 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 <table align="center">
 <tbody>
 <tr>
-<!-- sponsor:v-api:start -->
-<td width="50%" align="center" valign="top"><a name="v-api"></a>
-<a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/v-api-sponsor.png" width="284" alt="gpt.ge — 650+ models. One API key."></a><br>
-<strong>V-API</strong><br>
-<sub><strong><a href="https://gpt.ge/signup?aff=OjoU&from=planning-with-files">gpt.ge</a></strong> · Connect your coding agent to GPT, Claude, and Gemini.<br>Pay as you go.</sub></td>
-<!-- sponsor:v-api:end -->
 <!-- sponsor:88api:start -->
-<td width="50%" align="center" valign="top"><a name="88api"></a>
+<td colspan="2" width="100%" align="center" valign="top"><a name="88api"></a>
 <a href="https://88api.net/sign-up?aff=W61C"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="223" alt="88API"></a><br>
 <strong><a href="https://88api.net/sign-up?aff=W61C">88API Token Aggregation Platform</a></strong><br>
 <sub>Sponsored · <a href="https://api.88api.net">API endpoint</a></sub>
