@@ -1,6 +1,7 @@
 # Initialize planning files for a new session
 # Usage: .\init-session.ps1 [-Template TYPE] [project-name]
 #        .\init-session.ps1 -PlanDir             # isolated plan with generated slug
+#        .\init-session.ps1 -PlanRoot C:\workspace "API" # named plan in a shared workspace
 #        .\init-session.ps1 -Autonomous        # v3 autonomous mode (opt-in)
 #        .\init-session.ps1 -Gated             # v3 gated mode (opt-in, implies autonomous)
 # Templates: default, quick, analytics
@@ -23,10 +24,13 @@ param(
     [switch]$Help,
     [string]$ProjectName = "project",
     [string]$Template = "default",
+    # These abbreviations were unambiguous before -PlanRoot was added.
+    [Alias('Pl', 'Pla', 'Plan')]
     [switch]$PlanDir,
     [switch]$Autonomous,
     [switch]$Gated,
-    [switch]$Quick
+    [switch]$Quick,
+    [string]$PlanRoot
 )
 
 function Show-InitSessionUsage {
@@ -41,6 +45,7 @@ Options:
   -Template TYPE   Use the default, quick or analytics template.
   -Quick           Plan and verify one outcome in one phase.
   -PlanDir         Create an isolated plan directory without a name.
+  -PlanRoot DIR    Create a named or -PlanDir plan in an existing absolute project directory.
   -Autonomous      Enable autonomous mode and plan attestation.
   -Gated           Enable autonomous mode with the completion gate.
   -Help, -h, -?    Print this help and exit without changing files.
@@ -247,8 +252,50 @@ if ($Quick) {
 # .planning/<date>-<slug>/ plan.
 $NamedPlan = $PSBoundParameters.ContainsKey("ProjectName") -and -not [string]::IsNullOrEmpty($ProjectName)
 $UsePlanDir = $PlanDir -or $NamedPlan
+
+# Only an explicit argument may redirect creation. An inherited PWF_PLAN_ROOT
+# belongs to the reader and can point at an entirely different project (#419).
+$ExplicitRoot = $PSBoundParameters.ContainsKey('PlanRoot')
+if ($ExplicitRoot) {
+    if (-not $UsePlanDir) {
+        [Console]::Error.WriteLine("-PlanRoot requires a project name or -PlanDir.")
+        exit 1
+    }
+    try {
+        $WindowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+        if ($PlanRoot -match '[\x00-\x1f\x7f]|[\\/]\.\.([\\/]|$)|^//' -or
+            ($WindowsHost -and $PlanRoot -notmatch '^[A-Za-z]:[\\/]') -or
+            (-not $WindowsHost -and -not $PlanRoot.StartsWith('/'))) {
+            throw "Use an absolute local directory."
+        }
+        $root = Get-Item -LiteralPath $PlanRoot -Force -ErrorAction Stop
+        if ($root -isnot [IO.DirectoryInfo]) { throw "Expected a project directory." }
+        for ($item = $root; $null -ne $item; $item = $item.Parent) {
+            if ($item.LinkType -in @('SymbolicLink', 'Junction')) {
+                throw "The project path must not contain links."
+            }
+        }
+        foreach ($name in '.planning', '.mode') {
+            $item = Get-Item -LiteralPath (Join-Path $root.FullName $name) -Force -ErrorAction SilentlyContinue
+            if ($item -and ($item.LinkType -in @('SymbolicLink', 'Junction') -or
+                ($name -eq '.mode' -and ($item.PSIsContainer -or
+                    ($item.PSObject.Properties['UnixStat'] -and $item.UnixStat.ItemType -ne 'File'))))) {
+                throw "Unsafe $name in the selected project."
+            }
+        }
+        # The selector verifies its cwd. Keep mode inheritance and publication
+        # on that same root.
+        Push-Location -LiteralPath $root.FullName -ErrorAction Stop
+    } catch {
+        [Console]::Error.WriteLine("Invalid -PlanRoot. $($_.Exception.Message)")
+        exit 1
+    }
+}
+
+try {
 if ($UsePlanDir) {
-    $PlanningRoot = Join-Path (Get-Location).Path ".planning"
+    $ProjectRoot = (Get-Location).Path
+    $PlanningRoot = Join-Path $ProjectRoot ".planning"
     # Match init-session.sh: set-active-plan.ps1 owns every write to the
     # shared pointer, so a named plan cannot be created without it.
     $PlanSelector = Join-Path $ScriptDir "set-active-plan.ps1"
@@ -256,7 +303,7 @@ if ($UsePlanDir) {
         Write-Error "Error: set-active-plan.ps1 is required to create a named plan safely."
         exit 1
     }
-    New-Item -ItemType Directory -Path $PlanningRoot -Force | Out-Null
+    New-Item -ItemType Directory -Path $PlanningRoot -Force -ErrorAction Stop | Out-Null
     # Verify the physical planning root and the existing pointer before
     # creating anything below it. A symlink or junction that escapes the
     # project must not redirect init writes, and a linked or non-regular
@@ -576,12 +623,20 @@ if ($UsePlanDir) {
         exit 1
     }
 }
+} finally {
+    # Run the attester from the original directory. Relative PATH entries
+    # must never resolve tools inside the selected workspace.
+    if ($ExplicitRoot) { Pop-Location }
+}
 
 Write-Host ""
 Write-Host "Planning files initialized!"
 if ($UsePlanDir) {
     Write-Host "Active plan recorded: $(Join-Path $PlanningRoot '.active_plan')"
     Write-Host "Pin this terminal to the plan for parallel sessions:"
+    if ($ExplicitRoot) {
+        Write-Host "  Set PWF_PLAN_ROOT to the same absolute project directory."
+    }
     Write-Host "  `$env:PLAN_ID='$PlanId'"
 } else {
     Write-Host "Files: task_plan.md, findings.md, progress.md"
@@ -609,7 +664,7 @@ if ($Mode -ne "") {
         $PreviousPlanRoot = $env:PWF_PLAN_ROOT
         try {
             if ($UsePlanDir) {
-                $env:PWF_PLAN_ROOT = (Get-Location).Path
+                $env:PWF_PLAN_ROOT = $ProjectRoot
                 $env:PLAN_ID = $PlanId
             } else {
                 Remove-Item Env:PWF_PLAN_ROOT -ErrorAction SilentlyContinue

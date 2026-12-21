@@ -8,6 +8,7 @@
 #   ./init-session.sh "Backend Refactor"           # slug mode: .planning/<date>-backend-refactor/
 #   ./init-session.sh --plan-dir                   # slug mode with auto-generated untitled-<short> name
 #   ./init-session.sh --plan-dir "Quick Spike"     # slug mode, explicit slug
+#   ./init-session.sh --plan-root /workspace "API" # named plan in a shared workspace
 #   ./init-session.sh --autonomous "Long Run"      # v3 autonomous mode (opt-in): .mode + nonce + auto-attest
 #   ./init-session.sh --gated "Gated Run"          # v3 gated mode (opt-in, implies autonomous): adds Stop-gate marker
 #   ./init-session.sh --autonomous                 # v3 flags also work in legacy root mode (dotfiles at root)
@@ -36,6 +37,7 @@ Options:
   -t, --template TYPE  Use the default, quick or analytics template.
       --quick          Plan and verify one outcome in one phase.
       --plan-dir       Create an isolated plan directory without a name.
+      --plan-root DIR  Create a named or --plan-dir plan in an existing absolute project directory.
       --autonomous     Enable autonomous mode and plan attestation.
       --gated          Enable autonomous mode with the completion gate.
   -h, --help           Print this help and exit without changing files.
@@ -46,6 +48,7 @@ TEMPLATE="default"
 QUICK=0
 PROJECT_NAME=""
 USE_PLAN_DIR=0
+EXPLICIT_ROOT=""
 MODE=""
 
 while [ $# -gt 0 ]; do
@@ -61,6 +64,14 @@ while [ $# -gt 0 ]; do
         --plan-dir)
             USE_PLAN_DIR=1
             shift
+            ;;
+        --plan-root)
+            if [ -n "$EXPLICIT_ROOT" ] || [ -z "${2:-}" ]; then
+                echo "Specify --plan-root once with an absolute project directory." >&2
+                exit 1
+            fi
+            EXPLICIT_ROOT="$2"
+            shift 2
             ;;
         --autonomous)
             # autonomous wins only if --gated hasn't already been set (gated
@@ -116,6 +127,40 @@ fi
 SLUG_MODE=0
 if [ -n "$PROJECT_NAME" ] || [ "$USE_PLAN_DIR" -eq 1 ]; then
     SLUG_MODE=1
+fi
+
+# Only an explicit argument may redirect creation. An inherited PWF_PLAN_ROOT
+# belongs to the reader and can point at an entirely different project (#419).
+explicit_project() (
+    case "$1" in
+        //*|*[[:cntrl:]]*|*[\\/]..|*[\\/]..[\\/]*) exit 1 ;;
+        /*) ;;
+        [A-Za-z]:[\\/]*) [ -x /usr/bin/cygpath.exe ] || exit 1 ;;
+        *) exit 1 ;;
+    esac
+    CDPATH= cd -L -- "$1" || exit 1
+    # Inspect the logical spelling before resolving it. Reject redirects
+    # through an ancestor as well as a link at the destination itself.
+    parent="$PWD"
+    while [ -n "$parent" ]; do
+        [ ! -L "$parent" ] || exit 1
+        parent="${parent%/*}"
+    done
+    [ ! -L .planning ] && [ ! -L .mode ] || exit 1
+    [ ! -e .mode ] || [ -f .mode ] || exit 1
+    pwd -P
+)
+
+PROJECT_ROOT="$PWD"
+if [ -n "$EXPLICIT_ROOT" ]; then
+    if [ "$SLUG_MODE" -ne 1 ]; then
+        echo "--plan-root requires a project name or --plan-dir." >&2
+        exit 1
+    fi
+    if ! PROJECT_ROOT="$(explicit_project "$EXPLICIT_ROOT")"; then
+        echo "Invalid --plan-root. Use an existing absolute local directory without links." >&2
+        exit 1
+    fi
 fi
 
 slugify() {
@@ -234,7 +279,7 @@ reset_mode_files() (
 #
 # An explicit --autonomous/--gated is never lowered: gated stays gated.
 inherit_root_mode() {
-    _root_mode="${PWD}/.mode"
+    _root_mode="${PROJECT_ROOT}/.mode"
     [ -f "${_root_mode}" ] || return 0
     [ "$MODE" = "gated" ] && return 0
     if grep -q 'gate' "${_root_mode}" 2>/dev/null; then
@@ -631,7 +676,11 @@ publish_named_plan() (
     # Keep system tools first and allow absolute external tool profiles (e.g.
     # Nix). Relative entries change meaning after cd; project directories and
     # symlinks into them must never supply publication or cleanup utilities.
-    physical_project="$(pwd -P)"
+    if [ -n "$EXPLICIT_ROOT" ]; then
+        physical_project="$PROJECT_ROOT"  # already resolved by explicit_project
+    else
+        physical_project="$(pwd -P)"
+    fi
     remaining="${PATH:-}:"
     PATH=/usr/bin:/bin
     have_publication_tools() {
@@ -756,19 +805,23 @@ if [ "$SLUG_MODE" -eq 1 ]; then
     fi
     BASE_ID="${DATE}-${SLUG}"
     PLAN_ID="$BASE_ID"
-    PLAN_ROOT="${PWD}/.planning"
+    PLAN_ROOT="${PROJECT_ROOT}/.planning"
     PLAN_SELECTOR="${SCRIPT_DIR}/set-active-plan.sh"
     if [ ! -f "${PLAN_SELECTOR}" ]; then
         echo "Error: set-active-plan.sh is required to create a named plan safely." >&2
         exit 1
     fi
-    mkdir -p "${PLAN_ROOT}"
     # Verify the physical planning root and the existing pointer before
     # creating anything below it. A symlink or junction that escapes the
     # project must not redirect init writes, and a linked or non-regular
     # pointer must be refused before a plan directory exists on disk. The
     # selector's check is constant time; --list would parse every plan.
-    if ! sh "${PLAN_SELECTOR}" --verify-root; then
+    if [ -n "$EXPLICIT_ROOT" ]; then
+        # The selector verifies its cwd. Limit the directory change to this
+        # check so relative PATH entries cannot load tools from the target.
+        (CDPATH= cd -P -- "$PROJECT_ROOT" && [ "$(pwd -P)" = "$PROJECT_ROOT" ] &&
+            PATH=/usr/bin:/bin && mkdir -p .planning && sh "$PLAN_SELECTOR" --verify-root)
+    elif ! mkdir -p "$PLAN_ROOT" || ! sh "${PLAN_SELECTOR}" --verify-root; then
         exit 1
     fi
     # Prepare in the operating system's private temporary directory while
@@ -793,6 +846,9 @@ if [ "$SLUG_MODE" -eq 1 ]; then
     echo ""
     echo "Active plan recorded: ${PLAN_ROOT}/.active_plan"
     echo "Pin this terminal to the plan for parallel sessions:"
+    if [ -n "$EXPLICIT_ROOT" ]; then
+        echo "  Set PWF_PLAN_ROOT to the same absolute project directory."
+    fi
     echo "  export PLAN_ID=$PLAN_ID"
     if [ -n "$MODE" ]; then
         print_v3_mode_status "$staged_plan"

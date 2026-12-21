@@ -117,6 +117,30 @@ directory. Do not substitute a root `task_plan.md` for a selected named plan.
 When several agents share one task, keep one owner for the plan and summaries;
 workers append to their own ledgers or assigned files.
 
+### Share one workspace across repositories
+
+From a child repository, pass the workspace directory explicitly when creating
+a named plan. The initializer writes the plan and `.planning/.active_plan` in
+that workspace. It also reads the workspace's `.mode` for the new plan.
+
+```sh
+export PWF_PLAN_ROOT="/work/shared"
+sh "$PWF_SKILL_DIR/scripts/init-session.sh" --plan-root "$PWF_PLAN_ROOT" --gated "API migration"
+export PLAN_ID='paste-the-printed-PLAN_ID-here'
+```
+
+```powershell
+$env:PWF_PLAN_ROOT = 'C:\work\shared'
+& "$env:PWF_SKILL_DIR\scripts\init-session.ps1" -PlanRoot $env:PWF_PLAN_ROOT -Gated "API migration"
+$env:PLAN_ID = 'paste-the-printed-PLAN_ID-here'
+```
+
+Use the same `PWF_PLAN_ROOT` and `PLAN_ID` when starting each host that
+should read this plan. Pass an existing absolute local directory without
+links or `..` components. Use a project name or `--plan-dir` (`-PlanDir`)
+to generate a name. An invalid root stops creation. Omitting the option
+keeps creation in the current directory even if `PWF_PLAN_ROOT` is set.
+
 For a long-running operational topic that shares the same root plan, keep
 `progress.md` concise and move durable details into a topic handoff file:
 
