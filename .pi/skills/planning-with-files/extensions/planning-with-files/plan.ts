@@ -302,10 +302,10 @@ function planPhases(text: string) {
       line = visible.text
     }
     if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) listColumns.length = 0
-    if (/^ {0,3}### Phase(?:[ \t]|$)/i.test(line)) {
-      phase = { heading: line.trimStart().slice(4), statuses: [] }
+    if (/^ {0,3}###[ \t]+Phase(?:[ \t]|$)/i.test(line)) {
+      phase = { heading: line.replace(/^ {0,3}###[ \t]+/, ""), statuses: [] }
       phases.push(phase)
-    } else if (/^ {0,3}### Phase(?:[0-9:]|-[0-9])/i.test(line)) {
+    } else if (/^ {0,3}###[ \t]+Phase(?:[0-9:]|-[0-9])/i.test(line)) {
       malformedHeading = true
       phase = null
     } else if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) phase = null
