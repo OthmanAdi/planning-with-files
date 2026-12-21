@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.34.2"><strong>New in v3.34.2</strong></a> · <a href="skills/planning-with-files/verification.md">Check each requested fix</a> · <a href="docs/codex.md">Update Codex hooks</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.35.0"><strong>New in v3.35.0</strong></a> · <a href="skills/planning-with-files/verification.md">Check each requested fix</a> · <a href="docs/codex.md">Update Codex hooks</a>
 </p>
 
 <hr>
@@ -107,7 +107,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.34.2)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.35.0)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -507,6 +507,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.35.0** | [Choose a workspace for a new plan](docs/quickstart.md#share-one-workspace-across-repositories) or skip Claude Code prompt injection on slash commands. Fixes missed phases after extra spaces or tabs and Windows Unicode replay. |
 | **v3.34.2** | Explicit session recovery now finds named plans ([#417](https://github.com/OthmanAdi/planning-with-files/pull/417)). Replay no longer directs agents to act. [Checkbox updates require the reviewed plan digest](docs/attestation-locking.md#review-checkbox-changes). |
 | **v3.34.1** | Tightens task selection, file writes and session privacy. Autonomous summaries show counts and event categories. [Review the security changes](CHANGELOG.md). |
 | **v3.34.0** | Adds quick plans, tracked goals, corrections and per-requirement checks. Fixes translated Stop reminders, [Codex hook installation](docs/codex.md) and [Pi command discovery](docs/pi-agent.md). |
@@ -911,6 +912,7 @@ The v3 line adds features aimed at long-running agentic runs. Each one is listed
 | `PWF_PLAN_ROOT=<abs path>` | v3.9.0 | Pins the thread to a project root by absolute path, which `PLAN_ID` cannot express. Use it when the agent's cwd is a shared parent such as `/workspace` while the work lives in `/workspace/project`. A pin that does not resolve stops injection instead of falling back. |
 | `PWF_SESSION_ID=<id>` | v2.36.0 | Identifies the session for hook state and plan attachment. When `.planning/sessions/` exists, a session sees plan context only if `.planning/sessions/<id>.attached` exists. Claude Code uses its native event identity for repeated-view suppression. |
 | `PWF_INJECT=smart` | v3.8.0 | Replaces the fixed `head -50` injection window with the goal, next step, current phase, the full in-progress phase, and the last three decisions. |
+| `PWF_SKIP_SLASH=1` | v3.35.0 | In Claude Code, skip `UserPromptSubmit` plan context when the first token is a slash command such as `/status` or `/other:roll-up`. This includes Planning with Files commands. Ordinary prompts, tool hooks and session recovery still work. |
 | `PWF_SKIP_SUBAGENTS=1` | v3.26.0 | Claude Code only: suppresses PreToolUse plan context and PostToolUse progress nudges for a non-empty raw `agent_id`. `agent_type` alone remains a main session. Default behavior is unchanged; `PWF_PRETOOL=always` does not override this setting. With this opt-in, malformed payloads or an unavailable JSON parser also suppress both tool hooks, including main-session reminders, to preserve isolation. Other lifecycle events are unchanged. |
 | `PWF_PRETOOL=always` | v3.24.0 | Repeats the selected PreToolUse view on every matched Claude Code tool call. By default an unchanged view is suppressed after successful prompt injection; a changed view refreshes once. Missing session identity or an unavailable cache keeps repeated injection. Selection and attestation checks still run. |
 | `PWF_FAST_PATH=0` | v3.17.0 | Forces the Claude Code plugin and standalone skill hooks through the reference shell chain instead of `scripts/inject-plan.py`, the single-process twin that runs whenever a CPython 3 is on PATH. Both produce identical output; the twin is what keeps a hook fire under a second on Windows. |

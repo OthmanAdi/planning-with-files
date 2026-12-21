@@ -111,7 +111,11 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
-- **[Shivansh Dwivedi](https://github.com/shvuuuu)**, [PR #417](https://github.com/OthmanAdi/planning-with-files/pull/417) and [PR #416](https://github.com/OthmanAdi/planning-with-files/pull/416)
+- **[@CJstate](https://github.com/CJstate)**, [PR #421](https://github.com/OthmanAdi/planning-with-files/pull/421)
+  - Fixed missed phase headings with extra spaces or tabs in the shell and PowerShell checkers and added tests for both.
+
+- **[Shivansh Dwivedi](https://github.com/shvuuuu)**, [PR #418](https://github.com/OthmanAdi/planning-with-files/pull/418), [PR #417](https://github.com/OthmanAdi/planning-with-files/pull/417) and [PR #416](https://github.com/OthmanAdi/planning-with-files/pull/416)
+  - Fixed Windows UTF-8 output in the Hermes, OpenCode, Kiro and top-level catch-up scripts and corrected Hermes transcript decoding.
   - Restored explicit session catch-up for named plans and fixed UTF-8 transcript reading in MastraCode. Added tests across the shipped readers.
   - Fixed Stop reminders in Arabic, German, Spanish, Simplified Chinese and Traditional Chinese. Added tests for missing, unfinished and completed plans.
 
@@ -260,7 +264,8 @@ These amazing people have contributed code, documentation, or significant improv
 - **[@Dphoshoba](https://github.com/Dphoshoba)**, [PR #242](https://github.com/OthmanAdi/planning-with-files/pull/242)
   - Proposed and implemented named-plan listing with phase counts and a shared active-pointer marker.
 
-- **[@sunznx](https://github.com/sunznx)**, [Issue #240](https://github.com/OthmanAdi/planning-with-files/issues/240), [Issue #241](https://github.com/OthmanAdi/planning-with-files/issues/241)
+- **[@sunznx](https://github.com/sunznx)**, [Issue #419](https://github.com/OthmanAdi/planning-with-files/issues/419), [Issue #240](https://github.com/OthmanAdi/planning-with-files/issues/240), [Issue #241](https://github.com/OthmanAdi/planning-with-files/issues/241)
+  - Reproduced a mismatch between plan creation and recovery in multi-repository workspaces and proposed explicit root selection.
   - Reported and reproduced named-plan crossover between Codex sessions sharing a working directory after compaction.
   - Reported the 13 duplicate Codex command skills, traced the legacy command fallback, and proposed the native manifest setting that disables it.
 
@@ -494,7 +499,8 @@ These amazing people have contributed code, documentation, or significant improv
   - PR #158: closed the Pi SKILL.md sync gap after v2.39.0 shipped. Backported Rule 7 (Continue After Completion), the Security Boundary section, the expanded Scripts section covering `set-active-plan.sh`/`resolve-plan-dir.sh`/`attest-plan.sh` and the parallel task workflow, and the "Write web content to task_plan.md" anti-pattern row. Renamed the npm package from the unscoped `pi-planning-with-files` to `@tomxprime/planning-with-files`, matching the package author's npm namespace. Rewrote the install docs to point at the scoped package and to use `pi install ./.pi/skills/planning-with-files` (local path) for manual installs. Removed the redundant manual session-catchup instruction since the Pi extension handles that lifecycle event automatically
   - **Impact:** Pi adapter now ships at parity with Claude Code in both runtime behavior (PR #157) and instruction surface (PR #158). DeepSeek+Pi users get a cache-safe reminder path that does not invalidate the KV-cache prefix on every turn, and the npm publishing chain is now under the scoped namespace of the package author
 
-- **[@DLI1996](https://github.com/DLI1996)** - [Issue #154](https://github.com/OthmanAdi/planning-with-files/issues/154)
+- **[@DLI1996](https://github.com/DLI1996)**, [Issue #403](https://github.com/OthmanAdi/planning-with-files/issues/403) and [Issue #154](https://github.com/OthmanAdi/planning-with-files/issues/154)
+  - Reported plan injection during unrelated Claude Code slash commands and proposed the opt-in filter.
   - Caught that `docs/codex.md` instructed users to set `codex_hooks = true` in `~/.codex/config.toml`, while OpenAI's current Codex hooks docs (developers.openai.com/codex/hooks) now make `hooks` the canonical key and `codex_hooks` a deprecated alias
   - Linked the upstream OpenAI page so the canonical key change was easy to verify
   - **Impact:** v2.39.0 swaps the docs to `hooks = true` in four sites with an alias note, so new users get the canonical key while users on older configs are not pushed to migrate
@@ -529,6 +535,9 @@ These developers have created forks that extend the functionality:
 ## Issue Reporters & Testers
 
 Thank you to everyone who reported issues, provided feedback, and helped test fixes:
+
+- **[@hodosbuild](https://github.com/hodosbuild)**, [Issue #420](https://github.com/OthmanAdi/planning-with-files/issues/420)
+  - Traced a false completion report to a second space or tab in the unfinished phase heading.
 
 - **[@mouhmmad](https://github.com/mouhmmad)**, [Issue #393](https://github.com/OthmanAdi/planning-with-files/issues/393) and [Issue #395](https://github.com/OthmanAdi/planning-with-files/issues/395)
   - Measured OpenCode 2 cache misses after planning-file edits, tested a fixed-reminder approach locally and specified session-scoped plan switching.
@@ -585,6 +594,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 131 (130 community contributors plus the maintainer)
+**Total Contributors:** 133 (132 community contributors plus the maintainer)
 
-*Last updated: 2026-12-19*
+*Last updated: 2026-12-21*

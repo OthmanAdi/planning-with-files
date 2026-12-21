@@ -2,7 +2,7 @@
 name: planning-with-files
 description: "Persistent file-based planning for multi-step AI-agent work. Keeps task_plan.md, findings.md, and progress.md on disk; lifecycle hooks inject selected project planning context. Automatic recovery reads project planning files only. Explicit local history modes inspect project identity and parse matching sessions. --metadata gives counts, --replay gives bounded excerpts. Only an authorized verify-plan.py check launches the supplied command with caller privileges. Optional gated mode can request continuation only when the host supports it and never runs commands declared in Markdown. The skill has no network upload path. Use for research or work needing 5+ tool calls."
 metadata:
-  version: "3.34.2"
+  version: "3.35.0"
   hermes:
     tags: [planning, long-running-tasks, context-engineering, workflow]
 ---

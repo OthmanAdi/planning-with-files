@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.35.0] - 2026-12-21
+
+### Added
+
+- Create a named plan from a child repository with `--plan-root` in sh or `-PlanRoot` in PowerShell. The plan, active pointer and gated attestation stay in the selected workspace. Without the option, creation still uses the current directory. See the [workspace examples](docs/quickstart.md#share-one-workspace-across-repositories).
+- Set `PWF_SKIP_SLASH=1` to skip Claude Code’s plan injection on slash commands. Other prompts and lifecycle hooks keep their usual behavior.
+
+### Fixed
+
+- A second space or a tab after `###` could hide an unfinished phase and make a plan look complete. The checkers and plugin readers now count it. The status helpers also refuse duplicate phase numbers and distinguish phase 2 from 2a and 2.1.
+- Session replay preserves Unicode on Windows when the output pipe uses a legacy code page. Hermes reads UTF-8 transcripts, and Kiro prints Unicode plan text. A malformed OpenCode record no longer hides later entries.
+
+### Thanks
+
+- [Shivansh Dwivedi (@shvuuuu)](https://github.com/shvuuuu) fixed UTF-8 output in four catch-up scripts and transcript decoding in Hermes ([#418](https://github.com/OthmanAdi/planning-with-files/pull/418)).
+- [@sunznx](https://github.com/sunznx) reproduced the workspace mismatch and proposed explicit root selection ([#419](https://github.com/OthmanAdi/planning-with-files/issues/419)).
+- [@hodosbuild](https://github.com/hodosbuild) isolated the false completion result to a single extra space ([#420](https://github.com/OthmanAdi/planning-with-files/issues/420)).
+- [@CJstate](https://github.com/CJstate) fixed the shell and PowerShell heading checks and added regression tests ([#421](https://github.com/OthmanAdi/planning-with-files/pull/421)).
+- [@DLI1996](https://github.com/DLI1996) reported the clash with other Claude Code commands and proposed the opt-in filter ([#403](https://github.com/OthmanAdi/planning-with-files/issues/403)).
+
 ## [3.34.2] - 2026-12-19
 
 ### Security

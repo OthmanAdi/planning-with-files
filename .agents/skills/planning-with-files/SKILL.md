@@ -28,7 +28,7 @@ hooks:
         - type: command
           command: "SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; if [ ! -f \"$SH\" ] && [ -n \"${HOME:-}\" ]; then SH=\"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=\"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; fi; [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
-  version: "3.34.2"
+  version: "3.35.0"
 ---
 
 # Planning with Files

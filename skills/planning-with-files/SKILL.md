@@ -28,7 +28,7 @@ hooks:
         - type: command
           command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; if [ -z \"${CLAUDE_PLUGIN_ROOT:-}\" ] && [ ! -f \"$SH\" ] && [ -n \"${HOME:-}\" ]; then SH=\"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=\"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; fi; [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
-  version: "3.34.2"
+  version: "3.35.0"
 ---
 
 # Planning with Files
