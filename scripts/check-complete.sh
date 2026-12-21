@@ -468,12 +468,9 @@ json_escape() {
         | tr '\001-\037' ' '
 }
 
-# first_in_progress_phase: heading text of the first phase whose Status is
-# in_progress. Reads the plan top-to-bottom, remembers the most recent
-# "### " heading, and prints it (with the "### " prefix stripped) at the first
-# in_progress status line. Plain text only — no plan body beyond the heading.
+# Strip the Markdown prefix from the active heading on the second line.
 first_in_progress_phase() {
-    printf '%s\n' "$PLAN_COUNTS" | sed -n '2s/^ *### //p'
+    printf '%s\n' "$PLAN_COUNTS" | sed -n '2s/^ *###[[:blank:]][[:blank:]]*//p'
 }
 
 PHASE_NAME="$(first_in_progress_phase)"

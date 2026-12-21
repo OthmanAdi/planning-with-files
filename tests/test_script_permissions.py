@@ -22,6 +22,7 @@ class CanonicalScriptPermissionsTests(unittest.TestCase):
         )
 
     def test_shell_scripts_are_executable(self) -> None:
+        self.assert_executable(REPO_ROOT / "scripts" / "check-complete.sh")
         self.assert_executable(SCRIPTS_DIR / "check-complete.sh")
         self.assert_executable(SCRIPTS_DIR / "init-session.sh")
 

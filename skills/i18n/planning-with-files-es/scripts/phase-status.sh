@@ -142,13 +142,9 @@ if [ "${lock_rc}" -ne 0 ]; then
 fi
 
 # Confirm the phase heading exists while holding the same lock as the rewrite.
-if ! grep -q "### Phase[[:blank:]]\+${PHASE_NUM}\b" "${PLAN_FILE}" 2>/dev/null; then
-    # Fall back to a looser match for headings like "### Phase 1:" where \b may
-    # not be honored by a minimal grep.
-    if ! grep -Eq "### Phase[[:blank:]]+${PHASE_NUM}([^0-9]|$)" "${PLAN_FILE}" 2>/dev/null; then
-        printf "[phase-status] Phase %s not found in %s.\n" "${PHASE_NUM}" "${PLAN_FILE}" >&2
-        exit 1
-    fi
+if ! grep -qE "###[[:blank:]]+Phase[[:blank:]]+${PHASE_NUM}([^0-9]|$)" "${PLAN_FILE}" 2>/dev/null; then
+    printf "[phase-status] Phase %s not found in %s.\n" "${PHASE_NUM}" "${PLAN_FILE}" >&2
+    exit 1
 fi
 
 # Rewrite only the FIRST "**Status:**" line that follows the "### Phase N"
@@ -158,7 +154,11 @@ rewrite() {
     src="$1"
     dst="$2"
     LC_ALL=C awk -v target="${PHASE_NUM}" -v newstatus="${NEW_STATUS}" '
-        BEGIN { BINMODE = 3 }  # Preserve CRLF records on Windows awk.
+        BEGIN {
+            BINMODE = 3  # Preserve CRLF records on Windows awk.
+            # Match the requested number, never a prefix of 20, 2a or 2.1.
+            target_heading = "^ ? ? ?###[ \t]+Phase[ \t]+" target "([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)"
+        }
         # Mask inline HTML comments while preserving offsets for the phase writer.
         function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
             if (!html_comment && !index(line, "<!--")) return line
@@ -257,13 +257,8 @@ rewrite() {
             if (scan_plan_line(line)) { print; next }
             line = visible_line
             if (line ~ /^ ? ? ?(###|##|#)([ \t]|$)/) {
-                in_block = 0
-                if (!done && line ~ /^ ? ? ?### Phase[ \t]+[0-9]+([^0-9]|$)/) {
-                    number = line
-                    sub(/^ ? ? ?### Phase[ \t]+/, "", number)
-                    sub(/[^0-9].*$/, "", number)
-                    in_block = (number == target)
-                }
+                in_block = (line ~ target_heading)
+                if (in_block) targets++
             }
             if (in_block && newstatus == "complete" && open_task && !first_open_line) first_open_line = NR
             if (in_block && !done && match(line, /\*\*Status:\*\*/)) {
@@ -274,6 +269,10 @@ rewrite() {
             print
         }
         END {
+            if (targets > 1) {
+                printf "[phase-status] Phase %s occurs more than once. No plan changes were made.\n", target > "/dev/stderr"
+                exit 4
+            }
             if (first_open_line) {
                 printf "[phase-status] Phase %s has an unchecked checklist item at line %d. Verify it before marking the phase complete.\n", target, first_open_line > "/dev/stderr"
                 exit 4

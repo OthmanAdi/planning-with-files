@@ -466,7 +466,7 @@ if ($blocks -gt 0 -and $progressNow -eq $markerPrev) {
 # Get-FirstInProgressPhase: heading text of the first phase whose Status is
 # in_progress. Plain text only -- no plan body beyond the heading.
 function Get-FirstInProgressPhase {
-    return ($activeHeading -replace '^ {0,3}### ', '')
+    return ($activeHeading -replace '^ {0,3}###[ \t]+', '')
 }
 
 $phaseName = Get-FirstInProgressPhase

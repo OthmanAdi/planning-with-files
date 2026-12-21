@@ -156,6 +156,12 @@ def test_powershell_selected_path_is_literal(route, phase_label, status_label, t
 
 
 
+def test_hermes_active_phase_strips_heading_whitespace():
+    plan = "   ###\t  Phase 2: Verify\n**Status:** in_progress\n"
+    assert hermes.first_in_progress_phase(plan) == "Phase 2: Verify"
+    assert hermes.extract_current_phase(plan) == "### Phase 2: Verify"
+
+
 def test_hermes_keeps_unfenced_legacy_table_support():
     assert hermes.phase_counts("| 1 | complete |\n")["complete"] == 1
 
@@ -346,7 +352,7 @@ def test_standalone_reports_count_unchecked_phase_task(runtime, directory, phase
         pytest.skip(f"{runtime} unavailable")
     plan = tmp_path / "task_plan.md"
     plan.write_text(
-        f"### {phase} 1 [complete]\n- Release checks\n    1) [ ] Verify implementation\n"
+        f"###\t  {phase} 1 [complete]\n- Release checks\n    1) [ ] Verify implementation\n"
         f"### {phase} 2 [complete]\n- Examples\n    ~~~\n    - [ ] Example\n    ~~~\n"
         "> - [ ] Quote\n<!--\n- [ ] Hidden task\n-->\n",
         encoding="utf-8-sig",

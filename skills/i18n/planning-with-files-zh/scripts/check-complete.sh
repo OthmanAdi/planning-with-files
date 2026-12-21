@@ -156,11 +156,11 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         { sub(/\r$/, "") }
         scan_plan_line($0) { next }
         { $0 = visible_line }
-        /^ ? ? ?### 阶段([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
-        /^ ? ? ?### 阶段([ \t]|$)/ {
+        /^ ? ? ?###[ \t]+阶段([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
+        /^ ? ? ?###[ \t]+阶段([ \t]|$)/ {
             finish_phase(); total++; in_phase = 1; heading = $0
         }
-        !/^ ? ? ?### 阶段([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
+        !/^ ? ? ?###[ \t]+阶段([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
         in_phase {
             if (open_task) has_open_task = 1
             read_status($0)

@@ -147,12 +147,12 @@ function Complete-Phase {
 foreach ($line in (($content -creplace '^\uFEFF', '') -split '\r?\n')) {
     if (Test-HiddenPlanLine $line $scan) { continue }
     $line = $scan.Visible
-    if ($line -cmatch '^ {0,3}### المرحلة(?:[0-9:]|-[0-9])') {
+    if ($line -cmatch '^ {0,3}###[ \t]+المرحلة(?:[0-9:]|-[0-9])') {
         Complete-Phase
         $malformedHeading = $true
         continue
     }
-    if ($line -cmatch '^ {0,3}### المرحلة(?:[ \t]|$)') {
+    if ($line -cmatch '^ {0,3}###[ \t]+المرحلة(?:[ \t]|$)') {
         Complete-Phase
         $counts.total++
         $phase = @{ Heading = $line; Statuses = @(); HasOpenTask = $false }

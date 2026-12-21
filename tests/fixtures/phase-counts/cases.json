@@ -1,5 +1,25 @@
 [
   {
+    "name": "mixed_phase_heading_whitespace",
+    "plan": "###  Phase 1: Export\n- **Status:** complete\n~~~md\n###\tPhase 8: Example [pending]\n~~~\n   ###\t  Phase 2: Verify\n- [ ] Reopen the export\n- **Status:** in_progress\n",
+    "total": 2,
+    "complete": 1,
+    "in_progress": 1,
+    "pending": 0,
+    "valid": true,
+    "smart_contains": "Reopen the export"
+  },
+  {
+    "name": "malformed_phase_after_tab",
+    "plan": "### Phase 1: Export [complete]\n###\t Phase2: Verify\n- **Status:** in_progress\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": false,
+    "invalid_structure": true
+  },
+  {
     "name": "subheadings",
     "plan": "### Phase 1: Discovery\n- **Status:** complete\n\n### Phase 2: Implementation\n#### Phase 2a: backend\n- [x] api\n#### Phase 2b: frontend\n- [x] ui\n- **Status:** complete\n\n### Phase 3: Delivery\n- **Status:** complete\n",
     "total": 3,

@@ -222,11 +222,11 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         { sub(/\r$/, "") }
         scan_plan_line($0) { next }
         { $0 = visible_line }
-        /^ ? ? ?### Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
-        /^ ? ? ?### Phase([ \t]|$)/ {
+        /^ ? ? ?###[ \t]+Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
+        /^ ? ? ?###[ \t]+Phase([ \t]|$)/ {
             finish_phase(); total++; in_phase = 1
         }
-        !/^ ? ? ?### Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
+        !/^ ? ? ?###[ \t]+Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
         in_phase {
             if (open_task) has_open_task = 1
             read_status($0)

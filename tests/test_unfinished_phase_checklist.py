@@ -106,3 +106,41 @@ def test_extra_heading_whitespace_still_counts_each_phase(tmp_path, run_script, 
     assert run_script("check-complete", "--phase-counts").stdout.strip() == "2 1"
     assert run_script("check-complete", "--validate").returncode == 0
     assert "1/2 phases complete" in run_script("check-complete").stdout
+    (tmp_path / ".mode").write_text("gate\n", encoding="ascii")
+    gate = json.loads(run_script("check-complete", "--gate").stdout)
+    assert gate["decision"] == "block"
+    assert "phase 'Phase 2: Verify'" in gate["reason"]
+
+
+def test_status_writer_targets_only_the_visible_spaced_phase(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = (
+        "~~~md\n###  Phase 2: Example\n**Status:** pending\n~~~\n"
+        "###  Phase 20: Later\n**Status:** pending\n"
+        "###  Phase 2a: Not phase two\n**Status:** pending\n"
+        "###  Phase 2.1: Subtask\n**Status:** pending\n"
+        "   ###\t  Phase 2: Real\n**Status:** in_progress\n- [ ] Reopen the export\n"
+        "### Phase 3: Next\n**Status:** pending\n"
+    )
+    path.write_bytes(original.encode())
+    refusal = run_script("phase-status", "2", "complete")
+    assert refusal.returncode == 1 and "unchecked" in refusal.stderr.lower()
+    assert path.read_bytes() == original.encode()
+    checked = original.replace("[ ]", "[x]")
+    path.write_bytes(checked.encode())
+    changed = run_script("phase-status", "2", "complete")
+    assert changed.returncode == 0, changed.stderr
+    assert path.read_text(encoding="utf-8-sig") == checked.replace("in_progress", "complete")
+
+
+def test_status_writer_refuses_duplicate_spaced_phase_numbers(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = (
+        "###  Phase 2: First\n**Status:** pending\n"
+        "### Phase 2: Second\n**Status:** in_progress\n"
+    )
+    path.write_bytes(original.encode())
+    result = run_script("phase-status", "2", "complete")
+    assert result.returncode == 1 and "more than once" in result.stderr
+    assert path.read_bytes() == original.encode()
+    assert not list(tmp_path.glob("task_plan.md.tmp.*"))

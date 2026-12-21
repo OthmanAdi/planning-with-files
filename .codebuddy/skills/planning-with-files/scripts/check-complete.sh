@@ -221,11 +221,11 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         { sub(/\r$/, "") }
         scan_plan_line($0) { next }
         { $0 = visible_line }
-        /^ ? ? ?### Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
-        /^ ? ? ?### Phase([ \t]|$)/ {
+        /^ ? ? ?###[ \t]+Phase([0-9:]|-[0-9])/ { finish_phase(); malformed_heading = 1; next }
+        /^ ? ? ?###[ \t]+Phase([ \t]|$)/ {
             finish_phase(); total++; in_phase = 1; heading = $0
         }
-        !/^ ? ? ?### Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
+        !/^ ? ? ?###[ \t]+Phase([ \t]|$)/ && /^ ? ? ?(###|##|#)([ \t]|$)/ { finish_phase() }
         in_phase {
             read_status($0)
             if (open_task) has_open_item = 1
@@ -468,12 +468,9 @@ json_escape() {
         | tr '\001-\037' ' '
 }
 
-# first_in_progress_phase: heading text of the first phase whose Status is
-# in_progress. Reads the plan top-to-bottom, remembers the most recent
-# "### " heading, and prints it (with the "### " prefix stripped) at the first
-# in_progress status line. Plain text only — no plan body beyond the heading.
+# Strip the Markdown prefix from the active heading on the second line.
 first_in_progress_phase() {
-    printf '%s\n' "$PLAN_COUNTS" | sed -n '2s/^ *### //p'
+    printf '%s\n' "$PLAN_COUNTS" | sed -n '2s/^ *###[[:blank:]][[:blank:]]*//p'
 }
 
 PHASE_NAME="$(first_in_progress_phase)"

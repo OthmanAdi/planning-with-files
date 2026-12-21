@@ -276,7 +276,8 @@ try {
     if ($windowsHost) { [PwfResolverNative]::CheckWriterFile($planFile) }
     $lines = Get-Content -LiteralPath $planFile -Encoding UTF8
 
-    $headingRe = '^ {0,3}### Phase[ \t]+' + $Phase + '([^0-9]|$)'
+    # Match the requested number, never a prefix of 20, 2a or 2.1.
+    $headingRe = '^ {0,3}###[ \t]+Phase[ \t]+' + $Phase + '([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)'
     $scan = @{ ListColumns = New-Object 'System.Collections.Generic.Stack[int]'; Fence = ''; FenceLength = 0; FenceBase = 0; OpenTask = $false; InComment = $false; Visible = "" }
     $inBlock = $false
     $found = $false
@@ -289,7 +290,10 @@ try {
         if (Test-HiddenPlanLine $line $scan) { continue }
         $line = $scan.Visible
         if ($line -match '^ {0,3}#{1,3}(?:[ \t]|$)') {
-            $inBlock = $statusIndex -lt 0 -and $line -cmatch $headingRe
+            $inBlock = $line -cmatch $headingRe
+            if ($inBlock -and $found) {
+                throw ("Phase " + $Phase + " occurs more than once. No plan changes were made.")
+            }
             if ($inBlock) { $found = $true }
         }
         if (-not $inBlock) { continue }

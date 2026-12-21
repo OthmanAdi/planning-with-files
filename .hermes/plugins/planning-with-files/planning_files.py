@@ -425,7 +425,7 @@ def _unfenced_lines(task_plan: str) -> tuple[list[str], set[int], bool]:
         if unchecked is None:
             continue
         line = markdown.visible
-        if re.match(r"^ {0,3}### Phase(?:[0-9:]|-[0-9])", line, re.IGNORECASE):
+        if re.match(r"^ {0,3}###[ \t]+Phase(?:[0-9:]|-[0-9])", line, re.IGNORECASE):
             malformed_heading = True
         if unchecked:
             open_tasks.add(len(lines))
@@ -449,8 +449,9 @@ def _plan_phases(lines: list[str], open_tasks: set[int], *, ignore_case: bool = 
     phases: list[_Phase] = []
     phase = None
     for index, line in enumerate(lines):
-        if re.match(r"^ {0,3}### Phase(?:[ \t]|$)", line, flags):
-            phase = _Phase(line.lstrip(" ")[4:])
+        heading = re.match(r"^ {0,3}###[ \t]+(Phase(?:[ \t].*)?)$", line, flags)
+        if heading:
+            phase = _Phase(heading[1])
             phases.append(phase)
         elif re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
             phase = None

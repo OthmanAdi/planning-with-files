@@ -806,10 +806,10 @@ def smart_plan_extract(data):
                 keep += line + b"\n"
             continue
         line = markdown.visible
-        if re.match(br"^ {0,3}### Phase(?:[ \t]|$)", line):
+        if re.match(br"^ {0,3}###[ \t]+Phase(?:[ \t]|$)", line):
             phase = {"body": b"", "statuses": [], "unchecked": False}
             phases.append(phase)
-        elif re.match(br"^ {0,3}### Phase(?:[0-9:]|-[0-9])", line):
+        elif re.match(br"^ {0,3}###[ \t]+Phase(?:[0-9:]|-[0-9])", line):
             malformed_heading = True
             phase = None
         elif re.match(br"^ {0,3}#{1,3}(?:[ \t]|$)", line):
