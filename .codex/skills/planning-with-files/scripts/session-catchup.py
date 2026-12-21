@@ -496,7 +496,9 @@ def _format_opencode_part(data: Dict[str, Any], session_id: str) -> Optional[Dic
     short = safe_session_label(session_id)
     if ptype == 'tool':
         tool_value = data.get('tool')
-        tool = tool_value.lower() if isinstance(tool_value, str) else ''
+        if not isinstance(tool_value, str):
+            return None
+        tool = tool_value.lower()
         state = data.get('state') or {}
         input_ = state.get('input') if isinstance(state, dict) else None
         input_ = input_ if isinstance(input_, dict) else {}
@@ -507,7 +509,10 @@ def _format_opencode_part(data: Dict[str, Any], session_id: str) -> Optional[Dic
         if tool == 'patch':
             return {'session': short, 'summary': f"Tool patch: {input_.get('filePath', '')}{outcome}"}
         if tool == 'bash':
-            cmd = (input_.get('command') or '')[:80]
+            command = input_.get('command', '')
+            if not isinstance(command, str):
+                return None
+            cmd = command[:80]
             return {'session': short, 'summary': f"Tool bash: {cmd}{outcome}"}
         return {'session': short, 'summary': f"Tool {tool}{outcome}"}
     if ptype == 'text':

@@ -334,6 +334,26 @@ class OpenCodeCatchupTests(unittest.TestCase):
         finally:
             self.module.get_opencode_db_path = original
 
+    def test_malformed_parts_do_not_hide_the_next_replay_entry(self) -> None:
+        from test_session_catchup_copies_exact_basename import load_copy, shipped_copies
+
+        invalid = [
+            None, [], {"type": "tool", "tool": 5}, {"type": "text", "text": {"a": 1}},
+            {"type": "tool", "tool": "bash", "state": {"input": {"command": {"x": 1}}}},
+        ]
+        for index, value in enumerate(invalid):
+            self.seed.add_raw_part(f"bad_{index}", "ses_old", 1_000_021 + index, json.dumps(value))
+        self.seed.add_part("valid", "ses_old", 1_000_030, {"type": "text", "text": "Still here \u4e01"})
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            if not hasattr(reader, "_format_opencode_part"):
+                continue
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                buf = StringIO()
+                with redirect_stdout(buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="replay")
+                self.assertIn("Still here \u4e01", buf.getvalue())
+
     def test_opencode_copy_replays_utf8_on_cp1252_stdout(self) -> None:
         # Windows gives Python a cp1252 stdout under a pipe.
         text = "Preserve the project label \u4e01 in the output."
