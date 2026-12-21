@@ -48,14 +48,6 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 <!-- sponsor:88api:end -->
 </tr>
 <tr>
-<!-- sponsor:proxy-seller:start -->
-<td colspan="2" width="100%" align="center" valign="top">
-<a href="https://proxy-seller.com/?partner=018DD81930B54142"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/proxy-seller-logo.png" alt="Proxy-Seller logo" width="28"></a><br>
-<sub>Proxy-Seller provides residential, ISP, datacenter IPv4/IPv6, and mobile proxies for scraping, automation, GEO-specific workflows, and data collection.<br>
-Use promo code <strong>PWF15</strong> for 15% off and <a href="https://proxy-seller.com/?partner=018DD81930B54142">get&nbsp;started</a>. <em>Ad&nbsp;·&nbsp;Affiliate&nbsp;links</em></sub></td>
-<!-- sponsor:proxy-seller:end -->
-</tr>
-<tr>
 <!-- sponsor:rapidproxy:start -->
 <td width="50%" align="center" valign="top"><a name="rapidproxy"></a>
 <a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="276" alt="RapidProxy residential proxies"></a><br>
