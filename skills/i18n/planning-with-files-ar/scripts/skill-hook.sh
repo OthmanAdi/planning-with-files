@@ -144,7 +144,14 @@ run_inject() {
 # Preflight has no use for the host payload. Reserve stdin for classification
 # and session admission, even if the shell injector needs a path helper.
 _preflight="$(sh "$INJECT_PLAN" --context=preflight </dev/null 2>/dev/null)" || exit 0
-if [ "$_preflight" != "PWF_PLAN_ELIGIBLE_V1" ]; then
+# Opted-in prompts need the same classification for selector notices as
+# for a plan. The normal prompt path below still validates before admission
+# and clears the old view even when the selected plan disappeared.
+_filter_prompt=0
+if [ "$EVENT" = "userprompt" ] && [ "${PWF_SKIP_SLASH:-}" = "1" ]; then
+    _filter_prompt=1
+fi
+if [ "$_preflight" != "PWF_PLAN_ELIGIBLE_V1" ] && [ "$_filter_prompt" = 0 ]; then
     # No project data is read by this recovery-only operation. A pre-existing
     # cache may describe context lost while the plan was temporarily absent.
     # Missing helper/interpreter preserves the dependency-free refusal path.
@@ -188,7 +195,7 @@ fi
 
 PARSED_IDENTITY=""
 HOOK_PAYLOAD=""
-if [ "$EVENT" = "userprompt" ] && [ "${PWF_SKIP_SLASH:-}" = "1" ]; then
+if [ "$_filter_prompt" = 1 ]; then
     # Keep one copy for identity and slash-command classification.
     HOOK_PAYLOAD="$(cat 2>/dev/null)" || HOOK_PAYLOAD=""
 elif [ "$EVENT" = "stop" ]; then
