@@ -141,6 +141,34 @@ class CodexPluginOperationsTests(unittest.TestCase):
                 self.assertEqual(list(route[1:]), output["args"])
                 self.assertEqual(event, output["event"])
 
+    def test_windows_dispatcher_keeps_a_non_ascii_project_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = Path(tmpdir) / "Müller 项目"
+            project.mkdir()
+            self.write_plan(project, "in_progress")
+            result = subprocess.run(
+                [os.sys.executable, str(PLUGIN_DISPATCH)],
+                input=json.dumps(
+                    {
+                        "hook_event_name": "PostToolUse",
+                        "cwd": str(project),
+                        "tool_name": "apply_patch",
+                        "tool_response": "ok",
+                    },
+                    ensure_ascii=False,
+                ),
+                text=True,
+                encoding="utf-8",
+                capture_output=True,
+                cwd=tmpdir,
+                # Give the handler a Windows locale encoding on every platform.
+                env=dict(os.environ, PYTHONIOENCODING="cp1252"),
+                check=False,
+            )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("progress.md", result.stdout, result.stderr)
+
     def test_gated_in_progress_stop_blocks_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
