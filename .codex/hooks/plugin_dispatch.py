@@ -38,8 +38,10 @@ def main() -> int:
         return 0
 
     hooks_dir = Path(__file__).resolve().parent
+    # Interpreter flags are not inherited. Repeat the ones pwf-hook.cmd sets, or
+    # the handler decodes the UTF-8 payload with the Windows locale encoding.
     result = subprocess.run(
-        [sys.executable, str(hooks_dir / route[0]), *route[1:]],
+        [sys.executable, "-EsB", "-X", "utf8", str(hooks_dir / route[0]), *route[1:]],
         input=payload,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
