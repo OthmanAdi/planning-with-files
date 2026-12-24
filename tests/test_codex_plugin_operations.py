@@ -116,7 +116,8 @@ class CodexPluginOperationsTests(unittest.TestCase):
             "import json, pathlib, sys\n"
             "payload = json.load(sys.stdin)\n"
             "print(json.dumps({'script': pathlib.Path(__file__).name, "
-            "'args': sys.argv[1:], 'event': payload['hook_event_name']}))\n"
+            "'args': sys.argv[1:], 'event': payload['hook_event_name'], "
+            "'x_options': sys._xoptions}))\n"
         )
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -140,6 +141,8 @@ class CodexPluginOperationsTests(unittest.TestCase):
                 self.assertEqual(route[0], output["script"])
                 self.assertEqual(list(route[1:]), output["args"])
                 self.assertEqual(event, output["event"])
+                # Without -X utf8, Windows decodes the payload with the ANSI code page.
+                self.assertEqual({"utf8": True}, output["x_options"], event)
 
     def test_windows_dispatcher_keeps_a_non_ascii_project_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -161,7 +164,7 @@ class CodexPluginOperationsTests(unittest.TestCase):
                 encoding="utf-8",
                 capture_output=True,
                 cwd=tmpdir,
-                # Give the handler a Windows locale encoding on every platform.
+                # The handler ignores this because of -E. The routing test covers -X utf8.
                 env=dict(os.environ, PYTHONIOENCODING="cp1252"),
                 check=False,
             )
