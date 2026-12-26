@@ -158,7 +158,9 @@ Hermes fires `pre_verify` once per turn when the agent changed files and is abou
 1. `<plan-dir>/.mode` contains the `gate` token (only `/pwf --gated` or `init-session.sh --gated` write it).
 2. An `in_progress` status appears inside a phase block. Fenced examples and statuses quoted outside phase blocks do not activate the gate.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
-4. The progress fingerprint changed since the previous block. It combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines; an unchanged fingerprint releases the turn.
+4. The progress fingerprint changed since the previous block. By default it combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines. An unchanged fingerprint releases the turn.
+
+With plugin 0.5.0 or later, set `PWF_GATE_PROGRESS=outcomes` in the host environment to ignore repeated reports. After the first request, the gate looks for more completed phases or checked phase tasks. If the selected task has a verification record, the gate yields to the [explicit guard](../skills/planning-with-files/verification.md#when-a-task-is-blocked).
 
 Every block increments the counter and records the plan's progress fingerprint, so the shell gate and the Hermes gate share one state. Limits that come from Hermes itself:
 

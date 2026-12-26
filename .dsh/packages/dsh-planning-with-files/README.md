@@ -11,9 +11,11 @@ dsh plugin --profile web add dsh-planning-with-files
 
 The first line installs the skill text into `~/.agents/skills/planning-with-files/`, one of the paths dsh reads natively. The second adds this bundle to the `web` profile; restart `dsh web` afterwards. The same `dsh plugin --profile <name> add dsh-planning-with-files` works for the `headless`, `sdk` and `acp` profiles. `dsh --profile web --dump-config` shows the `dsh-planning-with-files` layer.
 
-Built against the published `@deepseek-ai/dsh` 0.1.5-rc.2 and the `@deepseek-ai/*` 0.1.5-rc.2 libraries it installs.
+The source build uses the `@deepseek-ai/dsh-*` 0.2.0-rc.2 libraries and Cordis 4.0.4.
 
 ## What the plugin does
+
+With plugin 1.1.0 or later, set `PWF_GATE_PROGRESS=outcomes` in the host environment to ignore repeated reports. After the first request, the gate looks for more completed phases or checked phase tasks. If the selected task has a verification record, the gate yields to the [explicit guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.36.0/skills/planning-with-files/verification.md#when-a-task-is-blocked).
 
 | Lifecycle point | Behavior |
 |---|---|

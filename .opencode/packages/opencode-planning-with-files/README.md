@@ -33,6 +33,8 @@ That command lands in `~/.agents/skills/planning-with-files/`, one of the paths 
 
 ## What the plugin does
 
+With plugin 1.4.0 or later, set `PWF_GATE_PROGRESS=outcomes` in the host environment to ignore repeated reports. After the first request, the gate looks for more completed phases or checked phase tasks. If the selected task has a verification record, the gate yields to the [explicit guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.36.0/skills/planning-with-files/verification.md#when-a-task-is-blocked).
+
 | Behavior | OpenCode 2 | OpenCode 1 |
 |---|---|---|
 | Inject framed planning context | A request-only message after the conversation history, keeping edits out of the system prefix | `chat.message`, added as a synthetic message part |

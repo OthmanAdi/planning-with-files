@@ -291,6 +291,8 @@ The shared Stop gate requests continuation only in gated mode with an `in_progre
 
 Workers append JSONL to their own `ledger-<agent>.jsonl` files using `ledger-append.sh` where shipped. The orchestrator owns the plan. `ledger-summary.sh` returns phase counts, tick count, the active phase number and a fixed event category per numbered agent. These positions are local to the current summary. Names, titles, timestamps and message bodies stay out of this block. If the summary is unavailable, the hook reports that gap. Inspect the selected files before claiming success.
 
+Set `PWF_GATE_PROGRESS=outcomes` to count completed phases and checked phase tasks instead of report lines. In this mode, a verification record makes the automatic gate yield to the explicit guard described in `verification.md`. The host can keep an approval on hold while picking a separate authorized task.
+
 ### Context and shared writes
 
 Claude's legacy PreToolUse view is refreshed when the visible plan, selected path, or rendering mode changes. Without a usable session identity, interpreter, or private cache, the view can repeat. `PWF_PRETOOL=always` in the host's environment restores repeated views without bypassing selection or attestation. The standalone dispatcher reports progress at most once per turn when session identity and private cache are available. UserPromptSubmit emits plain context. PreToolUse and PostToolUse use the event's `additionalContext` field.

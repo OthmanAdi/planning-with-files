@@ -132,6 +132,54 @@ Continuation requires a positive `--steps-left`, authorization for that action a
 
 Only publish a positive result from a successful guard exit and a valid response for the expected task. Exit 0 means the declared outcomes passed. Exit 1 means evidence is incomplete or a scope decision remains open. Exit 2, a missing response, a timeout or malformed data means verification is unavailable. Neither 1 nor 2 permits a verified claim. A client should display the trusted verdict separately from model prose. A skill alone cannot intercept every client's final answer.
 
+## When a task is blocked
+
+Set `PWF_GATE_PROGRESS=outcomes` in the host environment to ignore repeated reports on a gated plan. The shared shell and PowerShell checkers, Hermes, OpenCode and DeepSeek Harness use the same rule. After the first continuation request, an increase in completed phases or checked phase tasks can trigger another. Adding lines to `progress.md` or a worker ledger cannot. Switching an active gate from line counts to outcomes establishes a baseline without spending another turn. The phase cap and host limits still apply. Checkbox changes on an attested plan still need owner review.
+
+With this option, a verification record beside the selected plan makes the automatic gate yield, even if the record is unreadable. Use the explicit guard below for tracked work. A silent hook says nothing about whether the work passed. Without the option, the usual gate still counts report lines.
+
+Suppose the totals check needs access to a private dataset. Record the hold once and keep its returned `id`. Here `verify` and `SCOPE` come from [the setup above](#start-with-the-requested-result).
+
+```sh
+verify --json block totals --scope "$SCOPE" --state pending \
+  --reason "Waiting for data access" --prerequisite "Host confirms read access"
+```
+
+Use `pending`, `denied` or `expired` for native approvals and `dependency` for other prerequisites. Keep credentials and personal information out of the reason. Each outcome has one current hold. Repeating the same report keeps its ID. To replace it, pass the current ID with `block --blocker ID` and record the updated state. A worker holding an older ID cannot change a newer hold.
+
+While a hold is open, `check` refuses to launch that outcome. Both `status` and `guard` report the blocker. Leave the host's approval request alone. If a separate privacy check can run on a public fixture, confirm its independence and permissions first. After genuine progress, ask for one next step.
+
+```sh
+verify --json guard --scope "$SCOPE" --require totals privacy \
+  --ready privacy --allow recheck --steps-left 1 --progress made
+```
+
+The guard can name `privacy` as `next_outcome` while keeping `totals` open. If the task is stalled, omit `--progress made`. Without a ready outcome during a hold, the guard hands off. Never infer independence or consent from the plan.
+
+Only after the host confirms the prerequisite, set `HOLD` to the reviewed blocker ID, then run
+
+```sh
+verify resolve totals --scope "$SCOPE" --blocker "$HOLD" --confirmed
+```
+
+Resolution grants no permissions and cannot revive an earlier pass. Check that outcome again. Other current results remain available. Recording a blocker or binding an environment upgrades this task's verification record to format 3. Use version 3.36.0 or later for everyone sharing that record. Older helpers reject it.
+
+### Keep evidence tied to its environment
+
+For checks that depend on a particular environment, supply its identifier from the host. Include the relevant runtime, target and fixture revision. Use a different label for synthetic data and production data.
+
+```sh
+verify check privacy --scope "$SCOPE" --environment fixture-v2 \
+  --input report.html --input tests/privacy.py -- "$PY" -I tests/privacy.py
+verify --json guard --scope "$SCOPE" --require totals privacy --environment privacy=fixture-v2
+```
+
+Pass one `--environment ID=LABEL` per bound outcome on every `guard` or `status` call. Missing or changed labels make a pass stale for that outcome. The helper stores a digest of the supplied label. It cannot detect an undeclared environment change. Keep using `--input` for source files, fixtures and tests. The optional Stop reminder cannot supply environment labels, so use the explicit guard to verify these checks.
+
+### Report a phase budget
+
+If the host supplies a cumulative token count for the current phase, add `--phase build --measured-tokens 9100 --token-budget 10000` to the guard call. Use `--estimated-tokens` for an estimate. Without a count, usage is `unavailable`. The guard warns at 90% and again at the budget. This is a snapshot supplied by the caller. It makes no model calls and leaves enforcement to the host.
+
 ## PowerShell
 
 ```powershell
