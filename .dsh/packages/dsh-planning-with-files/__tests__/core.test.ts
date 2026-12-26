@@ -13,6 +13,7 @@ import {
   countSelectablePlans,
   effectiveProjectRoot,
   evaluateGate,
+  extractCurrentPhase,
   gateCounts,
   initPlan,
   ledgerLineCount,
@@ -493,6 +494,14 @@ describe("root .mode floor (#238)", () => {
 })
 
 describe("init and status", () => {
+  it("falls back at the next heading when the current phase is missing", () => {
+    const hint = "## Current Phase\n\nName the phase currently being worked on.\n\n"
+    const phases = "## Phases\n### Phase 2: Build\n- **Status:** in_progress\n"
+    expect(extractCurrentPhase(hint + phases)).toBe("Phase 2: Build")
+    expect(extractCurrentPhase(hint)).toBe("No phase found")
+    expect(extractCurrentPhase(hint + "#123 follow-up\n" + phases)).toBe("#123 follow-up")
+  })
+
   it.each(["default", "analytics"])("reports the phase from the shipped %s template", (template) => {
     const skill = fileURLToPath(new URL("../../../../skills/planning-with-files", import.meta.url))
     env.PLANNING_WITH_FILES_SKILL_ROOT = skill
