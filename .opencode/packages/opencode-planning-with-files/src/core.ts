@@ -1029,6 +1029,9 @@ export function extractCurrentPhase(text: string): string {
     for (const line of lines.slice(idx + 1)) {
       const candidate = line.trim()
       if (!candidate || candidate.startsWith("<!--")) continue
+      // Both shipped templates put this instruction before the phase value.
+      if (candidate === "Name the phase currently being worked on.") continue
+      if (/^#{1,6}(?:[ \t]|$)/.test(candidate)) break
       return candidate
     }
   }

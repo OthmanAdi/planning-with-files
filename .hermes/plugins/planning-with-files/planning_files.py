@@ -284,10 +284,15 @@ def extract_current_phase(task_plan: str) -> str:
                 candidate = next_line.strip()
                 if not candidate or candidate.startswith("<!--"):
                     continue
+                # Both shipped templates put this instruction before the phase value.
+                if candidate == "Name the phase currently being worked on.":
+                    continue
+                if re.match(r"^#{1,6}(?:[ \t]|$)", candidate):
+                    break
                 if candidate.endswith("-->") or candidate.startswith("WHAT:") or candidate.startswith("WHY:") or candidate.startswith("EXAMPLE:"):
                     continue
                 return candidate
-            return stripped
+            break
     visible, open_tasks, _ = _unfenced_lines(task_plan)
     phases = _plan_phases(visible, open_tasks, ignore_case=True)
     if phases:

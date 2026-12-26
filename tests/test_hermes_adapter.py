@@ -12,6 +12,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = REPO_ROOT / ".hermes" / "plugins" / "planning-with-files"
@@ -340,6 +341,29 @@ class HermesAdapterTests(unittest.TestCase):
             self.assertEqual(sorted(("task_plan.md", "findings.md", "progress.md")), sorted(result["existing"]))
             for name in ("task_plan.md", "findings.md", "progress.md"):
                 self.assertTrue(Path(tmpdir, name).exists(), name)
+
+    @mock.patch.dict(
+        os.environ, PLANNING_WITH_FILES_SKILL_ROOT=str(REPO_ROOT / ".hermes" / "skills" / "planning-with-files")
+    )
+    def test_status_reports_the_phase_from_shipped_templates(self) -> None:
+        for template in ("default", "analytics"):
+            with self.subTest(template=template), tempfile.TemporaryDirectory() as tmpdir:
+                tools_module.planning_with_files_init(cwd=tmpdir, template=template)
+                result = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
+                self.assertEqual("Phase 1", result["current_phase"])
+
+    def test_status_falls_back_when_current_phase_is_missing(self) -> None:
+        hint = "## Current Phase\n\nName the phase currently being worked on.\n\n"
+        phases = "## Phases\n### Phase 2: Build\n- **Status:** in_progress\n"
+        for suffix, expected in (
+            (phases, "### Phase 2: Build"),
+            ("", "No phase found"),
+            ("#123 follow-up\n" + phases, "#123 follow-up"),
+        ):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as tmpdir:
+                Path(tmpdir, "task_plan.md").write_text(hint + suffix, encoding="utf-8")
+                result = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
+                self.assertEqual(expected, result["current_phase"])
 
     def test_status_summarizes_phase_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
