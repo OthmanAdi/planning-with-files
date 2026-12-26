@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.35.0"><strong>New in v3.35.0</strong></a> · <a href="skills/planning-with-files/verification.md">Check each requested fix</a> · <a href="docs/codex.md">Update Codex hooks</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.0"><strong>New in v3.36.0</strong></a> · <a href="skills/planning-with-files/verification.md#when-a-task-is-blocked">Handle blocked work</a> · <a href="docs/codex.md">Update Codex hooks</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.35.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.0)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,11 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/TheoCui-Saulcy" title="@TheoCui-Saulcy"><img src="https://github.com/TheoCui-Saulcy.png?size=56" width="48" height="48" alt="@TheoCui-Saulcy"></a>
+  <a href="https://github.com/hyofeng" title="@hyofeng"><img src="https://github.com/hyofeng.png?size=56" width="48" height="48" alt="@hyofeng"></a>
+  <a href="https://github.com/Elconde70" title="@Elconde70"><img src="https://github.com/Elconde70.png?size=56" width="48" height="48" alt="@Elconde70"></a>
+  <a href="https://github.com/xfurqan0" title="@xfurqan0"><img src="https://github.com/xfurqan0.png?size=56" width="48" height="48" alt="@xfurqan0"></a>
+  <a href="https://github.com/TanmayShah29" title="@TanmayShah29"><img src="https://github.com/TanmayShah29.png?size=56" width="48" height="48" alt="@TanmayShah29"></a>
   <a href="https://github.com/shvuuuu" title="@shvuuuu"><img src="https://github.com/shvuuuu.png?size=56" width="48" height="48" alt="@shvuuuu"></a>
   <a href="https://github.com/pma1999" title="@pma1999"><img src="https://github.com/pma1999.png?size=56" width="48" height="48" alt="@pma1999"></a>
   <a href="https://github.com/JowKobal" title="@JowKobal"><img src="https://github.com/JowKobal.png?size=56" width="48" height="48" alt="@JowKobal"></a>
@@ -385,7 +390,7 @@ They live under `skills/i18n/`, one directory deeper than the canonical skill. T
 | Pi Agent | [Pi Agent Setup](docs/pi-agent.md) | `.pi/skills/` ([npm package](https://www.npmjs.com/package/planning-with-files)) |
 | OpenClaw | [OpenClaw Setup](docs/openclaw.md) | `.openclaw/skills/` ([docs](https://docs.openclaw.ai/tools/skills)) |
 | Autohand Code | [Autohand Code Setup](docs/autohand.md) | `~/.autohand/skills/` or `.autohand/skills/` |
-| AtomCode | [AtomCode Setup](docs/atomcode.md) | `~/.agents/skills/` or `.agents/skills/`; the plugin route adds plan context at session start and on each prompt |
+| AtomCode | [AtomCode Setup](docs/atomcode.md) | `~/.agents/skills/` or `.agents/skills/`. The plugin adds plan context at startup and on each prompt. AtomCode 5.3.1 ignores Stop blocks. |
 | Antigravity | [Antigravity Setup](docs/antigravity.md) | `.agent/skills/` ([docs](https://codelabs.developers.google.com/getting-started-with-antigravity-skills)) |
 | Kilocode | [Kilocode Setup](docs/kilocode.md) | `.kilocode/skills/` ([docs](https://kilo.ai/docs/agent-behavior/skills)) |
 | AdaL CLI (Sylph AI) | [AdaL Setup](docs/adal.md) | `.adal/skills/` ([docs](https://docs.sylph.ai/features/plugins-and-skills)) |
@@ -502,6 +507,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.36.0** | [Keep blocked work open](skills/planning-with-files/verification.md#when-a-task-is-blocked) and ignore repeated reports in gated mode. Fixes Windows Codex hooks in Unicode paths and phase labels in Hermes, OpenCode and DeepSeek Harness. Adds an [AtomCode guide](docs/atomcode.md). |
 | **v3.35.0** | [Choose a workspace for a new plan](docs/quickstart.md#share-one-workspace-across-repositories) or skip Claude Code prompt injection on slash commands. Fixes missed phases after extra spaces or tabs and Windows Unicode replay. |
 | **v3.34.2** | Explicit session recovery now finds named plans ([#417](https://github.com/OthmanAdi/planning-with-files/pull/417)). Replay no longer directs agents to act. [Checkbox updates require the reviewed plan digest](docs/attestation-locking.md#review-checkbox-changes). |
 | **v3.34.1** | Tightens task selection, file writes and session privacy. Autonomous summaries show counts and event categories. [Review the security changes](CHANGELOG.md). |
@@ -913,6 +919,7 @@ The v3 line adds features aimed at long-running agentic runs. Each one is listed
 | `PWF_FAST_PATH=0` | v3.17.0 | Forces the Claude Code plugin and standalone skill hooks through the reference shell chain instead of `scripts/inject-plan.py`, the single-process twin that runs whenever a CPython 3 is on PATH. Both produce identical output; the twin is what keeps a hook fire under a second on Windows. |
 | `PWF_PLAN_GUARD=0` | v3.10.0 | Turns off the parallel-write guard, which is on by default. The guard compares checked items and completed phases against the previous hook fire and prints one advisory line when they go DOWN, meaning a second session overwrote work. A `plan-guard-off` token in `.mode` does the same. |
 | `PWF_MODE` | v2.39.0 | Pi extension runtime mode: `auto`, `parity`, `cache-safe`, `notify`. Also settable in `.pi/settings.json` under `planningWithFiles.mode`. |
+| `PWF_GATE_PROGRESS=outcomes` | v3.36.0 | In gated mode, count newly completed phases and checked phase tasks. Repeated reports leave the gate idle. With a verification record, use the [explicit guard](skills/planning-with-files/verification.md#when-a-task-is-blocked). |
 | `PWF_GATE_CAP` | v3.0.0 | Maximum consecutive Stop-gate blocks in gated mode, counted within the current phase. Default 20. |
 
 ### Hooks and modes reference

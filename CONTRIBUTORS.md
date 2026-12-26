@@ -111,6 +111,15 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[TheoCui](https://github.com/TheoCui-Saulcy)**, [PR #426](https://github.com/OthmanAdi/planning-with-files/pull/426)
+  - Tested two installation routes on AtomCode 5.3.1 for Linux and documented which hooks run.
+
+- **[@hyofeng](https://github.com/hyofeng)**, [PR #425](https://github.com/OthmanAdi/planning-with-files/pull/425)
+  - Fixed phase reporting in Hermes, OpenCode and DeepSeek Harness and added tests for both shipped templates.
+
+- **[Furkan Yıldız](https://github.com/xfurqan0)**, [PR #422](https://github.com/OthmanAdi/planning-with-files/pull/422)
+  - Preserved UTF-8 project paths when the Windows Codex dispatcher starts a hook handler.
+
 - **[@CJstate](https://github.com/CJstate)**, [PR #421](https://github.com/OthmanAdi/planning-with-files/pull/421)
   - Fixed missed phase headings with extra spaces or tabs in the shell and PowerShell checkers and added tests for both.
 
@@ -536,6 +545,12 @@ These developers have created forks that extend the functionality:
 
 Thank you to everyone who reported issues, provided feedback, and helped test fixes:
 
+- **[@Elconde70](https://github.com/Elconde70)**, [Issue #423](https://github.com/OthmanAdi/planning-with-files/issues/423)
+  - Proposed tracking outcomes and blockers so repeated approval reports do not keep a gated task running.
+
+- **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+  - Showed that the path test alone could miss a dropped UTF-8 flag and suggested checking every handler.
+
 - **[@hodosbuild](https://github.com/hodosbuild)**, [Issue #420](https://github.com/OthmanAdi/planning-with-files/issues/420)
   - Traced a false completion report to a second space or tab in the unfinished phase heading.
 
@@ -594,6 +609,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 133 (132 community contributors plus the maintainer)
+**Total Contributors:** 138 (137 community contributors plus the maintainer)
 
-*Last updated: 2026-12-21*
+*Last updated: 2026-12-26*
