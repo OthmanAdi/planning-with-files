@@ -2,7 +2,7 @@
 
 How to use planning-with-files with [AtomCode](https://github.com/atomgit-atomcode/atomcode), an open-source terminal coding agent.
 
-AtomCode reads the shared Agent Skills folders, so the standard install works as it is. It can also install this repository as a plugin, which adds automatic plan context. Checked with AtomCode 5.3.1 on Linux.
+AtomCode reads the shared Agent Skills folders. Installing this repository as a plugin also adds automatic plan context. The [contributor tested both routes](https://github.com/OthmanAdi/planning-with-files/pull/426) with AtomCode 5.3.1 on Linux.
 
 ---
 
@@ -14,7 +14,7 @@ For your user account:
 npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g
 ```
 
-This installs to `~/.agents/skills/planning-with-files/`.
+With the shared installation option, the skill lives in `~/.agents/skills/planning-with-files/`.
 
 For one project, run the same command from the project root without `-g`. It installs to `.agents/skills/planning-with-files/`, which you can commit for your team.
 
@@ -31,10 +31,15 @@ AtomCode needs the full repository URL:
 ```bash
 atomcode plugin marketplace add https://github.com/OthmanAdi/planning-with-files
 atomcode plugin install planning-with-files@planning-with-files
+```
+
+Review the hook commands in the installation notice. If you trust them, run the following command and start a new AtomCode session.
+
+```bash
 atomcode plugin trust planning-with-files
 ```
 
-AtomCode does not run plugin hooks until you trust them. The trust covers the plugin's current files, so run the `trust` command again after an update.
+AtomCode loads trusted hooks at startup. Review any changed commands after an update before trusting them again.
 
 Use this route or the standard one. With both, the skill is listed twice.
 
@@ -56,7 +61,7 @@ Use `/planning-with-files`. The other plugin commands, such as `/pwf` and `/plan
 
 ### Editors (ACP)
 
-Sessions started with `atomcode acp` did not list the plugin's skill in our check. Use the standard install there.
+In the contributor's test, sessions started with `atomcode acp` did not list the plugin's skill. Use the standard install there.
 
 ---
 
@@ -70,12 +75,13 @@ npx skills remove planning-with-files -g
 
 For a project install, run the same command from the project root without `-g`.
 
-Update the plugin, then trust the new files:
+To update the plugin, run
 
 ```bash
 atomcode plugin marketplace update planning-with-files
-atomcode plugin trust planning-with-files
 ```
+
+If the hook commands changed, review them and repeat the trust step above.
 
 Remove the plugin:
 
