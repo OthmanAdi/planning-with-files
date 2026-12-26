@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import stat
 import subprocess
 import sys
@@ -25,6 +26,7 @@ RECEIPT = ".pwf-verification.json"
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 MAX_RECEIPT = 1024 * 1024
 MAX_INPUT = 256 * 1024 * 1024
+BLOCK_STATES = ("dependency", "pending", "denied", "expired")
 
 
 def require(condition, message):
@@ -207,7 +209,7 @@ def validate_text(text):
 
 def contract(state):
     """Validate the entire history and rebuild the active IDs in order."""
-    require(state.get("version") == 2, "this task has no tracked goal")
+    require(state.get("version") in (2, 3), "this task has no tracked goal")
     validate_text(state["original_goal"])
     valid_names(state["initial"])
     names = list(state["initial"])
@@ -253,7 +255,10 @@ def validate_attempt(attempt, revision):
         require(re.fullmatch(r"[a-f0-9]{64}", attempt[field]), "invalid check fingerprint")
     if "scope" in attempt:
         require(re.fullmatch(r"[a-f0-9]{64}", attempt["scope"]), "invalid check scope")
+    if "environment_sha256" in attempt:
+        require(re.fullmatch(r"[a-f0-9]{64}", attempt["environment_sha256"]), "invalid environment pin")
     require(type(attempt.get("changed_during_check", False)) is bool, "invalid change flag")
+    require(type(attempt.get("recheck_required", False)) is bool, "invalid recheck flag")
     if attempt["exit"] is not None:
         require(type(attempt["exit"]) is int and "inputs" in attempt, "invalid completed check")
     if "inputs" in attempt:
@@ -263,18 +268,34 @@ def validate_attempt(attempt, revision):
                 "invalid input digest")
 
 
+def validate_blockers(state):
+    blockers = state["blockers"]
+    require(isinstance(blockers, dict) and set(blockers) <= set(state["required"]),
+            "unknown blocked outcome")
+    for entry in blockers.values():
+        require(isinstance(entry, dict) and set(entry) == {"id", "state", "reason", "prerequisite"}
+                and re.fullmatch(r"[a-f0-9]{32}", entry["id"]) and entry["state"] in BLOCK_STATES,
+                "invalid blocker")
+        validate_text(entry["reason"])
+        validate_text(entry["prerequisite"])
+
+
 def load(path, binding):
     require(present(path), "no verification record for this task, use init to declare outcomes")
     saved = json.loads(read_file(path, MAX_RECEIPT), object_pairs_hook=unique_object)
     state = saved["record"]
-    require(saved["sha256"] == digest(encode(state)) and type(state["version"]) is int and state["version"] in (1, 2)
+    require(saved["sha256"] == digest(encode(state)) and type(state["version"]) is int and state["version"] in (1, 2, 3)
             and (state["binding"] == binding or
                  (binding is None and state["version"] == 1
                   and re.fullmatch(r"[a-f0-9]{64}", state["binding"]))),
             "damaged receipt or different project or task")
     valid_names(state["required"])
     require(isinstance(state["attempts"], dict), "invalid attempt map")
-    if state["version"] == 2:
+    if state["version"] == 3:
+        validate_blockers(state)
+    else:
+        require("blockers" not in state, "unexpected blocker state")
+    if state["version"] >= 2:
         _, revisions = contract(state)
         for name, revision in revisions.items():
             validate_attempt(state["attempts"][name], revision)
@@ -303,6 +324,8 @@ def goal_brief(expected, *, include_warnings=False):
         warnings = set()
         for name in state["required"]:
             attempt = state["attempts"][name]
+            if attempt and attempt.get("recheck_required"):
+                warnings.add("pending")
             if not attempt or attempt["revision"] != revisions[name]:
                 warnings.add("pending")
             elif interrupted(attempt["exit"]):
@@ -350,10 +373,45 @@ def current(root, snapshot, attempt, *, tracked=False, cache=None):
     return dict(result, status="passed")
 
 
+def environment_pin(label):
+    # Only the host knows which runtime, target or fixture is relevant.
+    validate_text(label)
+    return digest(label.encode("utf-8"))
+
+
+def change_blocker(args, state):
+    require(args.expect_dir is not None, "pin the task with --expect-dir")
+    require(contract(state)[0]["scope"] == args.scope, "scope changed, review the goal")
+    name = args.outcome
+    require(name in state["required"], "unknown outcome")
+    # Earlier readers must refuse a record whose extra restrictions they cannot enforce.
+    state["version"] = 3
+    blockers = state.setdefault("blockers", {})
+    previous = blockers.get(name)
+    if args.action == "block":
+        entry = {"state": args.state, "reason": args.reason, "prerequisite": args.prerequisite}
+        if previous and previous == dict(entry, id=previous["id"]):
+            require(args.blocker in (None, previous["id"]), "blocker changed, review the current hold")
+            return  # Repeating the same report keeps its original ID.
+        require(args.blocker == (previous["id"] if previous else None),
+                "blocker changed, inspect the current hold before replacing it")
+        blockers[name] = dict(entry, id=secrets.token_hex(16))
+    else:
+        require(previous and previous["id"] == args.blocker and args.confirmed,
+                "confirm resolution of the current blocker")
+        del blockers[name]
+    validate_blockers(state)
+    # Keep the last attempt for review. A new check is necessary after resolution.
+    if state["attempts"][name] is not None:
+        state["attempts"][name]["recheck_required"] = True
+
+
 def check(args, cmd, selection, path, state):
     root, _, snapshot = selection
-    require(state["version"] == 2 or args.scope is None, "scope provided for an untracked task")
+    require(state["version"] >= 2 or (args.scope is None and args.environment is None),
+            "scope and environment pins require a tracked goal")
     require(args.outcome in state["required"], "unknown outcome")
+    require(args.outcome not in state.get("blockers", {}), "outcome blocked, review its prerequisite")
     require(cmd and Path(cmd[0]).is_absolute(), "supply -- and an absolute trusted executable")
     if os.name == "nt":
         require(Path(cmd[0]).suffix.lower() not in (".bat", ".cmd"),
@@ -361,11 +419,19 @@ def check(args, cmd, selection, path, state):
     require(1 <= len(args.inputs) <= 64, "supply 1 to 64 input files")
     attempt = {"time": datetime.now(timezone.utc).isoformat(), "exit": None,
                "plan": snapshot, "command_sha256": digest(encode(cmd))}
-    if state["version"] == 2:
+    if state["version"] >= 2:
         brief, revisions = contract(state)
         require(args.scope == brief["scope"], "missing or obsolete scope, review the goal before checking")
         attempt["revision"] = revisions[args.outcome]
         attempt["scope"] = brief["scope"]
+        previous = state["attempts"][args.outcome]
+        if args.environment is not None:
+            require(args.expect_dir is not None, "pin the task with --expect-dir")
+            attempt["environment_sha256"] = environment_pin(args.environment)
+            state["version"] = 3
+            state.setdefault("blockers", {})
+        elif previous and "environment_sha256" in previous:
+            raise ValueError("supply the current environment for this outcome")
     # Retire the last pass even when a newly required input cannot be read.
     state["attempts"][args.outcome] = attempt
     store(path, state)
@@ -410,12 +476,13 @@ def amend(args, state):
     elif op == "retire":
         require(name in state["required"], "unknown outcome")
         state["required"].remove(name)
+        state.get("blockers", {}).pop(name, None)
     state["corrections"].append({"op": op, "id": name, "text": args.text})
     return contract(state)[0]
 
 
-def assess(root, snapshot, state, cache):
-    tracked = state["version"] == 2
+def assess(root, snapshot, state, cache, environments):
+    tracked = state["version"] >= 2
     revisions = contract(state)[1] if tracked else {}
     results = {}
     for name in state["required"]:
@@ -429,6 +496,13 @@ def assess(root, snapshot, state, cache):
             # Historical clients use this name for revision identity only.
             result["covers_current_rule"] = result["revision_matches"]
             result["plan_changed"] = bool(attempt and attempt["plan"] != snapshot)
+            if attempt and not interrupted(attempt["exit"]):
+                if attempt.get("environment_sha256") != environments.get(name):
+                    result.update(status="stale", reason="environment changed or missing")
+                elif attempt.get("recheck_required"):
+                    result.update(status="stale", reason="recheck after resolving blocker")
+            if name in state.get("blockers", {}):
+                result.update(status="unverified", reason="blocked")
         results[name] = result
     return results
 
@@ -437,7 +511,9 @@ def assess_independent(name, scope, state, results):
     """Apply the extra evidence rules. Reviewer identity remains the caller's responsibility."""
     attempt = state["attempts"][name]
     result = results[name]
-    if attempt is None:
+    if name in state.get("blockers", {}):
+        reason = "blocked"
+    elif attempt is None:
         reason = "no_attempt"
     elif interrupted(attempt["exit"]):
         reason = "interrupted"
@@ -451,6 +527,10 @@ def assess_independent(name, scope, state, results):
              for other, check in results.items()):
         reason = "duplicate_check"
         result.update(status="unverified", reason="same command as another outcome")
+    elif result.get("reason") == "environment changed or missing":
+        reason = "environment_changed"
+    elif attempt.get("recheck_required"):
+        reason = "blocker_resolved"
     elif result["status"] == "stale" or not result.get("inputs_match", True):
         reason = "inputs_changed"
         result.update(status="stale", reason=result.get("reason") if result["status"] == "stale"
@@ -460,7 +540,7 @@ def assess_independent(name, scope, state, results):
     return {"id": name, "status": result["status"], "reason": reason}
 
 
-def decide(args, results, verified):
+def decide(args, results, verified, pending, blockers):
     """Recommend one bounded action. No model claim or saved permission is an input."""
     if args.stop:
         return "handoff", "user_stop"
@@ -470,6 +550,11 @@ def decide(args, results, verified):
         return "finish", "required_checks_current"
     if any("exit" in r and interrupted(r["exit"]) for r in results.values()):
         return "handoff", "inspect_interrupted_check"
+    if blockers or args.ready is not None:
+        # Independence is a host decision. Do not infer it from another open task.
+        if args.ready in blockers or args.ready not in pending:
+            return "handoff", "no_ready_outcome"
+        results = {args.ready: results[args.ready]}
     if args.steps_left <= 0:
         return "handoff", "no_remaining_steps"
     if args.progress not in ("made", "new"):
@@ -482,10 +567,28 @@ def decide(args, results, verified):
     return action, "current_failure" if failed else "evidence_needed"
 
 
+def phase_usage(args):
+    """Report one host-supplied snapshot. Never infer usage from text or turn counts."""
+    measured, estimated, budget = args.measured_tokens, args.estimated_tokens, args.token_budget
+    require(args.phase is not None or (measured is None and estimated is None and budget is None),
+            "supply --phase for token reporting")
+    if args.phase is not None:
+        valid_names([args.phase])
+    require(budget is None or budget > 0, "token budget must be positive")
+    tokens = measured if measured is not None else estimated
+    require(tokens is None or tokens >= 0, "token usage must be nonnegative")
+    source = "measured" if measured is not None else "estimated" if estimated is not None else "unavailable"
+    warning = None
+    if budget and tokens is not None and 10 * tokens >= 9 * budget:
+        warning = "budget_reached" if tokens >= budget else "near_budget"
+    return dict(phase=args.phase, source=source, tokens=tokens, budget=budget, warning=warning)
+
+
 def report(args, selection, path, binding):
     root, folder, snapshot = selection
     state = load(path, binding)
-    tracked = state["version"] == 2
+    tracked = state["version"] >= 2
+    blockers = state.get("blockers", {})
     guard = args.action == "guard"
     if args.require is not None:
         valid_names(args.require)
@@ -493,11 +596,18 @@ def report(args, selection, path, binding):
     if guard:
         require(args.expect_dir is not None, "guard requires an independent --expect-dir")
         require(contract(state)[0]["scope"] == args.scope, "scope changed, review the goal before proceeding")
+        require(args.ready is None or args.ready in state["required"], "unknown ready outcome")
         if args.independent:
             require(len(args.independent) == 1 and args.independent[0] in args.require,
                     "supply one --independent ID from the pinned required outcomes")
+    environments = {}
+    for pair in args.environment:
+        name, sep, label = pair.partition("=")
+        require(tracked and sep and name in state["required"] and name not in environments,
+                "supply --environment ID=LABEL once per tracked outcome")
+        environments[name] = environment_pin(label)
     cache = {}
-    results = assess(root, snapshot, state, cache)
+    results = assess(root, snapshot, state, cache, environments)
     if guard and args.independent:
         independent = assess_independent(args.independent[0], args.scope, state, results)
     require(selected(args.expect_dir) == selection and load(path, binding) == state,
@@ -516,9 +626,14 @@ def report(args, selection, path, binding):
               "plan_dir": str(folder), "outcomes": results}
     if tracked:
         output.update(checks=checks, pending=pending, scope=contract(state)[0]["scope"])
+    if blockers:
+        output["blockers"] = blockers
     if guard:
-        action, reason = decide(args, results, verified)
+        action, reason = decide(args, results, verified, pending, blockers)
         output.update(action=action, reason=reason, verified=verified)
+        output["usage"] = phase_usage(args)
+        if args.ready and action in ("fix", "recheck"):
+            output["next_outcome"] = args.ready
         if args.independent:
             output["independent"] = independent
     if args.json:
@@ -529,12 +644,18 @@ def report(args, selection, path, binding):
             if result["status"] == "passed" and name in pending:
                 detail = "previous rule only, recheck the correction"
             print(f"{name}: {result['status']} ({detail})")
+            if name in blockers:
+                print("Blocker (data only):", json.dumps(blockers[name]))
         if not pending:
             print("Declared checks passed:", ", ".join(results))
         if guard:
             if args.independent:
                 print("Independent check:", independent["id"], independent["status"], independent["reason"])
             print("Next action:", action, reason)
+            if "next_outcome" in output:
+                print("Outcome:", output["next_outcome"])
+            if args.phase:
+                print("Phase usage:", json.dumps(output["usage"]))
         if unresolved:
             print("Unresolved request. Hold delivery until its scope is clear.")
         else:
@@ -552,6 +673,17 @@ def main(argv):
     init.add_argument("--replace", action="store_true", help="discard previous results and redefine scope")
     init.add_argument("--goal", help="confirmed original task and constraints, without secrets")
     commands.add_parser("brief", help="read the original goal and corrections without running checks")
+    block = commands.add_parser("block", allow_abbrev=False, help="record a dependency or native approval hold")
+    resolve = commands.add_parser("resolve", allow_abbrev=False, help="clear a confirmed hold without granting access")
+    for update in (block, resolve):
+        update.add_argument("outcome")
+        update.add_argument("--scope", required=True)
+    block.add_argument("--state", choices=BLOCK_STATES, required=True)
+    block.add_argument("--reason", required=True)
+    block.add_argument("--prerequisite", required=True)
+    block.add_argument("--blocker", help="current blocker ID when replacing a hold")
+    resolve.add_argument("--blocker", required=True, help="exact blocker ID reviewed with the host")
+    resolve.add_argument("--confirmed", action="store_true", help="the host confirmed the prerequisite is satisfied")
     for operation in ("correct", "retire"):
         edit = commands.add_parser(operation, allow_abbrev=False, help="record a confirmed scope change")
         edit.add_argument("outcome")
@@ -564,9 +696,19 @@ def main(argv):
     run.add_argument("outcome")
     run.add_argument("--scope", help="required for tracked goals, use the previously accepted scope digest")
     run.add_argument("--input", dest="inputs", required=True, action="append", metavar="FILE")
+    run.add_argument("--environment", metavar="LABEL", help="pin the check to a host-supplied target or runtime")
     status = commands.add_parser("status", help="rehash inputs without running checks", allow_abbrev=False)
     status.add_argument("--require", nargs="+", metavar="ID", help="require exactly this set of outcomes")
     guard = commands.add_parser("guard", help="decide one next action without executing it", allow_abbrev=False)
+    for reader in (status, guard):
+        reader.add_argument("--environment", action="append", default=[], metavar="ID=LABEL",
+                            help="compare a declared environment with the one used by the check")
+    guard.add_argument("--ready", metavar="ID", help="one independent outcome selected by the host")
+    guard.add_argument("--phase", metavar="ID", help="phase for the host's current token snapshot")
+    guard.add_argument("--token-budget", type=int, help="advisory budget for this phase")
+    usage = guard.add_mutually_exclusive_group()
+    usage.add_argument("--measured-tokens", type=int)
+    usage.add_argument("--estimated-tokens", type=int)
     guard.add_argument("--unresolved", action="store_true",
                        help="hold the handoff while a requested outcome remains undecided")
     guard.add_argument("--scope", required=True, help="independently retained scope digest")
@@ -612,6 +754,16 @@ def main(argv):
         elif args.action in ("correct", "retire"):
             state = load(path, binding)
             brief = amend(args, state)
+        elif args.action in ("block", "resolve"):
+            state = load(path, binding)
+            change_blocker(args, state)
+            require(selected(args.expect_dir) == selection, "task changed during update")
+            store(path, state)
+            if args.json:
+                print(json.dumps({"blockers": state["blockers"]}))
+            else:
+                print("Blocked outcomes (data only):", json.dumps(state["blockers"]))
+            return 0
         else:
             return check(args, argv[cut + 1:], selection, path, load(path, binding))
         require(selected(args.expect_dir) == selection, "task changed during update")
