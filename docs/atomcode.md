@@ -62,11 +62,13 @@ Sessions started with `atomcode acp` did not list the plugin's skill in our chec
 
 ## Update and remove
 
-Standard install: run the install command again to update. To remove it:
+Standard install: run the install command again to update. To remove it from your user account:
 
 ```bash
 npx skills remove planning-with-files -g
 ```
+
+For a project install, run the same command from the project root without `-g`.
 
 Update the plugin, then trust the new files:
 
