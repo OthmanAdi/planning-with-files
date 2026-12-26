@@ -14,7 +14,7 @@
  * - attestation: autonomous and gated plans inject only with a matching SHA-256
  * - gate: mode token, in_progress phase (per-field max of both status formats),
  *   block cap PWF_GATE_CAP that restarts when a phase completes, and a stall
- *   check on phase counts, progress.md, and worker ledgers
+ *   check on phase counts and reports, or checked tasks in outcome mode
  * - init: root or dated slug directory, .active_plan pointer, v3 markers
  */
 import * as crypto from "node:crypto"
@@ -521,6 +521,7 @@ function planPhases(text: string) {
   const phases: { heading: string; statuses: string[]; firstUncheckedLine?: number }[] = []
   let phase: (typeof phases)[number] | null = null
   const listColumns: number[] = []
+  let checked = 0
   let fence: RegExp | undefined
   let fenceBase = 0
   let malformedHeading = false
@@ -586,6 +587,7 @@ function planPhases(text: string) {
       phase = null
     } else if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) phase = null
     if (phase) {
+      if (inListItem && /^\[[xX]\](?:[ \t]|$)/.test(block)) checked++
       if (phase.firstUncheckedLine === undefined && inListItem && /^\[ \](?:[ \t]|$)/.test(block)) {
         phase.firstUncheckedLine = index + 1
       }
@@ -603,7 +605,7 @@ function planPhases(text: string) {
       uncheckedCompleteLine ??= phase.firstUncheckedLine
     }
   }
-  return { phases, invalidStructure: fence !== undefined || malformedHeading, uncheckedCompleteLine }
+  return { phases, checked, invalidStructure: fence !== undefined || malformedHeading, uncheckedCompleteLine }
 }
 
 export function gateCounts(text: string): { total: number; complete: number; in_progress: number; pending: number; invalid_structure?: true } {
@@ -719,6 +721,10 @@ export function evaluateGate(root: string, planDir: string, env: Env): string | 
 
   let next: number
   try {
+    const outcomes = env.PWF_GATE_PROGRESS === "outcomes"
+    // Tracked tasks yield to the explicit verification guard. Even a dangling
+    // link or an unreadable receipt must not trigger an automatic retry.
+    if (outcomes && fs.lstatSync(path.join(planDir, ".pwf-verification.json"), { throwIfNoEntry: false })) return null
     const counterFile = gateSidecarPath(planDir, GATE_COUNTER)
     const completeFile = gateSidecarPath(planDir, GATE_COMPLETE)
     const progressFile = gateSidecarPath(planDir, GATE_PROGRESS)
@@ -733,21 +739,32 @@ export function evaluateGate(root: string, planDir: string, env: Env): string | 
     if (counts.complete !== completePrev) writeGateSidecar(completeFile, counts.complete)
 
     let previous = (readText(progressFile, 128) ?? "").trim()
-    const migrate = blocks > 0 && !/^[0-9]+(?:\|[0-9]+){3}$/.test(previous)
-    if (blocks >= cap && !migrate) return null
-
-    const planProgress = `${counts.complete}|${counts.in_progress}|${lineCount(path.join(planDir, "progress.md"))}`
-    const progressNow = `${planProgress}|${ledgerLineCount(planDir)}`
-    if (migrate) {
-      // Older installs only tracked worker lines. Preserve their counter
-      // and establish a baseline for subsequent solo progress.
-      const ledgerPrev = readCounter(path.join(planDir, GATE_LEGACY_LEDGER))
-      previous = `${planProgress}|${ledgerPrev}`
+    let progressNow: string
+    if (outcomes) {
+      progressNow = `outcomes|${counts.complete}|${plan.checked}`
+      if (blocks > 0) {
+        const last = /^outcomes\|([0-9]+)\|([0-9]+)$/.exec(previous)
+        if (!last) {
+          // A mode change establishes a baseline without buying a turn.
+          writeGateSidecar(progressFile, progressNow)
+          return null
+        }
+        if (counts.complete <= Number(last[1]) && plan.checked <= Number(last[2])) return null
+      }
+    } else {
+      const migrate = blocks > 0 && !/^[0-9]+(?:\|[0-9]+){3}$/.test(previous)
+      if (blocks >= cap && !migrate) return null
+      const planProgress = `${counts.complete}|${counts.in_progress}|${lineCount(path.join(planDir, "progress.md"))}`
+      progressNow = `${planProgress}|${ledgerLineCount(planDir)}`
+      if (migrate) {
+        // Older installs only tracked worker lines. Preserve their counter
+        // and establish a baseline for subsequent solo progress.
+        const ledgerPrev = readCounter(path.join(planDir, GATE_LEGACY_LEDGER))
+        previous = `${planProgress}|${ledgerPrev}`
+        if (blocks >= cap || progressNow === previous) writeGateSidecar(progressFile, previous)
+      }
     }
-    if (blocks >= cap || (blocks > 0 && progressNow === previous)) {
-      if (migrate) writeGateSidecar(progressFile, previous)
-      return null
-    }
+    if (blocks >= cap || (blocks > 0 && progressNow === previous)) return null
 
     next = blocks + 1
     writeGateSidecar(progressFile, progressNow)

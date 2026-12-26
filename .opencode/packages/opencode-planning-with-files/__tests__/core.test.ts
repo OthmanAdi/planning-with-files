@@ -320,6 +320,61 @@ describe("injection", () => {
 })
 
 describe("gate", () => {
+  it("counts checked phase tasks instead of progress reports in outcome mode", () => {
+    const text = [
+      "- [x] before a phase",
+      "### Phase 1: Work", "**Status:** in_progress",
+      "    - [x] indented code", "> - [x] quote",
+      "~~~", "- [x] example", "~~~", "<!--", "- [x] hidden", "-->",
+      "- [x]missing space", "- [ ] verify", "## Notes", "- [x] outside a phase",
+    ].join("\n")
+    const dir = slugPlan(root, "verify", { text, mode: "gate" })
+    const marker = path.join(dir, ".gate_last_progress")
+    const gateEnv = { ...env, PWF_GATE_PROGRESS: "outcomes" }
+    expect(evaluateGate(root, dir, gateEnv)).toContain("gate block 1/20")
+    expect(fs.readFileSync(marker, "utf8").trim()).toBe("outcomes|0|0")
+    for (const name of ["progress.md", "ledger-worker.jsonl"]) {
+      fs.appendFileSync(path.join(dir, name), "waiting for approval\n")
+      expect(evaluateGate(root, dir, gateEnv)).toBeNull()
+    }
+    const plan = path.join(dir, "task_plan.md")
+    fs.writeFileSync(plan, text.replace("- [ ] verify", "- [X] verify\n  1. [x] nested"))
+    expect(evaluateGate(root, dir, gateEnv)).toContain("gate block 2/20")
+    expect(fs.readFileSync(marker, "utf8").trim()).toBe("outcomes|0|2")
+    fs.writeFileSync(plan, text + "\n### Phase 2: Release\n**Status:** in_progress\n")
+    expect(evaluateGate(root, dir, gateEnv)).toBeNull()
+    expect(fs.readFileSync(marker, "utf8").trim()).toBe("outcomes|0|2")
+  })
+
+  it("establishes a baseline on switching modes and preserves the phase budget", () => {
+    const dir = slugPlan(root, "verify", { mode: "gate" })
+    const marker = path.join(dir, ".gate_last_progress")
+    expect(evaluateGate(root, dir, env)).toContain("gate block 1/20")
+    fs.appendFileSync(path.join(dir, "progress.md"), "waiting\n")
+    expect(evaluateGate(root, dir, env)).toContain("gate block 2/20")
+    const gateEnv = { ...env, PWF_GATE_PROGRESS: "outcomes", PWF_GATE_CAP: "2" }
+    expect(evaluateGate(root, dir, gateEnv)).toBeNull()
+    expect(fs.readFileSync(marker, "utf8").trim()).toBe("outcomes|1|1")
+    const checked = GATED_PLAN.replace("[ ] write", "[x] write")
+    const plan = path.join(dir, "task_plan.md")
+    fs.writeFileSync(plan, checked)
+    expect(evaluateGate(root, dir, gateEnv)).toBeNull()
+    expect(fs.readFileSync(path.join(dir, ".stop_blocks"), "utf8").trim()).toBe("2")
+    fs.writeFileSync(plan, checked.replace("in_progress", "complete").replace("pending", "in_progress"))
+    expect(evaluateGate(root, dir, gateEnv)).toContain("gate block 1/2")
+    expect(fs.readFileSync(marker, "utf8").trim()).toBe("outcomes|2|2")
+  })
+
+  it.each(["file", "directory"])("yields to explicit verification for a receipt %s", (kind) => {
+    const dir = slugPlan(root, "verify", { mode: "gate" })
+    const receipt = path.join(dir, ".pwf-verification.json")
+    if (kind === "file") fs.writeFileSync(receipt, "invalid receipt")
+    else fs.mkdirSync(receipt)
+    const before = fs.readdirSync(dir)
+    expect(evaluateGate(root, dir, { ...env, PWF_GATE_PROGRESS: "outcomes" })).toBeNull()
+    expect(fs.readdirSync(dir)).toEqual(before)
+  })
+
   it("points back to an unfinished task until the checklist agrees with the phase status", () => {
     const text = "### Phase 1: Verify\n**Status:** complete\n- [ ] Verify implementation\n"
     const dir = slugPlan(root, "verify", { text, mode: "gate", pointer: true })

@@ -21,7 +21,8 @@
 #     2. an in_progress phase exists (not merely complete<total)
 #     3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #     4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
-#     5. phase status counts, progress.md, or worker ledgers changed since the last block
+#     5. phase status counts, progress.md, or worker ledgers changed since the last block.
+#        PWF_GATE_PROGRESS=outcomes counts completed phases and checked tasks instead.
 #   When all hold, it emits a single-line block-decision JSON on stdout and
 #   exits 0. Otherwise it reports incomplete plans and exits 0; completed
 #   plans stay silent in --gate mode, including legacy plans without .mode.
@@ -161,7 +162,7 @@ PLAN_COUNTS=$(LC_ALL=C awk '
             return column
         }
         function skip_example(line,    indent, body, base, marker, padding, start, run, tail) {
-            open_task = 0
+            open_task = checked_task = 0
             match(line, /^[ \t]*/)
             indent = columns(substr(line, 1, RLENGTH), 0)
             body = substr(line, RLENGTH + 1)
@@ -192,6 +193,7 @@ PLAN_COUNTS=$(LC_ALL=C awk '
                 # Extra padding beyond four columns introduces indented code.
                 if (columns(padding, start) > base + 3) return 1
                 open_task = (body ~ /^\[ \]([ \t]|$)/)
+                checked_task = (body ~ /^\[[xX]\]([ \t]|$)/)
                 indent = base
             }
             if (body ~ /^>/) return 1
@@ -229,13 +231,14 @@ PLAN_COUNTS=$(LC_ALL=C awk '
         in_phase {
             read_status($0)
             if (open_task) has_open_item = 1
+            if (checked_task) checked_items++
         }
         END {
             finish_phase()
-            printf "%d %d %d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), unchecked_phase, active_has_open_item, active_heading
+            printf "%d %d %d %d %d %d %d %d %d\n%s\n", total, counts["complete"], counts["in_progress"], counts["pending"], invalid, (fence != "" || malformed_heading), unchecked_phase, active_has_open_item, checked_items, active_heading
         }
-    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1 0 0"
-read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN UNCHECKED_PHASE ACTIVE_HAS_OPEN_ITEM <<EOF
+    ' 2>/dev/null < "$PLAN_FILE") || PLAN_COUNTS="0 0 0 0 0 1 0 0 0"
+read -r TOTAL COMPLETE IN_PROGRESS PENDING INVALID UNKNOWN UNCHECKED_PHASE ACTIVE_HAS_OPEN_ITEM CHECKED_ITEMS <<EOF
 $PLAN_COUNTS
 EOF
 
@@ -318,6 +321,13 @@ fi
 if [ "${GATED}" -eq 0 ]; then
     advisory_report
     exit 0
+fi
+
+# Tracked outcomes need an explicit verification guard. Do not follow or
+# interpret a receipt here, even if it is damaged or a dangling link.
+if [ "${PWF_GATE_PROGRESS:-}" = outcomes ]; then
+    RECEIPT="$PLAN_DIR/.pwf-verification.json"
+    if [ -L "$RECEIPT" ] || [ -e "$RECEIPT" ]; then exit 0; fi
 fi
 
 # Guard 3: stop_hook_active. Read the Stop hook JSON from stdin only when fd 0
@@ -406,7 +416,6 @@ BLOCKS="${BLOCKS:-0}"
 
 MARKER_PREV="$(read_gate_state "${MARKER_FILE}")" || gate_state_unavailable
 MARKER_PREV="${MARKER_PREV%"${CR}"}"
-case "${MARKER_PREV}" in *[!0-9|]*) MARKER_PREV="" ;; esac
 
 COMPLETE_PREV="$(read_gate_state "${COMPLETE_FILE}")" || gate_state_unavailable
 COMPLETE_PREV="${COMPLETE_PREV%"${CR}"}"
@@ -423,23 +432,42 @@ if [ "${COMPLETE}" != "${COMPLETE_PREV}" ]; then
     write_gate_state "${COMPLETE_FILE}" "${COMPLETE}" || gate_state_unavailable
 fi
 
-PROGRESS_LINES="$(gate_line_count "${PLAN_DIR}/progress.md")"
-LEDGER_NOW=0
-for LEDGER in "${PLAN_DIR}"/ledger-*.jsonl; do
-    LEDGER_NOW=$((LEDGER_NOW + $(gate_line_count "${LEDGER}")))
-done
-PROGRESS_NOW="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_NOW}"
-if [ "${BLOCKS}" -gt 0 ] &&
-    ! printf '%s\n' "${MARKER_PREV}" | grep -Eq '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$'; then
-    # Older versions recorded only worker ledger lines. Treat the other fields
-    # as unchanged on this check and establish a baseline for subsequent ones.
-    LEDGER_PREV="$(read_gate_state "${PLAN_DIR}/.gate_last_ledger" || true)"
-    LEDGER_PREV="${LEDGER_PREV%"${CR}"}"
-    case "${LEDGER_PREV}" in
-        ''|*[!0-9]*) LEDGER_PREV=0 ;;
-    esac
-    MARKER_PREV="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_PREV}"
-    write_gate_state "${MARKER_FILE}" "${MARKER_PREV}" || gate_state_unavailable
+if [ "${PWF_GATE_PROGRESS:-}" = outcomes ]; then
+    PROGRESS_NOW="outcomes|$COMPLETE|$CHECKED_ITEMS"
+    # Compare against the last block, even after a task has reopened.
+    CHANGE="$(printf '%s\n' "$MARKER_PREV" | LC_ALL=C awk -F '[|]' -v complete="$COMPLETE" -v checked="$CHECKED_ITEMS" '
+        NF == 3 && $1 == "outcomes" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ {
+            step = (complete > $2 || checked > $3) ? "advance" : "stall"
+        }
+        END { if (NR == 1) print step }
+    ')" || gate_state_unavailable
+    if [ "$BLOCKS" -gt 0 ] && [ -z "$CHANGE" ]; then
+        # Switching from line counts establishes a baseline without spending a turn.
+        write_gate_state "$MARKER_FILE" "$PROGRESS_NOW" || gate_state_unavailable
+        CHANGE=stall
+    fi
+else
+    case "$MARKER_PREV" in *[!0-9|]*) MARKER_PREV="" ;; esac
+    PROGRESS_LINES="$(gate_line_count "${PLAN_DIR}/progress.md")"
+    LEDGER_NOW=0
+    for LEDGER in "${PLAN_DIR}"/ledger-*.jsonl; do
+        LEDGER_NOW=$((LEDGER_NOW + $(gate_line_count "${LEDGER}")))
+    done
+    PROGRESS_NOW="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_NOW}"
+    if [ "${BLOCKS}" -gt 0 ] &&
+        ! printf '%s\n' "${MARKER_PREV}" | grep -Eq '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$'; then
+        # Older versions recorded only worker ledger lines. Treat the other fields
+        # as unchanged on this check and establish a baseline for subsequent ones.
+        LEDGER_PREV="$(read_gate_state "${PLAN_DIR}/.gate_last_ledger" || true)"
+        LEDGER_PREV="${LEDGER_PREV%"${CR}"}"
+        case "${LEDGER_PREV}" in
+            ''|*[!0-9]*) LEDGER_PREV=0 ;;
+        esac
+        MARKER_PREV="${COMPLETE}|${IN_PROGRESS}|${PROGRESS_LINES}|${LEDGER_PREV}"
+        write_gate_state "${MARKER_FILE}" "${MARKER_PREV}" || gate_state_unavailable
+    fi
+    CHANGE=advance
+    if [ "$PROGRESS_NOW" = "$MARKER_PREV" ]; then CHANGE=stall; fi
 fi
 
 # Guard 4: block-count cap.
@@ -450,7 +478,7 @@ if [ "${BLOCKS}" -ge "${CAP}" ]; then
 fi
 
 # Guard 5: stall detection.
-if [ "${BLOCKS}" -gt 0 ] && [ "${PROGRESS_NOW}" = "${MARKER_PREV}" ]; then
+if [ "$BLOCKS" -gt 0 ] && [ "$CHANGE" = stall ]; then
     advisory_report
     echo "[planning-with-files] no progress since last gate block — allowing stop."
     exit 0

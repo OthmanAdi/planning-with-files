@@ -230,8 +230,8 @@ def init_plan(
 
 
 def phase_counts(task_plan: str) -> dict[str, int]:
-    lines, open_tasks, invalid_structure = _unfenced_lines(task_plan)
-    phases = _plan_phases(lines, open_tasks, ignore_case=True)
+    lines, tasks, invalid_structure = _unfenced_lines(task_plan)
+    phases = _plan_phases(lines, tasks, ignore_case=True)
     counts = _phase_totals(phases, invalid_structure)
     counts["failed"] = sum(phase.states in (["failed"], ["blocked"]) for phase in phases)
     if counts["total"] == 0 and not invalid_structure:
@@ -293,8 +293,8 @@ def extract_current_phase(task_plan: str) -> str:
                     continue
                 return candidate
             break
-    visible, open_tasks, _ = _unfenced_lines(task_plan)
-    phases = _plan_phases(visible, open_tasks, ignore_case=True)
+    visible, tasks, _ = _unfenced_lines(task_plan)
+    phases = _plan_phases(visible, tasks, ignore_case=True)
     if phases:
         active = next((phase for phase in phases if phase.in_progress), phases[0])
         return "### " + active.heading
@@ -367,7 +367,7 @@ class _MarkdownLists:
         return state if self.visible.strip(" \t") else None
 
     def _markdown_state(self, line):
-        """Skip Markdown examples and identify unchecked task items."""
+        """Return the task marker, an empty string for other text, or None for examples."""
         content = line.lstrip(" \t")
         indent_length = len(line) - len(content)
         indent = len(line[:indent_length].expandtabs(4))
@@ -415,27 +415,28 @@ class _MarkdownLists:
             self.fence_length = len(marker[1])
             self.fence_base = base
             return None
-        return bool(saw_item and re.match(r"\[ \](?:[ \t]|$)", content))
+        task = re.match(r"\[([ xX])\](?:[ \t]|$)", content) if saw_item else None
+        return task[1] if task else ""
 
 
-def _unfenced_lines(task_plan: str) -> tuple[list[str], set[int], bool]:
+def _unfenced_lines(task_plan: str) -> tuple[list[str], dict[int, str], bool]:
     lines: list[str] = []
-    open_tasks: set[int] = set()
+    tasks: dict[int, str] = {}
     markdown = _MarkdownLists()
     malformed_heading = False
     if task_plan.startswith("\ufeff"):
         task_plan = task_plan[1:]
     for line in task_plan.splitlines():
-        unchecked = markdown.task_state(line)
-        if unchecked is None:
+        task = markdown.task_state(line)
+        if task is None:
             continue
         line = markdown.visible
         if re.match(r"^ {0,3}###[ \t]+Phase(?:[0-9:]|-[0-9])", line, re.IGNORECASE):
             malformed_heading = True
-        if unchecked:
-            open_tasks.add(len(lines))
+        if task:
+            tasks[len(lines)] = task
         lines.append(line)
-    return lines, open_tasks, bool(markdown.fence) or malformed_heading
+    return lines, tasks, bool(markdown.fence) or malformed_heading
 
 
 @dataclass
@@ -443,13 +444,14 @@ class _Phase:
     heading: str
     states: list[str] = field(default_factory=list)
     unchecked: bool = False
+    checked: int = 0
 
     @property
     def in_progress(self) -> bool:
         return "in_progress" in self.states or (self.states == ["complete"] and self.unchecked)
 
 
-def _plan_phases(lines: list[str], open_tasks: set[int], *, ignore_case: bool = False) -> list[_Phase]:
+def _plan_phases(lines: list[str], tasks: dict[int, str], *, ignore_case: bool = False) -> list[_Phase]:
     flags = re.IGNORECASE if ignore_case else 0
     phases: list[_Phase] = []
     phase = None
@@ -461,15 +463,17 @@ def _plan_phases(lines: list[str], open_tasks: set[int], *, ignore_case: bool = 
         elif re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
             phase = None
         if phase is not None:
-            if index in open_tasks:
+            if tasks.get(index) == " ":
                 phase.unchecked = True
+            elif index in tasks:
+                phase.checked += 1
             for match in re.finditer(r"\*\*Status:\*\*[ \t]+(pending|in_progress|complete|failed|blocked)(?![A-Za-z0-9_])|\[(pending|in_progress|complete|failed|blocked)\]", line, flags):
                 phase.states.append((match[1] or match[2]).lower())
     return phases
 
 
 def first_in_progress_phase(task_plan: str) -> str:
-    _, active = _gate_state(task_plan)
+    _, active, _ = _gate_state(task_plan)
     return active.heading if active else ""
 
 
@@ -487,16 +491,16 @@ def _phase_totals(phases: list[_Phase], invalid_structure: bool) -> dict[str, in
     return counts
 
 
-def _gate_state(task_plan: str) -> tuple[dict[str, int], _Phase | None]:
-    lines, open_tasks, invalid_structure = _unfenced_lines(task_plan)
-    phases = _plan_phases(lines, open_tasks)
+def _gate_state(task_plan: str) -> tuple[dict[str, int], _Phase | None, int]:
+    lines, tasks, invalid_structure = _unfenced_lines(task_plan)
+    phases = _plan_phases(lines, tasks)
     active = next((phase for phase in phases if phase.in_progress), None)
-    return _phase_totals(phases, invalid_structure), active
+    return _phase_totals(phases, invalid_structure), active, sum(phase.checked for phase in phases)
 
 
 def gate_counts(task_plan: str) -> dict[str, int]:
     """Count native statuses in real phases, retaining explicit active evidence."""
-    counts, _ = _gate_state(task_plan)
+    counts, _, _ = _gate_state(task_plan)
     return counts
 
 
@@ -665,18 +669,30 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
     5. The plan advanced since the previous block; a stall allows the stop.
 
     A block increments the counter and records the progress fingerprint,
-    exactly as the shell gate does, so both routes share one state. The
-    fingerprint combines plan state and solo progress with worker ledger lines.
+    exactly as the shell gate does, so both routes share one state. In
+    outcome mode only completed phases and checked tasks count as progress.
     """
     if os.environ.get("PLANNING_DISABLED", "") == "1":
         return None
     if "gate" not in mode_tokens(project_dir, plan_dir):
         return None
+    outcomes = os.environ.get("PWF_GATE_PROGRESS") == "outcomes"
+    if outcomes:
+        # A tracked task needs an explicit verification guard. Never open
+        # the receipt or infer permission from its contents.
+        try:
+            (plan_dir / ".pwf-verification.json").lstat()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return None
+        else:
+            return None
     try:
         task_plan = (plan_dir / "task_plan.md").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    counts, active = _gate_state(task_plan)
+    counts, active, checked = _gate_state(task_plan)
     if active is None:
         return None
     cap_raw = os.environ.get("PWF_GATE_CAP", "").strip()
@@ -691,7 +707,8 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
         complete_prev = _read_counter(complete_path, -1)
         marker = _read_gate_state(progress_path) or ""
         # Reject unusable legacy state before making any changes.
-        legacy_ledger = _read_counter(plan_dir / ".gate_last_ledger")
+        if not outcomes:
+            legacy_ledger = _read_counter(plan_dir / ".gate_last_ledger")
     except OSError:
         return None
     complete_now = counts["complete"]
@@ -704,18 +721,28 @@ def evaluate_gate(project_dir: Path, plan_dir: Path) -> str | None:
     except OSError:
         return None
 
-    progress_now = progress_fingerprint(plan_dir, counts)
-    parts = marker.split("|")
-    if len(parts) != 4 or not all(p.isascii() and p.isdigit() for p in parts):
-        if blocks > 0:
+    if outcomes:
+        progress_now = f"outcomes|{complete_now}|{checked}"
+        previous = re.fullmatch(r"outcomes\|([0-9]+)\|([0-9]+)", marker)
+        if blocks > 0 and not previous:
+            # Switching modes establishes a baseline without buying a turn.
+            try:
+                _write_gate_state(progress_path, progress_now)
+            except OSError:
+                pass
+            return None
+        if blocks > 0 and complete_now <= int(previous[1]) and checked <= int(previous[2]):
+            return None
+    else:
+        progress_now = progress_fingerprint(plan_dir, counts)
+        parts = marker.split("|")
+        if blocks > 0 and (len(parts) != 4 or not all(p.isascii() and p.isdigit() for p in parts)):
             # Legacy installs recorded only the ledger count at the last block.
             marker = "|".join(progress_now.split("|")[:3] + [str(legacy_ledger)])
             try:
                 _write_gate_state(progress_path, marker)
             except OSError:
                 return None
-        else:
-            marker = ""
     if blocks >= cap or (blocks > 0 and progress_now == marker):
         return None
     phase_name = _CONTROL_CHARS.sub(" ", active.heading)

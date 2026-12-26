@@ -10,7 +10,8 @@
 #   2. an in_progress phase exists (not merely complete<total)
 #   3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #   4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
-#   5. phase status counts, progress.md, or worker ledgers changed since the last block
+#   5. phase status counts, progress.md, or worker ledgers changed since the last block.
+#      PWF_GATE_PROGRESS=outcomes counts completed phases and checked tasks instead.
 # When all hold, emits a single-line block-decision JSON on stdout and exits 0.
 # Otherwise reports incomplete plans and exits 0; completed plans stay silent
 # with -Gate, including legacy plans without .mode. Explicit reports are unchanged.
@@ -138,6 +139,7 @@ function Get-IndentColumn([string]$Whitespace, [int]$Column) {
 
 function Test-PlanExample([string]$Line, $Scan) {
     $Scan.OpenTask = $false
+    $Scan.CheckedTask = $false
     $indentText = [regex]::Match($Line, '^[ \t]*').Value
     $indent = Get-IndentColumn $indentText 0
     $body = $Line.Substring($indentText.Length)
@@ -161,6 +163,7 @@ function Test-PlanExample([string]$Line, $Scan) {
         $stack.Push($base)
         if ($afterPadding -gt $base + 3) { return $true }
         $Scan.OpenTask = $body -match '^\[ \]([ \t]|$)'
+        $Scan.CheckedTask = $body -cmatch '^\[[xX]\]([ \t]|$)'
         $indent = $base
     }
     if ($body.StartsWith('>')) { return $true }
@@ -181,6 +184,7 @@ $invalid = $false
 $activeHeading = ""
 $activeHasOpenItem = $false
 $uncheckedPhase = $false
+$checkedItems = 0
 $scan = @{ ListColumns = New-Object 'System.Collections.Generic.Stack[int]'; Fence = ''; FenceLength = 0; FenceBase = 0; OpenTask = $false; InComment = $false; Visible = "" }
 $malformedHeading = $false
 function Complete-Phase {
@@ -220,6 +224,7 @@ foreach ($line in (($content -creplace '^\uFEFF', '') -split '\r?\n')) {
     }
     if ($null -ne $phase) {
         if ($scan.OpenTask) { $phase.HasOpenItem = $true }
+        if ($scan.CheckedTask) { $checkedItems++ }
         foreach ($match in [regex]::Matches($line, '\*\*Status:\*\*[ \t]+(pending|in_progress|complete)(?![A-Za-z0-9_])|\[(pending|in_progress|complete)\]')) {
             $state = $match.Groups[1].Value
             if (-not $state) { $state = $match.Groups[2].Value }
@@ -311,6 +316,16 @@ foreach ($candidateMode in @($modeFile, $rootModeFile)) {
 if (-not $gatedMode) {
     Write-AdvisoryReport
     exit 0
+}
+
+# Tracked outcomes need an explicit verification guard. Check the directory
+# entry without opening the receipt or following a dangling link.
+$outcomeMode = $env:PWF_GATE_PROGRESS -ceq 'outcomes'
+if ($outcomeMode) {
+    try {
+        $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PlanDir)
+        if ([IO.Directory]::GetFileSystemEntries($folder, '.pwf-verification.json').Length) { exit 0 }
+    } catch { exit 0 }
 }
 
 # Guard 3: stop_hook_active. Read stdin only when input is redirected, so an
@@ -427,22 +442,35 @@ try {
         Write-GateState $completeFile $COMPLETE
     }
 
-    $progressLines = Get-GateLineCount (Get-Item -LiteralPath (Join-Path $PlanDir 'progress.md') -Force -ErrorAction SilentlyContinue)
-    $ledgerNow = 0L
-    foreach ($ledger in (Get-ChildItem -LiteralPath $PlanDir -Filter 'ledger-*.jsonl' -File -Force -ErrorAction SilentlyContinue)) {
-        $ledgerNow += Get-GateLineCount $ledger
-    }
-    $progressNow = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerNow"
-    if ($blocks -gt 0 -and $markerPrev -notmatch '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$') {
-        # Older versions recorded only worker ledger lines. Treat the other fields
-        # as unchanged on this check and establish a baseline for subsequent ones.
-        $ledgerPrev = 0
-        try {
-            $storedLedger = Read-GateState (Join-Path $PlanDir '.gate_last_ledger')
-            if ($storedLedger -match '^[0-9]+$') { $ledgerPrev = $storedLedger }
-        } catch {}
-        $markerPrev = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerPrev"
-        Write-GateState $markerFile $markerPrev
+    if ($outcomeMode) {
+        $progressNow = "outcomes|$COMPLETE|$checkedItems"
+        if ($markerPrev -cmatch '\Aoutcomes\|([0-9]+)\|([0-9]+)\z') {
+            # Compare against the last block, even after a task has reopened.
+            $advanced = $COMPLETE -gt [long]$Matches[1] -or $checkedItems -gt [long]$Matches[2]
+        } else {
+            # Switching from line counts establishes a baseline without spending a turn.
+            if ($blocks -gt 0) { Write-GateState $markerFile $progressNow }
+            $advanced = $false
+        }
+    } else {
+        $progressLines = Get-GateLineCount (Get-Item -LiteralPath (Join-Path $PlanDir 'progress.md') -Force -ErrorAction SilentlyContinue)
+        $ledgerNow = 0L
+        foreach ($ledger in (Get-ChildItem -LiteralPath $PlanDir -Filter 'ledger-*.jsonl' -File -Force -ErrorAction SilentlyContinue)) {
+            $ledgerNow += Get-GateLineCount $ledger
+        }
+        $progressNow = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerNow"
+        if ($blocks -gt 0 -and $markerPrev -notmatch '^[0-9]+\|[0-9]+\|[0-9]+\|[0-9]+$') {
+            # Older versions recorded only worker ledger lines. Treat the other fields
+            # as unchanged on this check and establish a baseline for subsequent ones.
+            $ledgerPrev = 0
+            try {
+                $storedLedger = Read-GateState (Join-Path $PlanDir '.gate_last_ledger')
+                if ($storedLedger -match '^[0-9]+$') { $ledgerPrev = $storedLedger }
+            } catch {}
+            $markerPrev = "$COMPLETE|$IN_PROGRESS|$progressLines|$ledgerPrev"
+            Write-GateState $markerFile $markerPrev
+        }
+        $advanced = $progressNow -ne $markerPrev
     }
 } catch {
     Stop-OnGateStateError
@@ -456,7 +484,7 @@ if ($blocks -ge $cap) {
 }
 
 # Guard 5: stall detection.
-if ($blocks -gt 0 -and $progressNow -eq $markerPrev) {
+if ($blocks -gt 0 -and -not $advanced) {
     Write-AdvisoryReport
     Write-Host '[planning-with-files] no progress since last gate block -- allowing stop.'
     exit 0
