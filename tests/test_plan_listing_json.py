@@ -142,6 +142,18 @@ def test_json_paging_is_bounded_and_deterministic(runtime, tmp_path):
     assert seen == [f"plan-{i:02}" for i in range(27)]
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh is not installed")
+def test_shell_listing_budgets_the_utf8_header_and_rows_in_bytes(tmp_path):
+    root = tmp_path / ("计划" * 22)
+    for i in range(40):
+        plan(root, f"plan-{i:02}", "### Phase 1: Work [pending]\n")
+    page = inventory(("sh", shutil.which("sh")), root, "--limit", "100")
+    assert Path(page["scope"]["project_root"]).samefile(root)
+    assert page["limits"]["truncated"] is True
+    assert 0 < page["limits"]["returned"] < 40
+    assert page["limits"]["next_offset"] == page["limits"]["returned"]
+
+
 def test_json_unicode_and_literal_paths(runtime, tmp_path):
     root = tmp_path / 'Projekt [test] Gr\u00f6\u00dfe \u2603'
     plan(root, "alpha")

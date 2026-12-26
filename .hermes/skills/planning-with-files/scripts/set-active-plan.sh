@@ -745,7 +745,9 @@ list_plans_json() {
         fi
     fi
     _jl_header="{\"schema_version\":1,\"scope\":{\"project_root\":$(json_string "$JSON_PROJECT"),\"source\":\"cwd\"},\"shared_default\":{\"plan_id\":${_jl_pointer},\"status\":\"${_jl_pointer_state}\"},\"selection\":$(json_selection),\"host_session\":null,\"archived_count\":$(archived_count),\"candidates\":["
-    _jl_header_size=$(printf '%s' "$_jl_header" | LC_ALL=C wc -c)
+    # LC_ALL=C measures bytes here just as it does for each candidate row.
+    # A printf | wc pipeline also interleaves its two shell trace records.
+    _jl_header_size=${#_jl_header}
     JSON_BUDGET=$((16383 - _jl_header_size - 512))
     JSON_ROWS=''; JSON_COMMA=''; JSON_INDEX=0; JSON_RETURNED=0; JSON_USED=0; JSON_SKIPPED=0; JSON_NEXT=null; JSON_TRUNCATED=false
     if [ "$JSON_BUDGET" -lt 0 ]; then printf '{"schema_version":1,"error":"project_path_exceeds_output_limit"}\n'; return 1; fi
