@@ -341,6 +341,13 @@ class HermesAdapterTests(unittest.TestCase):
             for name in ("task_plan.md", "findings.md", "progress.md"):
                 self.assertTrue(Path(tmpdir, name).exists(), name)
 
+    def test_status_reports_the_phase_from_shipped_templates(self) -> None:
+        for template in ("default", "analytics"):
+            with self.subTest(template=template), tempfile.TemporaryDirectory() as tmpdir:
+                tools_module.planning_with_files_init(cwd=tmpdir, template=template)
+                result = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
+                self.assertEqual("Phase 1", result["current_phase"])
+
     def test_status_summarizes_phase_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
