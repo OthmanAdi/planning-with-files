@@ -1,9 +1,10 @@
-"""The npm README must be the root README pinned to the packaged release."""
+"""The npm overview must preserve the sponsor block and fit the registry."""
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import tarfile
@@ -64,6 +65,67 @@ def test_committed_npm_readme_matches_package_version(builder) -> None:
         ".pi/skills/planning-with-files/README.md is stale for package version "
         f"{version}:\n  " + "\n  ".join(problems) + "\nRun: python scripts/build-npm-readme.py"
     )
+
+
+def test_public_overview_preserves_sponsors_and_navigation(builder) -> None:
+    source = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    current = (PACKAGE_ROOT / "README.md").read_text(encoding="utf-8")
+    version = builder.package_version()
+    start = '<a name="sponsor"></a>'
+    assert source.count(start) == current.count(start) == 1
+    sponsors = source[source.index(start):source.index("</table>", source.index(start)) + 8]
+    assert sponsors in current
+    assert "pi install npm:planning-with-files" in current
+    assert "npx skills add OthmanAdi/planning-with-files" in current
+    assert "/plan-execute" in current and "passive" in current
+    assert f"{BLOB}v{version}/README.md#commands" in current
+    assert f"{BLOB}v{version}/README.md#benchmark-results" in current
+    assert f"{BLOB}v{version}/CHANGELOG.md" in current
+    assert "<!-- npm:" not in current
+    assert current.count("<details") == current.count("</details>")
+    assert builder.render(current, version) == current
+    for anchor in re.findall(r'(?:href="|\]\()#([^"\s)]+)', current):
+        assert f'id="{anchor}"' in current or f'name="{anchor}"' in current or (
+            anchor == "quick-install" and "## Quick Install" in current
+        ), anchor
+
+
+def test_oversize_utf8_does_not_replace_the_last_good_readme(builder, tmp_path, monkeypatch, capsys):
+    source, target = tmp_path / "README.md", tmp_path / "npm.md"
+    source.write_text("計" * 24_000, encoding="utf-8")
+    target.write_bytes(b"last good output")
+    monkeypatch.setattr(builder, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(builder, "SOURCE", source)
+    monkeypatch.setattr(builder, "TARGET", target)
+    for args in ([], ["--check"]):
+        assert builder.main(args) == 1
+        assert "bytes" in capsys.readouterr().err
+        assert target.read_bytes() == b"last good output"
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+def test_compact_guide_skips_only_the_marked_section(builder, eol):
+    source = eol.join([
+        "[Help](#commands)", builder.GUIDE_START, "## Commands", "~~~",
+        builder.GUIDE_END, "~~~", "Long guide", builder.GUIDE_END,
+        "Tail with [credits](CONTRIBUTORS.md)", "",
+    ])
+    assert builder.render(source, "3.36.3") == eol.join([
+        f"[Help]({BLOB}v3.36.3/README.md#commands)",
+        f"Tail with [credits]({BLOB}v3.36.3/CONTRIBUTORS.md)", "",
+    ])
+
+
+def test_invalid_guide_boundaries_and_excluded_sponsors_are_rejected(builder):
+    start, end = builder.GUIDE_START, builder.GUIDE_END
+    for source in (start, end, f"{start}\n{start}\n{end}", f"{end}\n{start}"):
+        with pytest.raises(ValueError, match="full-guide"):
+            builder.render(source, "3.36.3")
+    sponsors = '<a name="sponsor"></a>\n<table><tr><td>Keep me</td></tr></table>'
+    with pytest.raises(ValueError, match="sponsor"):
+        builder.render(f"{start}\n{sponsors}\n{end}", "3.36.3")
+    with pytest.raises(ValueError, match="sponsor"):
+        builder.render(sponsors.removesuffix("</table>"), "3.36.3")
 
 
 def test_relative_links_pin_to_package_version(builder) -> None:
@@ -178,3 +240,6 @@ def test_npm_pack_ships_the_generated_readme(builder) -> None:
             assert packed is not None
             shipped = packed.read()
     assert shipped == (PACKAGE_ROOT / "README.md").read_bytes()
+    assert len(shipped) <= 56 * 1024
+    assert b"## Quick Install" in shipped
+    assert b"## ClawHub Downloads" in shipped

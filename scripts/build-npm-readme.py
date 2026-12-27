@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Build the npm package README from the repository README.
 
-npm cannot resolve repository-relative links, so the bundled
-`.pi/skills/planning-with-files/README.md` is the root `README.md` with every
-relative link pinned to the release named in that package's `package.json`:
+The npm overview uses the root README, linking to the long release history
+and reference instead of repeating them. Keep sponsor markup intact and pin
+relative links to the release named in the package's `package.json`:
 
     src="media/x.svg"  -> https://raw.githubusercontent.com/OthmanAdi/planning-with-files/vX.Y.Z/media/x.svg
     ![alt](media/x.png) -> https://raw.githubusercontent.com/OthmanAdi/planning-with-files/vX.Y.Z/media/x.png
@@ -11,7 +11,7 @@ relative link pinned to the release named in that package's `package.json`:
     [a](docs/a.md)     -> https://github.com/OthmanAdi/planning-with-files/blob/vX.Y.Z/docs/a.md
     [docs/](docs/)     -> https://github.com/OthmanAdi/planning-with-files/tree/vX.Y.Z/docs/
 
-Absolute URLs, in-page anchors and fenced code blocks are copied unchanged, so
+Absolute URLs, retained anchors and fenced code blocks are copied unchanged, so
 historical release links, benchmark citations and third-party URLs keep their
 targets. The output depends only on README.md and the package version, and
 running the script twice changes nothing.
@@ -41,6 +41,13 @@ BLOB = f"https://github.com/{REPO_SLUG}/blob/"
 TREE = f"https://github.com/{REPO_SLUG}/tree/"
 RAW = f"https://raw.githubusercontent.com/{REPO_SLUG}/"
 
+# Leave headroom under the registry's 64K metadata field even with CRLF.
+# This is a package budget, not an assumption about npmjs.com's renderer.
+MAX_BYTES = 56 * 1024
+GUIDE_START = "<!-- npm:full-guide:start -->"
+GUIDE_END = "<!-- npm:full-guide:end -->"
+GUIDE_ANCHORS = {"#commands", "#benchmark-results"}
+
 LINK_RE = re.compile(
     r'(?P<lead>!\[[^\]\n]*\]\(|\]\(|\b(?:src|href)=")(?P<url>[^)"\s]+)'
 )
@@ -67,20 +74,38 @@ def _pin(lead: str, url: str, tag: str) -> str:
 
 
 def render(source: str, version: str) -> str:
-    """Return the npm README for `source` pinned to release `version`."""
+    """Keep the overview, with links into the tagged full guide."""
     tag = f"v{version}"
     out: list[str] = []
     fence: str | None = None
+    compact = GUIDE_START in source
+    in_guide = False
+    seen_guide = False
+
+    def pin(match: re.Match[str]) -> str:
+        lead, url = match.group("lead"), match.group("url")
+        if compact and url in GUIDE_ANCHORS:
+            url = "README.md" + url
+        return lead + _pin(lead, url, tag)
+
     for line in source.splitlines(keepends=True):
         match = FENCE_RE.match(line)
         if fence is None:
+            marker = line.rstrip("\r\n")
+            if marker == GUIDE_START:
+                if seen_guide:
+                    raise ValueError("duplicate npm full-guide marker")
+                in_guide = seen_guide = True
+                continue
+            if marker == GUIDE_END:
+                if not in_guide:
+                    raise ValueError("unexpected npm full-guide end")
+                in_guide = False
+                continue
             if match:
                 fence = match.group(1)
-            else:
-                line = LINK_RE.sub(
-                    lambda m: m.group("lead") + _pin(m.group("lead"), m.group("url"), tag),
-                    line,
-                )
+            elif not in_guide:
+                line = LINK_RE.sub(pin, line)
         elif (
             match
             and match.group(1)[0] == fence[0]
@@ -88,8 +113,21 @@ def render(source: str, version: str) -> str:
             and not line[match.end():].strip(" \t\r\n")
         ):
             fence = None
-        out.append(line)
-    return "".join(out)
+        if not in_guide:
+            out.append(line)
+    if in_guide:
+        raise ValueError("missing npm full-guide end")
+    result = "".join(out)
+    sponsor = '<a name="sponsor"></a>'
+    if sponsor in source:
+        start = source.index(sponsor)
+        end = source.find("</table>", start)
+        if end < 0 or source[start:end + len("</table>")] not in result:
+            raise ValueError("npm README must retain the entire sponsor table unchanged")
+    size = len(result.encode("utf-8"))
+    if size > MAX_BYTES:
+        raise ValueError(f"npm README is {size} bytes, above the {MAX_BYTES}-byte budget")
+    return result
 
 
 def stale_report(current: str, expected: str, version: str) -> list[str]:
@@ -138,7 +176,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     version = package_version(PACKAGE_JSON)
-    expected = render(_read(SOURCE), version)
+    try:
+        expected = render(_read(SOURCE), version)
+    except ValueError as exc:
+        print(f"Cannot build npm README: {exc}", file=sys.stderr)
+        return 1
     current = _read(TARGET) if TARGET.exists() else ""
     rel = TARGET.relative_to(REPO_ROOT).as_posix()
 

@@ -241,6 +241,10 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 ## Quick Install
 
+For the **Pi extension**, run `pi install npm:planning-with-files`. Use `/plan-status` to review the selected plan. Hooks stay passive until you approve it with `/plan-execute`. See the [Pi setup guide](docs/pi-agent.md).
+
+For the **standalone skill**, run
+
 ```bash
 npx skills add OthmanAdi/planning-with-files --skill planning-with-files -g
 ```
@@ -501,6 +505,9 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 </details>
 
+[Release history](CHANGELOG.md) · [Full guide](README.md#full-reference) · [Commands](README.md#commands) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+
+<!-- npm:full-guide:start -->
 <a id="releases"></a>
 
 <details>
@@ -1076,6 +1083,8 @@ MIT License — feel free to use, modify, and distribute.
 **Author:** [Ahmad Othman Ammar Adi](https://github.com/OthmanAdi)
 
 </details>
+
+<!-- npm:full-guide:end -->
 
 ## Star History
 
