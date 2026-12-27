@@ -345,8 +345,8 @@ export function readPlanStatus(cwd: string, session?: { id?: string }): PlanStat
 	try {
 		planBytes = readRegularFile(paths.planPath);
 		if (paths.progressPath && entryInfo(paths.progressPath)) {
-			const progressLines = readRegularFile(paths.progressPath).toString("utf-8").split("\n");
-			progressTail20 = progressLines.slice(-20).join("\n");
+			const progressLines = readRegularFile(paths.progressPath).toString("utf-8").split(/(?<=\n)/);
+			progressTail20 = progressLines.slice(-20).join("");
 		}
 	} catch {
 		return { ...empty(), selectionError: "unsafe-plan", attestationPath };
