@@ -40,8 +40,13 @@
 
 set -u
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-RESOLVER="${SCRIPT_DIR}/resolve-plan-dir.sh"
+# Restrict utility lookup even when invoked directly with a custom PATH.
+PATH=/usr/bin:/bin
+export PATH
+RESOLVER=""
+if [ ! -L "$0" ] && SCRIPT_DIR="$(CDPATH= cd -P -- "$(command -p dirname "$0")" && pwd -P)"; then
+    RESOLVER="${SCRIPT_DIR}/resolve-plan-dir.sh"
+fi
 ARG_DIR="${1:-}"
 
 # Loud degradation: when the counts below are NOT computable — the caller
@@ -65,7 +70,7 @@ if [ -n "${ARG_DIR}" ]; then
     # argument exists to prevent). If the named dir is gone, say so.
     [ -d "${ARG_DIR}" ] || emit_unavailable "plan dir argument does not exist"
     PLAN_DIR="${ARG_DIR}"
-elif [ -f "${RESOLVER}" ]; then
+elif [ -f "${RESOLVER}" ] && [ ! -L "${RESOLVER}" ]; then
     # Refuse linked selectors before the resolver can read through them.
     case "${PWF_PLAN_ROOT:-}" in
         \\\\*|//*) emit_unavailable "invalid project root" ;;
@@ -75,7 +80,7 @@ elif [ -f "${RESOLVER}" ]; then
     if [ -z "${PLAN_ID:-}" ] && [ -L "$root/.planning/.active_plan" ]; then
         emit_unavailable "linked plan selector"
     fi
-    PLAN_DIR="$(sh "${RESOLVER}" --include-pinned-root 2>/dev/null)" || emit_unavailable "plan resolution failed"
+    PLAN_DIR="$(command -p sh "${RESOLVER}" --include-pinned-root 2>/dev/null)" || emit_unavailable "plan resolution failed"
     if [ -z "${PLAN_DIR}" ] || [ ! -d "${PLAN_DIR}" ]; then
         # Explicit selectors are bindings, not hints (issue #237). A rejected
         # PLAN_ID or PWF_PLAN_ROOT must not fall back to the cwd: this summary
@@ -87,7 +92,7 @@ elif [ -f "${RESOLVER}" ]; then
             emit_unavailable "explicit PLAN_ID or PWF_PLAN_ROOT did not resolve"
         fi
         if [ -e "$root/.planning/.active_plan" ] ||
-           [ "$(sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
+           [ "$(command -p sh "${RESOLVER}" --check-ambiguity 2>/dev/null)" = "PWF_PLAN_AMBIGUOUS_V1" ]; then
             emit_unavailable "unresolved plan selection"
         fi
         PLAN_DIR="."
@@ -101,7 +106,7 @@ PLAN_FILE="${PLAN_DIR}/task_plan.md"
 [ ! -L "$PLAN_FILE" ] && [ -f "$PLAN_FILE" ] || emit_unavailable "missing or linked plan file"
 
 # Count native statuses inside real phases, excluding fenced examples (#377).
-PLAN_COUNTS=$(LC_ALL=C awk '
+PLAN_COUNTS=$(LC_ALL=C command -p awk '
         function finish_phase() {
             if (in_phase) {
                 if (status_count != 1) invalid = 1
@@ -250,7 +255,7 @@ set --
 for f in "${PLAN_DIR}"/ledger-*.jsonl; do
     [ ! -L "$f" ] || emit_unavailable "linked ledger"
     [ -f "${f}" ] || continue
-    stats=$(awk '
+    stats=$(command -p awk '
         /"tick"/ { ticks++ }
         { last = $0 }
         END {

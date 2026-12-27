@@ -79,7 +79,10 @@ import subprocess
 import sys
 import tempfile
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+# Resolve the installation once, before consulting a project or a hook event.
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+LEDGER_HELPER = os.path.join(SCRIPT_DIR, "ledger-summary.sh")
+GOAL_HELPER = os.path.join(SCRIPT_DIR, "verify-plan.py")
 
 REPARSE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 NO_FOLLOW = getattr(os, "O_NOFOLLOW", 0)
@@ -93,6 +96,8 @@ LEDGER_LIMIT = 262144
 PLAN_VIEW_LIMIT = 65536
 PROGRESS_VIEW_LIMIT = 32768
 GOAL_VIEW_LIMIT = 8192
+HELPER_LIMIT = 512 * 1024
+LEDGER_SUMMARY_LIMIT = 2048  # At most 32 numbered workers with fixed event names.
 
 NUDGE = (
     "[planning-with-files] Update progress.md with what you just did. "
@@ -232,15 +237,40 @@ def ledger_shell(env):
     roots = [os.getcwd(), env.get("PWF_PLAN_ROOT")]
     for directory in env.get("PATH", "").split(os.pathsep):
         directory = directory.strip('"')
-        if not os.path.isabs(directory) or not os.path.splitdrive(directory)[0]:
+        if (not os.path.isabs(directory) or not os.path.splitdrive(directory)[0]
+                or norm_slashes(directory).startswith("//")):
             continue
         path = os.path.realpath(os.path.join(directory, "sh.exe"))
-        if os.path.isfile(path) and not any(
+        if not norm_slashes(path).startswith("//") and os.path.isfile(path) and not any(
             root and within_root(os.path.normcase(path), os.path.normcase(root))
             for root in roots
         ):
             return path
     return ""
+
+
+def ledger_environment(shell):
+    """Only the fixed summary utilities need a search path. Do not pass host secrets."""
+    env = {"LC_ALL": "C", "PATH": "/usr/bin:/bin"}
+    if os.name == "nt":
+        # Git for Windows may need its own bin directory at startup.
+        # ledger-summary.sh then selects the system POSIX utilities.
+        env["PATH"] = os.path.dirname(shell)
+        if "SYSTEMROOT" in os.environ:
+            env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    return env
+
+
+def helper_identity(path):
+    """Trust installed siblings only. A link or replacement is not a helper."""
+    if path not in (LEDGER_HELPER, GOAL_HELPER) or os.path.realpath(path) != path:
+        raise OSError("unexpected helper location")
+    info = os.lstat(path)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & REPARSE
+            or not 0 < info.st_size <= HELPER_LIMIT):
+        raise OSError("unsafe installed helper")
+    return (_identity(info), info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
 def mtime_seconds(path):
@@ -1407,10 +1437,9 @@ class Injector(object):
 
         progress = None
         ledger_dir = None
-        lsum_sh = SCRIPT_DIR + "/ledger-summary.sh"
         use_ledger = mode in ("autonomous", "gated")
         if use_ledger:
-            if is_file(lsum_sh) and not is_link(lsum_sh):
+            if is_file(LEDGER_HELPER) and not is_link(LEDGER_HELPER):
                 ledger_dir = self.prepare_ledger_snapshot(plan, resolved, root_for_containment)
                 if ledger_dir is None:
                     raise Bail()
@@ -1465,7 +1494,7 @@ class Injector(object):
             self.echo("")
 
             if use_ledger:
-                raw = self.ledger_summary(lsum_sh, ledger_dir)[: PROGRESS_VIEW_LIMIT + 1]
+                raw = self.ledger_summary(ledger_dir)
                 view, truncated = self.bounded(raw, PROGRESS_VIEW_LIMIT, False)
                 self.frame("progress", view, truncated)
             else:
@@ -1556,7 +1585,7 @@ class Injector(object):
             if not ok:
                 self.remove_tree(ledger_dir)
 
-    def ledger_summary(self, lsum_sh, ledger_dir):
+    def ledger_summary(self, ledger_dir):
         """Keep the plan available if the optional summary is unavailable."""
         unavailable = b"Ledger summary unavailable. Inspect the selected task manually.\n"
         if ledger_dir is None:
@@ -1566,16 +1595,30 @@ class Injector(object):
         if not sh:
             return unavailable
         try:
-            result = subprocess.run(
-                [sh, lsum_sh, ledger_dir], stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
-                timeout=15, cwd=ledger_dir,
-            )
+            # Keep the installed AWK parser authoritative. Never run a helper
+            # from the task or expose its output directly to the host.
+            identity = helper_identity(LEDGER_HELPER)
+            with tempfile.TemporaryFile(dir=ledger_dir) as output:
+                result = subprocess.run(
+                    [sh, LEDGER_HELPER, ledger_dir], stdin=subprocess.DEVNULL,
+                    stdout=output, stderr=subprocess.DEVNULL, check=False,
+                    shell=False, timeout=15, cwd=ledger_dir, env=ledger_environment(sh),
+                )
+                if result.returncode or identity != helper_identity(LEDGER_HELPER):
+                    return unavailable
+                output.seek(0)
+                summary = output.read(LEDGER_SUMMARY_LIMIT + 1)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return unavailable
-        if result.returncode or not result.stdout.strip():
+        if len(summary) > LEDGER_SUMMARY_LIMIT or not re.fullmatch(
+            br"=== RUN LEDGER ===\nentries: [0-9]+\n"
+            br"phases: (?:[0-9]+/[0-9]+ complete|unavailable \(plan format or read error\))\n"
+            br"in_progress: (?:[0-9]+|none)\n"
+            br"(?:agent [0-9]+: (?:progress|phase_complete|error|gate_block|attest|note|none)\n){0,32}"
+            br"==================\n", summary,
+        ):
             return unavailable
-        return result.stdout
+        return summary
 
     @staticmethod
     def remove_tree(path):
@@ -1596,6 +1639,32 @@ class Injector(object):
             pass
 
 
+def installed_goal_reader():
+    """Load the verifier from a stable, bounded source snapshot, never a .pyc."""
+    import importlib.abc
+    import importlib.util
+
+    before = helper_identity(GOAL_HELPER)
+    source = safe_snapshot(GOAL_HELPER, SCRIPT_DIR, HELPER_LIMIT)
+    if not source or before != helper_identity(GOAL_HELPER):
+        raise OSError("could not read installed verifier")
+
+    class VerifierSource(importlib.abc.SourceLoader):
+        def get_filename(self, fullname):
+            return GOAL_HELPER
+
+        def get_data(self, path):
+            if path != GOAL_HELPER:
+                raise OSError("unexpected source path")
+            return source
+
+    loader = VerifierSource()
+    spec = importlib.util.spec_from_loader("_pwf_installed_verifier", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module.goal_brief
+
+
 def goal_context(folder, plan_sha256):
     """Render the complete tracked goal or omit it. Never replay a check or history.
 
@@ -1603,18 +1672,14 @@ def goal_context(folder, plan_sha256):
     verifier independently enforces the explicit selector, receipt binding
     and attestation. Never combine a changed plan with the host's preview.
     """
-    import runpy
-
     try:
         # Only the verifier shipped alongside this injector can supply code.
         # A partial or older install must leave the existing preview intact.
-        helper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "verify-plan.py")
-        for path in (os.path.join(folder, ".pwf-verification.json"), helper):
-            info = os.lstat(path)
-            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                    or getattr(info, "st_file_attributes", 0) & REPARSE):
-                return b""
-        brief = runpy.run_path(helper)["goal_brief"]
+        info = os.lstat(os.path.join(folder, ".pwf-verification.json"))
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or getattr(info, "st_file_attributes", 0) & REPARSE):
+            return b""
+        brief = installed_goal_reader()
         snapshot, record = brief(os.path.realpath(folder), include_warnings=True)
         warnings = record.pop("warnings")
         if snapshot != plan_sha256:
@@ -1625,7 +1690,7 @@ def goal_context(folder, plan_sha256):
         view = "".join(c if c.isprintable() else json.dumps(c)[1:-1] for c in raw).encode("utf-8")
         if len(view) > GOAL_VIEW_LIMIT:
             return b""
-    except (OSError, ValueError, TypeError, KeyError, ImportError, SyntaxError,
+    except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, SyntaxError,
             RecursionError, OverflowError):
         return b""
 

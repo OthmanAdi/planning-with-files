@@ -195,6 +195,19 @@ case "$0" in
     [A-Za-z]:\\*|\\\\*) norm_slashes "$0"; _pwf_self=$NORM_OUT ;;
     *) _pwf_self=$0 ;;
 esac
+# A linked entrypoint must use the installed helpers, never another program
+# next to the link. Older systems without either canonicalizer can still
+# supply the plan preview without the optional helpers.
+if [ -L "$_pwf_self" ]; then
+    _pwf_target="$(command -p realpath "$_pwf_self" 2>/dev/null ||
+        command -p readlink -f "$_pwf_self" 2>/dev/null)" || _pwf_target=""
+    if [ -f "$_pwf_target" ] && [ ! -L "$_pwf_target" ] && [ "$_pwf_self" -ef "$_pwf_target" ]; then
+        _pwf_self=$_pwf_target
+    else
+        _pwf_self=""
+    fi
+    unset _pwf_target
+fi
 case "$_pwf_self" in
     */*)
         _pwf_dir=${_pwf_self%/*}
@@ -203,11 +216,15 @@ case "$_pwf_self" in
             [A-Za-z]:) _pwf_dir="${_pwf_dir}/" ;;
         esac
         ;;
+    '') _pwf_dir="" ;;
     *) _pwf_dir=. ;;
 esac
 # An unresolvable install directory leaves SCRIPT_DIR empty so helpers are
 # skipped; never fall back to the project directory for executable helpers.
-SCRIPT_DIR="$(cd "$_pwf_dir" 2>/dev/null && pwd 2>/dev/null)" || SCRIPT_DIR=""
+SCRIPT_DIR=""
+if [ -n "$_pwf_dir" ]; then
+    SCRIPT_DIR="$(CDPATH= cd -P -- "$_pwf_dir" 2>/dev/null && pwd -P)" || SCRIPT_DIR=""
+fi
 unset _pwf_dir _pwf_self
 
 # Plan-id safe-identifier check. Pure-sh case patterns; semantics match the
@@ -416,7 +433,8 @@ fi
 # the bounded private view, never a second copy of the live plan.
 pretool_cache_action() {
     [ -n "${PWF_SESSION_ID:-}" ] && [ "${PWF_PRETOOL:-}" != "always" ] || return 0
-    [ -n "$PWF_PYTHON" ] && [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/inject-plan.py" ] || return 0
+    [ -n "$PWF_PYTHON" ] && [ -n "$SCRIPT_DIR" ] && [ -f "${SCRIPT_DIR}/inject-plan.py" ] &&
+        [ ! -L "${SCRIPT_DIR}/inject-plan.py" ] || return 0
     "$PWF_PYTHON" -I -B "${SCRIPT_DIR}/inject-plan.py" --pretool-cache "$@" 2>/dev/null || :
 }
 case "$CONTEXT" in
@@ -1415,6 +1433,37 @@ prepare_ledger_snapshot() {
     done
 }
 
+# The installed helper gets a private snapshot and the POSIX utilities only.
+# A failed or unexpected response must never inject raw fallback text.
+ledger_helper_identity() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    _info=$(command -p stat -c '%h:%s:%d:%i:%Y' "$1" 2>/dev/null ||
+            command -p stat -f '%l:%z:%d:%i:%m' "$1" 2>/dev/null) || return 1
+    case "$_info" in 1:*) ;; *) return 1 ;; esac
+    _bytes=${_info#*:}
+    _bytes=${_bytes%%:*}
+    [ "$_bytes" -gt 0 ] && [ "$_bytes" -le 524288 ] || return 1
+    printf '%s\n' "$_info"
+}
+
+read_ledger_summary() {
+    _identity=$(ledger_helper_identity "$LSUM_SH") || return 1
+    command -p env -i PATH=/usr/bin:/bin LC_ALL=C sh "$LSUM_SH" "$LEDGER_SNAPSHOT_DIR" \
+        </dev/null > "$RAW_PROGRESS" || return 1
+    [ "$_identity" = "$(ledger_helper_identity "$LSUM_SH")" ] || return 1
+    [ "$(command -p wc -c < "$RAW_PROGRESS")" -le 2048 ] || return 1
+    LC_ALL=C command -p awk '
+        NR == 1 { if ($0 != "=== RUN LEDGER ===") exit 1; next }
+        NR == 2 { if ($0 !~ /^entries: [0-9]+$/) exit 1; next }
+        NR == 3 { if ($0 !~ /^phases: [0-9]+\/[0-9]+ complete$/ &&
+                      $0 != "phases: unavailable (plan format or read error)") exit 1; next }
+        NR == 4 { if ($0 !~ /^in_progress: ([0-9]+|none)$/) exit 1; next }
+        $0 == "==================" { if (last) exit 1; last = NR; next }
+        !/^agent [0-9]+: (progress|phase_complete|error|gate_block|attest|note|none)$/ { exit 1 }
+        END { if (!last || NR != last || NR > 37) exit 1 }
+    ' < "$RAW_PROGRESS"
+}
+
 LSUM_SH=""
 [ -n "$SCRIPT_DIR" ] && LSUM_SH="${SCRIPT_DIR}/ledger-summary.sh"
 case "$MODE" in
@@ -1549,9 +1598,7 @@ case "$MODE" in
         RAW_PROGRESS=$(mktemp "$SNAP_ROOT/raw-progress.XXXXXX" 2>/dev/null) || exit 0
         PROGRESS_SEMANTIC_TRUNCATED=false
         # Never substitute raw worker notes when a structured summary is unavailable.
-        if [ -z "$LEDGER_SNAPSHOT_DIR" ] ||
-           ! command -p sh "$LSUM_SH" "$LEDGER_SNAPSHOT_DIR" </dev/null > "$RAW_PROGRESS" 2>/dev/null ||
-           [ ! -s "$RAW_PROGRESS" ]; then
+        if [ -z "$LEDGER_SNAPSHOT_DIR" ] || ! read_ledger_summary 2>/dev/null; then
             printf '%s\n' 'Ledger summary unavailable. Inspect the selected task manually.' > "$RAW_PROGRESS"
         fi
         bounded_view "$RAW_PROGRESS" 32768 "$PROGRESS_SNAPSHOT" "$PROGRESS_SEMANTIC_TRUNCATED" || exit 0
