@@ -809,6 +809,24 @@ describe("Pi extension runtime handlers", () => {
 });
 
 describe("Pi parity visible-view delivery", () => {
+	it.each([
+		["LF", "\n", "\n"],
+		["CRLF", "\r\n", "\r\n"],
+		["no final newline", "\n", ""],
+	])("includes the last 20 progress lines with %s", async (_, eol, ending) => {
+		const cwd = makeWorkspace();
+		const tail = "V8 FAILED" + eol + ("detail" + eol).repeat(18) + "V7 passed" + ending;
+		writeFileSync(join(cwd, ".planning", "demo", "progress.md"), "older entry" + eol + tail);
+		const pi = loadExtension();
+		const ctx = createContext(cwd);
+		await approvePlan(pi, ctx);
+
+		const result = await emit(pi, "before_agent_start", {}, ctx);
+
+		expect(result.message.content).toContain(tail);
+		expect(result.message.content).not.toContain("older entry");
+	});
+
 	it("warns when the progress preview omits a failed check", async () => {
 		const cwd = makeWorkspace();
 		writeFileSync(join(cwd, ".planning", "demo", "progress.md"), "V8 FAILED\n" + "detail\n".repeat(20) + "V7 passed\n");
