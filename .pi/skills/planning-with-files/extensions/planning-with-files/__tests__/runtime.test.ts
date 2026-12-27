@@ -748,6 +748,32 @@ describe("Pi extension runtime handlers", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it.each([false, true])("named clear preserves the root digest (local marker present: %s)", async (local) => {
+		const cwd = makeWorkspace();
+		const pi = loadExtension();
+		const ctx = createContext(cwd);
+		const home = mkdtempSync(join(tmpdir(), "pwf-pi-clear-home-"));
+		tempRoots.push(home);
+		process.env.HOME = home;
+		process.env.PLAN_ID = "demo";
+		const root = join(cwd, ".plan-attestation");
+		const named = join(cwd, ".planning", "demo", ".attestation");
+		const digest = sha256(incompletePlan());
+		writeFileSync(root, digest);
+		if (local) writeFileSync(named, sha256(completePlan()));
+
+		await runCommand(pi, "plan-attest", "--clear", ctx);
+		expect(existsSync(named)).toBe(false);
+		expect(readFileSync(root, "utf-8")).toBe(digest);
+		const [message, level] = ctx.ui.notify.mock.calls.at(-1)!;
+		expect(level).toBe("info");
+		expect(message).toContain(local ? "Cleared this named plan" : "No named attestation to clear");
+		expect(message).toContain("root .plan-attestation still applies");
+		expect(message).toContain("/plan-attest --show");
+		await runCommand(pi, "plan-attest", "--show", ctx);
+		expect(ctx.ui.notify).toHaveBeenLastCalledWith(expect.stringContaining(digest), "info");
+	}, 30_000);
+
 	it("does not display linked attestation contents or redirect an attestation to a different plan", async () => {
 		const cwd = makeWorkspace();
 		const pi = loadExtension();

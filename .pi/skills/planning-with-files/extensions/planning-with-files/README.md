@@ -46,7 +46,8 @@ The interpreter must be outside the selected project. The helper receives
 only the plan selection and the runtime settings it needs.
 The extension tries another interpreter only if the previous one was missing.
 After a failure or timeout, check the digest with `/plan-attest --show`.
-That check stays in process.
+That check stays in process. Clearing a named plan affects only its own
+`.attestation`. Pi still checks the root `.plan-attestation` when present.
 
 ## Modes
 

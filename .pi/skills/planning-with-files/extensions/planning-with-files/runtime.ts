@@ -262,6 +262,12 @@ function runAttestScript(status: PlanStatus, flag: "" | "--clear"): ExecResult {
 			if (code === "ETIMEDOUT") return failed("timed out");
 			if (result.error || result.signal || result.status === null) return failed("failed");
 			if (result.status !== 0) return failed(`exited with status ${result.status}`);
+			if (flag === "--clear" && status.scope === "scoped") {
+				const outcome = status.attestationPath === status.attestationCandidates[0]
+					? "Cleared this named plan's .attestation."
+					: "No named attestation to clear.";
+				return { ok: true, message: `${outcome} Any root .plan-attestation still applies. Check /plan-attest --show.` };
+			}
 			return { ok: true, message: flag ? "Plan attestation clear completed." : "Plan attestation updated." };
 		} catch {
 			return failed("failed");

@@ -75,6 +75,11 @@ or fork, check the selected path and approve it again before restarting a loop.
 | `/plan-goal <text>` | Add a goal to automatic follow-ups for this plan. Use `default` for the standard completion condition or `clear` to remove the goal. |
 | `/plan-loop [interval] [prompt]` | Start or replace the session's periodic follow-up. Use `/plan-loop stop` to cancel it. |
 
+For a named plan, `/plan-attest --clear` removes only its own `.attestation`.
+If the project has a root `.plan-attestation`, Pi still checks that digest
+when the named marker is absent. Use `/plan-attest --show` to see which
+digest applies.
+
 If an attestation write or clear fails, inspect the selected plan with
 `/plan-status` and its digest with `/plan-attest --show` before retrying.
 Pi looks for an interpreter outside the selected project, using absolute
