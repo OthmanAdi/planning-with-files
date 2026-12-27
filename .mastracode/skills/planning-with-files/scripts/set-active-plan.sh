@@ -6,6 +6,8 @@
 #        set-active-plan.sh --archive <id> [--yes] | --restore <id> [--yes]
 # Operates on the current project; listing never binds a host or injects data.
 # Archive and restore preview without --yes, never copy, and never delete.
+# Applied moves exit 2 when the rename succeeded but verification or
+# pointer cleanup needs inspection. Do not retry those moves blindly.
 set -eu
 PLAN_ROOT="${PWD}/.planning"
 ACTIVE_FILE="${PLAN_ROOT}/.active_plan"
@@ -411,7 +413,7 @@ is_real_plan_dir() {
         is_within_root "$1/task_plan.md"
 }
 
-device_of() { stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null; }
+directory_id() { stat -c '%d:%i' "$1" 2>/dev/null || stat -f '%d:%i' "$1" 2>/dev/null; }
 
 # A plan ID must match its directory entry exactly. A case-insensitive
 # filesystem finds alpha for ALPHA and Win32 drops a trailing dot, which
@@ -427,14 +429,36 @@ has_exact_entry() {
 # same string: the resolver would select alpha for ALPHA or alpha. there.
 names_source() { slug_is_valid "$1" && [ "${PLAN_ROOT}/$1" -ef "$2" ]; }
 
-# The pointer read the way the resolver reads it: BOM stripped, all
-# whitespace removed, then a valid slug that names the source directory.
-pointer_names_source() {
+# The pointer read the way the resolver reads it: BOM stripped and
+# whitespace removed. Keep the spelling that named the source before moving.
+pointer_slug() {
     ! pointer_is_unsafe && [ -f "${ACTIVE_FILE}" ] && can_open "${ACTIVE_FILE}" || return 1
-    _pn_id="$(tr -d '[:space:]' < "${ACTIVE_FILE}")"
+    _pn_id="$(tr -d '[:space:]' < "${ACTIVE_FILE}")" || return 1
     _pn_bom="$(printf '\357\273\277')"
     case "${_pn_id}" in "${_pn_bom}"*) _pn_id="${_pn_id#"${_pn_bom}"}" ;; esac
-    names_source "${_pn_id}" "$1"
+    printf '%s' "${_pn_id}"
+}
+
+# Serialize cooperating moves and pointer updates, including named init.
+# Never reclaim a lock solely because a writer appears to have stopped.
+release_pointer_lock() {
+    if [ -f "$pointer_lock" ] && [ ! -L "$pointer_lock" ] &&
+        IFS= read -r _lock_owner < "$pointer_lock" && [ "$_lock_owner" = "selector-$$" ]; then
+        rm -f -- "$pointer_lock" || printf 'Warning: inspect %s\n' "$pointer_lock" >&2
+    fi
+}
+
+lock_pointer() {
+    pointer_lock="$PLAN_ROOT/.active_plan.lock"
+    _attempts=0
+    until [ ! -e "$pointer_lock" ] && [ ! -L "$pointer_lock" ] &&
+        (umask 077; set -C; printf '%s\n' "selector-$$" > "$pointer_lock") 2>/dev/null; do
+        _attempts=$((_attempts + 1))
+        [ "$_attempts" -lt 40 ] || fail 'Cannot claim .planning/.active_plan.lock. Check for an active writer before recovering a stale lock.'
+        sleep 0.05
+    done
+    trap release_pointer_lock EXIT
+    trap 'exit 1' HUP INT TERM
 }
 
 # Archived plans with the listing filters, counted with builtins only.
@@ -478,13 +502,14 @@ list_archived() {
     fi
 }
 
-# Every check runs before anything is touched; a failure changes nothing.
+# Check the source, destination and pins under the writer lock for applied moves.
 # $1 archive|restore, $2 plan id, $3 1 to apply (otherwise preview).
 move_plan() {
     _mp_op="$1"; _mp_id="$2"; _mp_apply="$3"
     slug_is_valid "${_mp_id}" || fail 'invalid plan ID. Use a named directory under .planning.'
     [ -d "${PLAN_ROOT}" ] || fail "planning directory not found: ${PLAN_ROOT}"
     is_real_dir "${PLAN_ROOT}" || fail 'planning directory is outside the project, is a link, or cannot be verified.'
+    if [ "$_mp_apply" = 1 ]; then lock_pointer; fi
     if [ "${_mp_op}" = archive ]; then
         _mp_src="${PLAN_ROOT}/${_mp_id}"; _mp_parent="${ARCHIVE_ROOT}"
         is_real_plan_dir "${_mp_src}" && has_exact_entry "${PLAN_ROOT}" "${_mp_id}" ||
@@ -506,13 +531,13 @@ move_plan() {
     fi
     # One rename only: never a copy across filesystems, never a partial tree.
     _mp_dev_parent="${_mp_parent}"; [ -d "${_mp_parent}" ] || _mp_dev_parent="${PLAN_ROOT}"
-    _mp_dev_src="$(device_of "${_mp_src}")" || _mp_dev_src=''
-    _mp_dev_dest="$(device_of "${_mp_dev_parent}")" || _mp_dev_dest=''
-    [ -n "${_mp_dev_src}" ] && [ "${_mp_dev_src}" = "${_mp_dev_dest}" ] ||
+    _mp_identity="$(directory_id "$_mp_src")" || _mp_identity=''
+    _mp_parent_identity="$(directory_id "$_mp_dev_parent")" || _mp_parent_identity=''
+    [ -n "$_mp_identity" ] && [ "${_mp_identity%%:*}" = "${_mp_parent_identity%%:*}" ] ||
         fail "${_mp_src} and ${_mp_dev_parent} are not on the same filesystem; a plan is only renamed, never copied."
-    # Decided before the move: afterwards the source no longer exists.
+    # Resolve aliases before the move and re-read the pointer afterwards.
     _mp_names_pointer=0
-    if [ "${_mp_op}" = archive ] && pointer_names_source "${_mp_src}"; then
+    if [ "${_mp_op}" = archive ] && _mp_pointer="$(pointer_slug)" && names_source "$_mp_pointer" "${_mp_src}"; then
         _mp_names_pointer=1
     fi
     if [ "${_mp_apply}" != 1 ]; then
@@ -532,32 +557,56 @@ move_plan() {
         printf '%s\n' 'Run again with --yes to apply.'
         return 0
     fi
-    _mp_made_archive=0
+    _mp_made_archive=''
     if [ "${_mp_op}" = archive ] && [ ! -d "${ARCHIVE_ROOT}" ]; then
         mkdir -- "${ARCHIVE_ROOT}" 2>/dev/null || fail "could not create ${ARCHIVE_ROOT}"
-        _mp_made_archive=1
         is_real_dir "${ARCHIVE_ROOT}" || fail "archive directory cannot be verified after creation: ${ARCHIVE_ROOT}"
+        _mp_made_archive="$(directory_id "$ARCHIVE_ROOT")" || fail "cannot identify new archive directory"
     fi
-    if ! mv -- "${_mp_src}" "${_mp_dest}"; then
-        # A failed call leaves no .archive it created: rmdir removes only an
-        # empty directory, so anything with content is never touched.
-        [ "${_mp_made_archive}" -eq 0 ] || rmdir -- "${ARCHIVE_ROOT}" 2>/dev/null || :
+    # Name the parent explicitly. A concurrent destination will not turn
+    # into another parent, and -n will not replace it even if it is empty.
+    # A skipped mv -n may exit 0. Check the original directory identity.
+    if ! mv -n -- "$_mp_src" "$_mp_parent/" ||
+        [ "$(directory_id "$_mp_src" || :)" = "$_mp_identity" ]; then
+        # Leave a replaced or nonempty archive alone.
+        if [ -n "$_mp_made_archive" ] && [ "$(directory_id "$ARCHIVE_ROOT" || :)" = "$_mp_made_archive" ]; then
+            rmdir -- "$ARCHIVE_ROOT" 2>/dev/null || :
+        fi
         fail "could not move ${_mp_src} to ${_mp_dest}"
     fi
-    if [ -e "${_mp_src}" ] || [ ! -f "${_mp_dest}/task_plan.md" ]; then
-        # mv descends into a directory another process created meanwhile.
-        [ ! -f "${_mp_dest}/${_mp_id}/task_plan.md" ] ||
-            fail "${_mp_dest} appeared concurrently and the plan now sits at ${_mp_dest}/${_mp_id}; move it by hand."
-        fail "move did not complete as expected; inspect ${_mp_src} and ${_mp_dest}."
+    # The rename committed. Do not undo it or report an ordinary refusal.
+    _mp_issue='' _mp_pointer_state='unchanged'
+    if [ -e "$_mp_src" ] || [ -L "$_mp_src" ]; then
+        _mp_issue='the source still exists'
+    else
+        if ! is_real_plan_dir "$_mp_dest" ||
+            [ "$(directory_id "$_mp_dest" || :)" != "$_mp_identity" ]; then
+            _mp_issue='could not verify the destination'
+        fi
+        if [ "$_mp_names_pointer" = 1 ]; then
+            if ! _mp_current="$(pointer_slug)"; then
+                _mp_pointer_state='could not verify'
+                _mp_issue="${_mp_issue:-inspection required}"
+            elif [ "$_mp_current" = "$_mp_pointer" ]; then
+                if rm -f -- "$ACTIVE_FILE"; then _mp_pointer_state='cleared'
+                else
+                    _mp_pointer_state='could not clear'
+                    _mp_issue="${_mp_issue:-inspection required}"
+                fi
+            else
+                _mp_pointer_state='new selection kept'
+            fi
+        fi
+    fi
+    if [ -n "$_mp_issue" ]; then
+        printf 'Partial success: %s rename succeeded, but %s. .active_plan: %s. Inspect both paths before retrying.\n  from: %s\n  to:   %s\n' \
+            "$_mp_op" "$_mp_issue" "$_mp_pointer_state" "$_mp_src" "$_mp_dest" >&2
+        exit 2
     fi
     if [ "${_mp_op}" = archive ]; then
         printf '%s\n' "Archived plan: ${_mp_id}" "  to: ${_mp_dest}"
-        if [ "${_mp_names_pointer}" -eq 1 ]; then
-            if rm -f -- "${ACTIVE_FILE}"; then
-                printf '%s\n' '  Cleared the shared default (.active_plan), which named this plan.'
-            else
-                printf '%s\n' "Warning: could not remove ${ACTIVE_FILE}; it still names the archived plan." >&2
-            fi
+        if [ "$_mp_pointer_state" = cleared ]; then
+            printf '%s\n' '  Cleared the shared default (.active_plan), which named this plan.'
         fi
         printf '%s\n' "Restore with: set-active-plan.sh --restore ${_mp_id}"
     else
@@ -857,6 +906,8 @@ if ! is_within_root "${PLAN_ROOT}" || ! is_within_root "${PLAN_DIR}"; then
     printf '%s\n' 'Error: plan directory is outside the project or cannot be verified.' >&2
     exit 1
 fi
+lock_pointer
+is_real_dir "$PLAN_DIR" || fail 'plan directory changed during selection.'
 if pointer_is_unsafe; then
     printf '%s\n' 'Error: active plan pointer is not a safe file inside the project.' >&2
     exit 1
@@ -867,7 +918,7 @@ temp_file="$(mktemp "${PLAN_ROOT}/.active_plan.XXXXXX")" || {
     printf '%s\n' 'Error: could not create the active plan pointer.' >&2
     exit 1
 }
-trap 'rm -f "${temp_file}"' EXIT
+trap 'rm -f "${temp_file}"; release_pointer_lock' EXIT
 trap 'exit 1' HUP INT TERM
 printf '%s\n' "${PLAN_ID}" > "${temp_file}"
 # mktemp creates the file 0600; the shared pointer must stay readable by
@@ -878,6 +929,6 @@ if ! mv -f "${temp_file}" "${ACTIVE_FILE}"; then
     printf '%s\n' 'Error: could not replace the active plan pointer.' >&2
     exit 1
 fi
-trap - EXIT HUP INT TERM
+trap release_pointer_lock EXIT
 printf '%s\n' "Active plan set to: ${PLAN_ID}" "Path: ${PLAN_DIR}" '' \
     'To pin this terminal session only:' "  export PLAN_ID=${PLAN_ID}"

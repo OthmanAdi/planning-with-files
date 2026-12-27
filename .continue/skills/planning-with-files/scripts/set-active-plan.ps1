@@ -15,6 +15,7 @@
 # The double-dash spellings (--archive, --restore, --yes, --archived) bind to
 # the same parameters. Archive and restore preview without -Yes, never copy,
 # and never delete (#355).
+# Exit 2 means a rename succeeded but the result needs inspection.
 
 param(
     [Parameter(Position = 0)]
@@ -451,16 +452,29 @@ function Test-NamesSource {
     } catch { return $false }
 }
 
-# The pointer read the way the resolver reads it: BOM stripped, all
-# whitespace removed, then a valid slug that names the source directory.
-function Test-PointerNamesSource {
-    param([string]$Source)
+# Read the pointer as the resolver does and keep its spelling across a move.
+function Get-PointerSlug {
     $pointerItem = Get-Item -LiteralPath $ActiveFile -Force -ErrorAction SilentlyContinue
     if (-not $pointerItem -or $pointerItem.PSIsContainer -or
-        ([string]$pointerItem.LinkType) -in @('SymbolicLink', 'Junction') -or -not (Test-WithinRoot $ActiveFile)) { return $false }
+        ([string]$pointerItem.LinkType) -in @('SymbolicLink', 'Junction') -or -not (Test-WithinRoot $ActiveFile)) { return $null }
     # Operators only: Get-Content -Raw yields $null for a zero-byte pointer.
-    try { $content = Get-Content -LiteralPath $ActiveFile -Raw -Encoding UTF8 -ErrorAction Stop } catch { return $false }
-    return Test-NamesSource -Slug ("$content" -replace ('^' + [char]0xFEFF + '|\s'), '') -Source $Source
+    try { $content = Get-Content -LiteralPath $ActiveFile -Raw -Encoding UTF8 -ErrorAction Stop } catch { return $null }
+    return "$content" -replace ('^' + [char]0xFEFF + '|\s'), ''
+}
+
+# Moves and selectors on both shells share one exclusive creation claim.
+# DeleteOnClose removes only our claim. Never steal an existing lock.
+function Enter-PointerLock {
+    $lockPath = Join-Path $PlanRoot '.active_plan.lock'
+    for ($i = 0; $i -lt 40; $i++) {
+        try {
+            return [IO.FileStream]::new($lockPath, [IO.FileMode]::CreateNew,
+                [IO.FileAccess]::Write, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+        } catch [IO.IOException] {
+            Start-Sleep -Milliseconds 50
+        }
+    }
+    throw 'Error: Cannot claim .planning/.active_plan.lock. Check for an active writer before recovering a stale lock.'
 }
 
 # Archived plans with the listing filters; no entry is canonicalized.
@@ -661,9 +675,8 @@ function Show-ArchivedList {
 # Archive and restore (#355): a finished plan moves to .planning\.archive\<id>
 # with one rename and comes back the same way. Dot-prefixed names are never
 # plans on any route, so an archived plan is invisible to every resolver and
-# the remaining named plans select automatically again. Every check runs
-# before anything is touched; a failure throws its "Error: ..." line and
-# changes nothing. The single caller reports it and exits 1.
+# the remaining named plans select automatically again. Refuse invalid inputs
+# before renaming. After the rename, any uncertainty is a partial success.
 function Invoke-PlanMove {
     param([string]$Operation, [string]$Id, [switch]$Apply)
     $archive = $Operation -eq 'archive'
@@ -689,8 +702,9 @@ function Invoke-PlanMove {
         $remedy = 'restore'; if (-not $archive) { $remedy = 'archive' }
         throw "Error: $destination already exists; $remedy or rename it first."
     }
-    # Decided before the move: afterwards the source no longer exists.
-    $namesPointer = $archive -and (Test-PointerNamesSource $source)
+    # Resolve aliases before the move and re-read the pointer afterwards.
+    $pointerBefore = if ($archive) { Get-PointerSlug }
+    $namesPointer = $archive -and (Test-NamesSource -Slug $pointerBefore -Source $source)
     if (-not $Apply) {
         $planFile = Join-Path $source 'task_plan.md'
         try { $phases = Get-PhaseStatus -PlanFile $planFile -AsObject } catch { throw "Error: cannot read $planFile" }
@@ -711,32 +725,86 @@ function Invoke-PlanMove {
         Write-Output "Run again with -Yes to apply."
         return
     }
-    $madeArchive = $false
+    $archiveMarker = $null
     if ($archive -and -not (Test-Path -LiteralPath $ArchiveRoot -PathType Container)) {
-        try { [IO.Directory]::CreateDirectory($ArchiveRoot) | Out-Null } catch { throw "Error: could not create $ArchiveRoot" }
-        $madeArchive = $true
+        # CreateDirectory alone also succeeds for an existing directory.
+        # Publish a private directory by rename, so cleanup never claims an
+        # archive created by another writer between inspection and creation.
+        $token = [guid]::NewGuid().ToString('N')
+        $staging = Join-Path $PlanRoot ('.archive.' + $token)
+        $ownerName = '.owner.' + $token
+        $stagedMarker = Join-Path $staging $ownerName
+        $archiveMarker = Join-Path $ArchiveRoot $ownerName
+        try {
+            [IO.Directory]::CreateDirectory($stagedMarker) | Out-Null
+            [IO.Directory]::Move($staging, $ArchiveRoot)
+        } catch {
+            try {
+                [IO.Directory]::Delete($stagedMarker, $false)
+                [IO.Directory]::Delete($staging, $false)
+            } catch { }
+            throw "Error: could not create $ArchiveRoot"
+        }
         if (-not (Test-RealDirectory $ArchiveRoot)) { throw "Error: archive directory cannot be verified after creation: $ArchiveRoot" }
     }
     # One rename only: Directory.Move never copies across volumes and never
     # overwrites, so a concurrent destination fails instead of nesting.
-    try { [IO.Directory]::Move($source, $destination) } catch {
-        $reason = $_.Exception.Message
-        # A failed call leaves no .archive it created: a non-recursive Delete
-        # removes only an empty directory, so anything with content stays.
-        if ($madeArchive) { try { [IO.Directory]::Delete($ArchiveRoot, $false) } catch { } }
-        throw "Error: could not move $source to ${destination}: $reason"
+    $renamed = $false
+    $problem = ''
+    try {
+        [IO.Directory]::Move($source, $destination)
+        $renamed = $true
+    } catch {
+        throw "Error: could not move $source to ${destination}: $($_.Exception.Message)"
+    } finally {
+        # A competing writer may have replaced our new archive. Require our
+        # marker before removing the empty directory after a failed rename.
+        if ($archiveMarker) {
+            try {
+                if (-not (Test-RealDirectory $ArchiveRoot)) { throw 'archive root changed' }
+                [IO.Directory]::Delete($archiveMarker, $false)
+                if (-not $renamed) { [IO.Directory]::Delete($ArchiveRoot, $false) }
+            } catch { $problem = 'could not reconcile the archive marker' }
+        }
     }
-    if ((Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath (Join-Path $destination 'task_plan.md') -PathType Leaf)) {
-        throw "Error: move did not complete as expected; inspect $source and $destination."
+    # The rename committed. Reconcile only the same safe selection, even if
+    # task_plan.md is temporarily unavailable at the destination.
+    $pointerState = 'unchanged'
+    $sourceGone = $false
+    try {
+        $sourceGone = -not (Test-Path -LiteralPath $source -ErrorAction Stop)
+        if (-not $sourceGone -or -not (Test-RealPlanDirectory $destination)) {
+            $problem = 'could not verify both locations'
+        }
+    } catch { $problem = 'could not verify both locations' }
+    if ($namesPointer -and $sourceGone) {
+        try {
+            $current = Get-PointerSlug
+            if ($null -eq $current) {
+                $pointerState = 'could not verify'
+                $problem = 'inspection required'
+            } elseif ($current -ceq $pointerBefore) {
+                [IO.File]::Delete($ActiveFile)
+                $pointerState = 'cleared'
+            } else {
+                $pointerState = 'new selection kept'
+            }
+        } catch {
+            $pointerState = 'could not clear'
+            $problem = 'inspection required'
+        }
+    }
+    if ($problem) {
+        [Console]::Error.WriteLine("Partial success: $Operation rename succeeded, but $problem. .active_plan: $pointerState. Inspect both paths before retrying.")
+        [Console]::Error.WriteLine("  from: $source")
+        [Console]::Error.WriteLine("  to:   $destination")
+        exit 2
     }
     if ($archive) {
         Write-Output "Archived plan: $Id"
         Write-Output "  to: $destination"
-        if ($namesPointer) {
-            try {
-                [IO.File]::Delete($ActiveFile)
-                Write-Output "  Cleared the shared default (.active_plan), which named this plan."
-            } catch { [Console]::Error.WriteLine("Warning: could not remove $ActiveFile; it still names the archived plan.") }
+        if ($pointerState -eq 'cleared') {
+            Write-Output "  Cleared the shared default (.active_plan), which named this plan."
         }
         Write-Output "Restore with: set-active-plan.ps1 -Restore $Id"
     } else {
@@ -768,8 +836,15 @@ if ($PSBoundParameters.ContainsKey('Archive') -or $PSBoundParameters.ContainsKey
         Write-Error "Error: $switchName needs a plan ID: $switchName <id> [-Yes]"
         exit 1
     }
-    try { Invoke-PlanMove -Operation $operation -Id $target -Apply:$Yes }
-    catch { Write-Error $_.Exception.Message; exit 1 }
+    $moveLock = $null
+    try {
+        if ($Yes) {
+            if (-not (Test-RealDirectory $PlanRoot)) { throw "Error: planning directory missing or unsafe: $PlanRoot" }
+            $moveLock = Enter-PointerLock
+        }
+        Invoke-PlanMove -Operation $operation -Id $target -Apply:$Yes
+    } catch { Write-Error $_.Exception.Message; exit 1 }
+    finally { if ($moveLock) { $moveLock.Dispose() } }
     exit 0
 }
 if ($Yes) {
@@ -781,9 +856,8 @@ if ($Archived -and -not $List) {
     exit 1
 }
 
-# Constant-time check for callers that are about to create a plan: the
-# planning root, when present, must be inside the project, and an existing
-# pointer must be replaceable. Nothing is read, listed, or written.
+# Read-only preflight for callers that are about to create a plan. Allow
+# a bounded wait for another writer before publishing anything.
 if ($VerifyRoot) {
     if ($List -or $PlanId) {
         Write-Error "Error: verify the planning root in a separate call."
@@ -792,6 +866,14 @@ if ($VerifyRoot) {
     if ((Test-Path -LiteralPath $PlanRoot -PathType Container) -and -not (Test-WithinRoot $PlanRoot)) {
         Write-Error "Error: planning directory is outside the project or cannot be verified."
         exit 1
+    }
+    $lockPath = Join-Path $PlanRoot '.active_plan.lock'
+    for ($i = 0; Get-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue; $i++) {
+        if ($i -ge 40) {
+            Write-Error 'Error: Cannot claim .planning/.active_plan.lock. Check for an active writer before recovering a stale lock.'
+            exit 1
+        }
+        Start-Sleep -Milliseconds 50
     }
     $existingPointer = Get-Item -LiteralPath $ActiveFile -Force -ErrorAction SilentlyContinue
     if ($existingPointer -and -not (Test-SafeActiveFile)) {
@@ -878,7 +960,10 @@ $createdTemp = $false
 $failureMessage = ""
 $backupResolved = $true
 $replaced = $false
+$pointerLock = $null
 try {
+    $pointerLock = Enter-PointerLock
+    if (-not (Test-RealDirectory $PlanDir)) { throw 'plan directory changed during selection' }
     $stream = [IO.File]::Open($tempFile, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     $createdTemp = $true
     try {
@@ -919,6 +1004,7 @@ try {
     if ($createdTemp -and (Test-Path -LiteralPath $tempFile)) {
         Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
     }
+    if ($pointerLock) { $pointerLock.Dispose() }
 }
 if (-not $backupResolved) {
     Write-Error "Error: could not safely recover the active plan pointer backup."

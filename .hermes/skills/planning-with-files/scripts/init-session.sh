@@ -684,7 +684,7 @@ publish_named_plan() (
     remaining="${PATH:-}:"
     PATH=/usr/bin:/bin
     have_publication_tools() {
-        for utility in mktemp cp mkdir mv rmdir rm; do
+        for utility in mktemp cp mkdir mv rmdir rm sleep; do
             command -v "$utility" >/dev/null 2>&1 || return 1
         done
         return 0
@@ -722,14 +722,32 @@ publish_named_plan() (
     check_pointer
     reserved=""
     owned_claim=""
+    pointer_claim=""
     pointer_stage="$(mktemp -d .init.XXXXXXXX)"
     cleanup_publication() {
         rm -rf -- "$pointer_stage"
         if [ -n "$reserved" ]; then rmdir "$reserved" 2>/dev/null || true; fi
         if [ -n "$owned_claim" ]; then rm -f -- "$owned_claim"; fi
+        if [ -n "$pointer_claim" ] && [ -f .active_plan.lock ] && [ ! -L .active_plan.lock ] &&
+            IFS= read -r owner < .active_plan.lock && [ "$owner" = "$pointer_claim" ]; then
+            rm -f -- .active_plan.lock
+        fi
     }
     trap cleanup_publication EXIT
     trap 'exit 1' HUP INT TERM
+    # Share the selector's lock before publishing any plan files. A busy
+    # lock must not leave a newly selectable plan with no pointer update.
+    attempts=0
+    until [ ! -e .active_plan.lock ] && [ ! -L .active_plan.lock ] &&
+        (umask 077; set -C; printf '%s\n' "init-$$" > .active_plan.lock) 2>/dev/null; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 40 ]; then
+            echo 'Error: Cannot claim .planning/.active_plan.lock. Check for an active writer before recovering a stale lock.' >&2
+            exit 1
+        fi
+        sleep 0.05
+    done
+    pointer_claim="init-$$"
     counter=2
     retry_missing=1
     while :; do

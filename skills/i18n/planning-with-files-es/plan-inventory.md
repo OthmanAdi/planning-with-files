@@ -154,7 +154,7 @@ case-insensitive filesystem `ALPHA` does not archive `alpha`, and on Windows
 so a pin spelled `ALPHA` still protects `alpha` where the resolver would
 select it.
 
-Both commands exit 1 with an `Error:` line on stderr and change nothing when:
+Both commands refuse the move before renaming the plan (exit 1) in these cases.
 
 - the ID does not match `^[A-Za-z0-9_][A-Za-z0-9._-]*$`, or the arguments
   do not form one of the commands above;
@@ -167,10 +167,21 @@ Both commands exit 1 with an `Error:` line on stderr and change nothing when:
 - (shell) the source and destination are on different filesystems, or this
   cannot be determined.
 
-Nothing is deleted, copied across volumes or overwritten. Nothing is archived
-automatically: hooks, initialization and completion checks never archive, and
-no plan is chosen by age or completion. Only named plans can be archived; the
-legacy root `task_plan.md` is out of scope.
+A completed operation exits 0. If the rename succeeded but the helper
+cannot confirm the resulting location or finish pointer cleanup, it exits 2
+and reports both paths and the pointer state. Inspect both paths, the
+plan files and `.planning/.active_plan` before retrying. Do not retry
+automatically or move a directory back over another person's work.
+
+The shell and PowerShell selectors use `.planning/.active_plan.lock` to
+coordinate pointer updates. They preserve a new selection. If a lock
+persists after an interruption, confirm all selectors, moves and named
+initializers have stopped. Inspect both paths and the pointer before
+moving the stale lock aside. Never remove a lock on age alone.
+
+The helpers move named plans only after approval. They never archive
+automatically, overwrite a plan or copy it across volumes. A legacy root
+`task_plan.md` stays in place.
 
 The helper cannot prove that no session still uses a plan. It cannot see
 Hermes profile bindings or a `PLAN_ID` set in another session's process. A
