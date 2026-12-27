@@ -996,7 +996,9 @@ export function initPlan(
   }
   const skillRoot = findSkillDir(root, env)
   const templatesDir = skillRoot ? path.join(skillRoot, "templates") : null
-  const slug = opts.name ? slugify(opts.name) : ""
+  // Match init-session.sh when a name leaves no ASCII characters for the slug.
+  const name = opts.name?.trim()
+  const slug = name ? slugify(name) || `untitled-${crypto.randomBytes(4).toString("hex")}` : ""
   let planDir = root
   let planId = "root"
   if (slug) {

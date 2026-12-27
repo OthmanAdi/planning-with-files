@@ -564,6 +564,15 @@ describe("init and status", () => {
     expect(summarizeStatus(root, env).current_phase).toBe("Phase 1")
   })
 
+  it("keeps a named plan separate from root when the name has no ASCII slug", () => {
+    expect(initPlan(root, {}, env).plan_id).toBe("root")
+    const result = initPlan(root, { name: "修复文档", mode: "gated" }, env)
+    expect(result.plan_id).toMatch(/^\d{4}-\d{2}-\d{2}-untitled-[0-9a-f]{8}$/)
+    expect(result.plan_dir).toBe(path.join(root, ".planning", result.plan_id!))
+    expect(summarizeStatus(root, env).plan_id).toBe(result.plan_id)
+    expect(fs.existsSync(path.join(root, ".mode"))).toBe(false)
+  })
+
   it("creates a gated slug plan with markers and a matching attestation, never overwriting", () => {
     const result = initPlan(root, { name: "Night Run", mode: "gated" }, env)
     expect(result.ok).toBe(true)
