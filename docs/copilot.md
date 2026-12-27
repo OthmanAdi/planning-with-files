@@ -48,7 +48,7 @@ Hooks will auto-activate for all team members. This works across Copilot CLI, VS
 | `postToolUse` | Update reminders | Prompts to update plan after file edits |
 | `agentStop` | Completion check | Verifies if all phases are complete before stopping |
 
-Local agent session history is not part of automatic startup. Explicit `session-catchup.py --metadata <project>` reads same-project local session records and emits aggregate counts only. Use `--replay` for bounded nonce-framed excerpts. The catchup path contains no network request or upload operation.
+Local agent session history is not part of automatic startup. Explicit `session-catchup.py --metadata --runtime <client> <project>` reads same-project local session records and emits aggregate counts only. Choose a history source the helper supports, such as `claude` or `codex`. Use `--replay` only for separately requested excerpts. The catchup path contains no network request or upload operation.
 
 ---
 

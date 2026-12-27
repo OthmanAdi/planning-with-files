@@ -132,7 +132,7 @@ send model context through `hookSpecificOutput.additionalContext`. `BeforeTool`
 is reserved for tool validation/argument rewriting, and `BeforeModel` accepts
 request/response overrides rather than an `additionalContext` field.
 
-Local agent session history is not part of automatic startup. Explicit `session-catchup.py --metadata <project>` reads same-project local session records and emits aggregate counts only. Use `--replay` for bounded nonce-framed excerpts. The catchup path contains no network request or upload operation.
+Local agent session history is not part of automatic startup. Explicit `session-catchup.py --metadata --runtime <client> <project>` reads same-project local session records and emits aggregate counts only. Choose a history source the helper supports, such as `claude` or `codex`. Use `--replay` only for separately requested excerpts. The catchup path contains no network request or upload operation.
 
 ### Installing Hooks
 

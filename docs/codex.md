@@ -158,7 +158,7 @@ This integration includes the Codex lifecycle hooks used by the adapter:
 | **PreCompact** | Reminds the agent to flush `progress.md` and `task_plan.md` before compaction |
 | **Stop** | Continues once when every opt-in gated-mode condition passes; otherwise emits advisory status and allows the stop |
 
-Local Codex session history is not part of the automatic hook path. Explicit `session-catchup.py --metadata <project>` reads same-project local session records and emits aggregate counts only. Use `--replay` for bounded nonce-framed excerpts. The catchup path contains no network request or upload operation.
+Local Codex session history is not part of the automatic hook path. Explicit `session-catchup.py --metadata --runtime codex <project>` reads same-project local session records and emits aggregate counts only. For explicit excerpts use `--replay --runtime codex`. A shared install requires a runtime choice. A linked `.codex/skills` path retains Codex identity. The catchup path contains no network request or upload operation.
 
 ### The Three Files
 

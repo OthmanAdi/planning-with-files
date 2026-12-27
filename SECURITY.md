@@ -25,8 +25,11 @@ This repository ships markdown-based planning templates plus shell/PowerShell/Py
 
 - Automatic lifecycle hooks read project planning state and may inject selected plan data into model context. Treat planning content copied from external sources as untrusted.
 - Automatic recovery and bare `session-catchup.py` do not inspect host agent session stores.
-- Explicit `session-catchup.py --metadata` reads same-project local session records and emits aggregate counts only. Explicit `--replay` may read and emit bounded nonce-framed same-project excerpts.
+- Explicit `session-catchup.py --metadata --runtime <client>` reads same-project local session records and emits aggregate counts only. Explicit `--replay` may read and emit bounded nonce-framed same-project excerpts.
 - The shipped catchup path contains no network request or upload operation. Output placed in model context may still be sent by the host agent to its configured model provider.
+- Select the history source explicitly on a shared installation. Excerpts can span tasks in the same project. Masking common credentials cannot guarantee safe disclosure. Check the content before sharing.
+- Only `verify-plan.py check` can launch a user-supplied command. Approve the executable, arguments, project files and any `--pass-env` names independently. The child has a restricted environment and closed standard input, but it runs with your account's access. Use an isolated environment for untrusted checks.
+- The installed hooks trust their installation directory, system interpreters and control settings. Keep those outside untrusted project control. Pi startup reads local plan status without launching a history helper.
 - Default Stop behavior is advisory. Optional gated mode can request continuation only on capable hosts. It evaluates runtime mode, Stop-hook state, the phase-scoped block count, and a progress fingerprint of completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines. It never executes commands declared in Markdown planning files.
 
 Not in scope: vulnerabilities in the AI agents/IDEs themselves (Claude Code, Codex, etc.) — report those to their respective maintainers.

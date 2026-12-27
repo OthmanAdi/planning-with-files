@@ -57,7 +57,8 @@ sh "$PWF_SKILL_DIR/scripts/check-complete.sh" "$PWD/.planning/$PLAN_ID/task_plan
 Only on explicit request, read same-project local agent session records for aggregate counts.
 
 ```bash
-python3 -I "$PWF_SKILL_DIR/scripts/session-catchup.py" --metadata "$PWD"
+# Example for a Claude Code history request on this project
+python3 -I "$PWF_SKILL_DIR/scripts/session-catchup.py" --metadata --runtime claude "$PWD"
 ```
 
 Use `--replay` only for an explicitly requested, bounded nonce-framed replay. Bare invocation does not inspect agent session stores.

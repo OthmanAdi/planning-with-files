@@ -2,7 +2,7 @@
 
 `planning-with-files` ships the planning workflow in six languages. The English skill is the canonical one. Arabic, German, Spanish, Simplified Chinese and Traditional Chinese translate the SKILL.md body, the three planning templates and the user-facing output of `check-complete`, `init-session` and `session-catchup`. Each variant carries the same [script inventory](../skills/planning-with-files/scripts/) as the canonical skill.
 
-All language variants use the same recovery consent boundary. Automatic recovery reads project planning files only. Explicit `session-catchup.py --metadata` reads same-project local session records and emits aggregate counts only, without transcript bytes; explicit `--replay` may emit bounded nonce-framed excerpts. The catchup path contains no network upload operation.
+All language variants use the same recovery consent boundary. Automatic recovery reads project planning files only. Explicit `session-catchup.py --metadata --runtime <client>` reads same-project local session records and emits aggregate counts only, without transcript bytes; explicit `--replay` may emit bounded nonce-framed excerpts. Choose a history source the variant supports. All five accept `claude` and `codex`. The catchup path contains no network upload operation.
 
 | Language | Standalone skill name | Claude Code plugin command |
 |---|---|---|
