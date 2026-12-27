@@ -1,5 +1,6 @@
 """Distinguish a refused move from an applied move needing inspection (SDI-4)."""
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -15,7 +16,7 @@ def interrupt_move(runtime, project, operation, *, sh, ps, when="after"):
         path = project / "move.sh"
         source = (SCRIPTS / "set-active-plan.sh").read_text(encoding="utf-8")
         if when in ("before", "archive-swap"):
-            marker = next(line for line in source.splitlines() if 'if ! mv ' in line and '_mp_src' in line)
+            marker = next(line for line in source.splitlines() if 'mv -n -- "$_mp_src"' in line)
             replacement = sh + "\n" + marker
         else:
             marker = next(line for line in source.splitlines() if 'fail "could not move ' in line) + "\n    fi"
@@ -190,3 +191,87 @@ def test_busy_pointer_lock_does_not_publish_a_half_initialized_plan(runtime, tmp
     assert result.returncode == 1, result
     assert b".active_plan.lock" in result.stderr or b"active plan pointer" in b" ".join(result.stderr.split())
     assert tree(tmp_path) == before
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh unavailable")
+@pytest.mark.parametrize("operation", ["archive", "restore"])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_shell_interruption_at_rename_is_not_an_ordinary_refusal(tmp_path, operation, when):
+    fixture(tmp_path, "alpha", "beta", pointer=b"alpha\n" if operation == "archive" else b"beta\n")
+    planning = tmp_path / ".planning"
+    live, archived = planning / "alpha", planning / ".archive" / "alpha"
+    if operation == "restore":
+        archived.parent.mkdir()
+        live.rename(archived)
+    source, destination = (live, archived) if operation == "archive" else (archived, live)
+    original = tree(source)
+    # Signal only the disposable script process that this test launches.
+    result = interrupt_move(("sh", shutil.which("sh")), tmp_path, operation,
+                            sh='kill -TERM "$$"', ps="", when=when)
+    assert result.returncode == 2, result
+    assert not result.stdout.strip()
+    message = result.stderr.replace("\\", "/")
+    assert "interrupted" in message and ".active_plan:" in message
+    assert "/.planning/alpha" in message and "/.planning/.archive/alpha" in message
+    assert not (planning / ".active_plan.lock").exists()
+    if when == "before":
+        assert "rename outcome unconfirmed" in message
+        assert tree(source) == original and not destination.exists()
+    else:
+        assert "rename observed at destination" in message
+        assert tree(destination) == original and not source.exists()
+    if operation == "archive" and when == "after":
+        assert ".active_plan: cleared" in message
+        assert not (planning / ".active_plan").exists()
+    else:
+        expected = b"alpha\n" if operation == "archive" else b"beta\n"
+        assert (planning / ".active_plan").read_bytes() == expected
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="sh unavailable")
+def test_interrupted_mv_that_renamed_keeps_a_new_selection(tmp_path):
+    fixture(tmp_path, "alpha", "beta", pointer=b"alpha\n")
+    # Model a child terminated after the filesystem accepted the rename.
+    result = interrupt_move(
+        ("sh", shutil.which("sh")), tmp_path, "archive", when="before", ps="",
+        sh='mv() { command mv "$@" || return 1; printf beta > "$ACTIVE_FILE"; return 143; }',
+    )
+    assert result.returncode == 2, result
+    assert "rename observed at destination" in result.stderr
+    assert ".active_plan: new selection kept" in result.stderr
+    assert (tmp_path / ".planning/.active_plan").read_bytes() == b"beta"
+    assert not (tmp_path / ".planning/.active_plan.lock").exists()
+    assert (tmp_path / ".planning/.archive/alpha/task_plan.md").is_file()
+
+
+def test_late_pointer_contention_reports_surviving_plan(runtime, tmp_path):
+    name, executable = runtime
+    if name == "sh":
+        pytest.skip("sh claims the lock before creating the plan directory")
+    fixture(tmp_path, "alpha", pointer=b"alpha\n")
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    shutil.copyfile(SCRIPTS / "set-active-plan.ps1", bundle / "set-active-plan.ps1")
+    script = bundle / "init-session.ps1"
+    source = (SCRIPTS / "init-session.ps1").read_text(encoding="utf-8-sig")
+    marker = "$pointerSet = $false"
+    assert source.count(marker) == 1
+    script.write_text(source.replace(marker, marker + "\n"
+                      "[IO.File]::WriteAllText((Join-Path $PlanningRoot '.active_plan.lock'), 'another writer')"),
+                      encoding="utf-8-sig", newline="\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("PLAN_ID", "PWF_PLAN_ROOT")}
+    command = [executable, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+               "-File", str(script), "-Gated", "Late lock"]
+    result = subprocess.run(command, cwd=tmp_path, env=env, text=True, capture_output=True,
+                            encoding="utf-8", errors="replace", timeout=60)
+    assert result.returncode == 2, result
+    assert "Partial success" in result.stderr and ".active_plan" in result.stderr
+    assert "Automatic attestation has not run" in result.stderr
+    assert "Active plan recorded" not in result.stdout and "Planning files initialized!" not in result.stdout
+    planning = tmp_path / ".planning"
+    created, = planning.glob("*-late-lock")
+    assert str(created) in result.stderr
+    assert not (created / ".attestation").exists()
+    assert all((created / f).is_file() for f in ("task_plan.md", "progress.md", "findings.md"))
+    assert (planning / ".active_plan").read_bytes() == b"alpha\n"
+    assert (planning / ".active_plan.lock").read_bytes() == b"another writer"

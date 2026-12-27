@@ -619,8 +619,14 @@ if ($UsePlanDir) {
         if ($LASTEXITCODE -ne 0) { break }
     }
     if (-not $pointerSet) {
-        Write-Error "Error: could not safely update the active plan pointer at $(Join-Path $PlanningRoot '.active_plan')."
-        exit 1
+        # Creation already finished. Another session may be using the new
+        # plan, so leave it intact and distinguish this from a failed init.
+        [Console]::Error.WriteLine("Partial success: created plan $PlanId but could not confirm activation.")
+        [Console]::Error.WriteLine("Inspect the plan and active pointer before retrying:")
+        [Console]::Error.WriteLine("  plan: $TargetDir")
+        [Console]::Error.WriteLine("  pointer: $(Join-Path $PlanningRoot '.active_plan')")
+        if ($Mode) { [Console]::Error.WriteLine("Automatic attestation has not run. Review the plan before attesting.") }
+        exit 2
     }
 }
 } finally {

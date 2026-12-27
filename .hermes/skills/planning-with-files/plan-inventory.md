@@ -169,7 +169,8 @@ Both commands refuse the move before renaming the plan (exit 1) in these cases.
 
 A completed operation exits 0. If the rename succeeded but the helper
 cannot confirm the resulting location or finish pointer cleanup, it exits 2
-and reports both paths and the pointer state. Inspect both paths, the
+and reports both paths and the pointer state. The shell can also return 2
+if interrupted during the rename and the outcome is uncertain. Inspect both paths, the
 plan files and `.planning/.active_plan` before retrying. Do not retry
 automatically or move a directory back over another person's work.
 
@@ -178,6 +179,10 @@ coordinate pointer updates. They preserve a new selection. If a lock
 persists after an interruption, confirm all selectors, moves and named
 initializers have stopped. Inspect both paths and the pointer before
 moving the stale lock aside. Never remove a lock on age alone.
+
+If PowerShell created a plan but could not confirm activation, it also
+returns 2. Inspect the reported location before creating a second plan.
+Review the plan with its owner before attesting it.
 
 The helpers move named plans only after approval. They never archive
 automatically, overwrite a plan or copy it across volumes. A legacy root

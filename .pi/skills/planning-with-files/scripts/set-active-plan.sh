@@ -6,8 +6,8 @@
 #        set-active-plan.sh --archive <id> [--yes] | --restore <id> [--yes]
 # Operates on the current project; listing never binds a host or injects data.
 # Archive and restore preview without --yes, never copy, and never delete.
-# Applied moves exit 2 when the rename succeeded but verification or
-# pointer cleanup needs inspection. Do not retry those moves blindly.
+# Applied moves exit 2 when an interrupted rename, verification or pointer
+# cleanup needs inspection. Do not retry those moves blindly.
 set -eu
 PLAN_ROOT="${PWD}/.planning"
 ACTIVE_FILE="${PLAN_ROOT}/.active_plan"
@@ -502,6 +502,41 @@ list_archived() {
     fi
 }
 
+# Only clear the same safe selection that named the source before the move.
+reconcile_move_pointer() {
+    if [ "$_mp_names_pointer" = 1 ] && [ "$_mp_pointer_state" = unchanged ]; then
+        if ! _mp_current="$(pointer_slug)"; then
+            _mp_pointer_state='could not verify'
+            _mp_issue="${_mp_issue:-inspection required}"
+        elif [ "$_mp_current" = "$_mp_pointer" ]; then
+            if rm -f -- "$ACTIVE_FILE"; then _mp_pointer_state='cleared'
+            else
+                _mp_pointer_state='could not clear'
+                _mp_issue="${_mp_issue:-inspection required}"
+            fi
+        else
+            _mp_pointer_state='new selection kept'
+        fi
+    fi
+}
+
+# A signal may arrive before mv returns its status. Reconcile only an
+# observed rename. The EXIT trap still releases the writer's claim.
+interrupted_move() {
+    trap '' HUP INT TERM
+    _mp_outcome='rename outcome unconfirmed'
+    if [ ! -e "$_mp_src" ] && [ ! -L "$_mp_src" ] && is_real_dir "$_mp_dest" &&
+        [ "$(directory_id "$_mp_dest" || :)" = "$_mp_identity" ]; then
+        _mp_outcome='rename observed at destination'
+        reconcile_move_pointer
+    else
+        _mp_pointer_state='not verified'
+    fi
+    printf 'Move interrupted: %s, %s. .active_plan: %s. Inspect both paths before retrying.\n  from: %s\n  to:   %s\n' \
+        "$_mp_op" "$_mp_outcome" "$_mp_pointer_state" "$_mp_src" "$_mp_dest" >&2 || :
+    exit 2
+}
+
 # Check the source, destination and pins under the writer lock for applied moves.
 # $1 archive|restore, $2 plan id, $3 1 to apply (otherwise preview).
 move_plan() {
@@ -566,7 +601,11 @@ move_plan() {
     # Name the parent explicitly. A concurrent destination will not turn
     # into another parent, and -n will not replace it even if it is empty.
     # A skipped mv -n may exit 0. Check the original directory identity.
-    if ! mv -n -- "$_mp_src" "$_mp_parent/" ||
+    _mp_issue='' _mp_pointer_state='unchanged' _mp_result=0
+    trap interrupted_move HUP INT TERM
+    mv -n -- "$_mp_src" "$_mp_parent/" || _mp_result=$?
+    if [ "$_mp_result" -ge 128 ]; then interrupted_move; fi
+    if [ "$_mp_result" -ne 0 ] ||
         [ "$(directory_id "$_mp_src" || :)" = "$_mp_identity" ]; then
         # Leave a replaced or nonempty archive alone.
         if [ -n "$_mp_made_archive" ] && [ "$(directory_id "$ARCHIVE_ROOT" || :)" = "$_mp_made_archive" ]; then
@@ -575,7 +614,6 @@ move_plan() {
         fail "could not move ${_mp_src} to ${_mp_dest}"
     fi
     # The rename committed. Do not undo it or report an ordinary refusal.
-    _mp_issue='' _mp_pointer_state='unchanged'
     if [ -e "$_mp_src" ] || [ -L "$_mp_src" ]; then
         _mp_issue='the source still exists'
     else
@@ -583,20 +621,7 @@ move_plan() {
             [ "$(directory_id "$_mp_dest" || :)" != "$_mp_identity" ]; then
             _mp_issue='could not verify the destination'
         fi
-        if [ "$_mp_names_pointer" = 1 ]; then
-            if ! _mp_current="$(pointer_slug)"; then
-                _mp_pointer_state='could not verify'
-                _mp_issue="${_mp_issue:-inspection required}"
-            elif [ "$_mp_current" = "$_mp_pointer" ]; then
-                if rm -f -- "$ACTIVE_FILE"; then _mp_pointer_state='cleared'
-                else
-                    _mp_pointer_state='could not clear'
-                    _mp_issue="${_mp_issue:-inspection required}"
-                fi
-            else
-                _mp_pointer_state='new selection kept'
-            fi
-        fi
+        reconcile_move_pointer
     fi
     if [ -n "$_mp_issue" ]; then
         printf 'Partial success: %s rename succeeded, but %s. .active_plan: %s. Inspect both paths before retrying.\n  from: %s\n  to:   %s\n' \
