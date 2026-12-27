@@ -189,7 +189,8 @@ If the host supplies a cumulative token count for the current phase, add `--phas
 ```powershell
 $env:PLAN_ID = "2026-12-17-report"
 $py = $env:PWF_TRUSTED_PYTHON
-if ($py -notmatch '^(?:[A-Za-z]:[\/]|/)' -or $env:PWF_SKILL_DIR -notmatch '^(?:[A-Za-z]:[\/]|/)') {
+$absolute = if ([IO.Path]::DirectorySeparatorChar -eq '\') { '^[A-Za-z]:[\\/]' } else { '^/' }
+if ($py -notmatch $absolute -or $env:PWF_SKILL_DIR -notmatch $absolute) {
     throw "Choose absolute interpreter and skill paths"
 }
 $root = & $py -I -c "from pathlib import Path; print(Path.cwd().resolve())"
