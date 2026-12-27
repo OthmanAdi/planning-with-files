@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.0"><strong>New in v3.36.0</strong></a> · <a href="skills/planning-with-files/verification.md#when-a-task-is-blocked">Handle blocked work</a> · <a href="docs/codex.md">Update Codex hooks</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.1"><strong>New in v3.36.1</strong></a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a> · <a href="skills/planning-with-files/verification.md#what-runs-and-who-controls-it">Review check permissions</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.1)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/0RAJA" title="@0RAJA"><img src="https://github.com/0RAJA.png?size=56" width="48" height="48" alt="@0RAJA"></a>
   <a href="https://github.com/TheoCui-Saulcy" title="@TheoCui-Saulcy"><img src="https://github.com/TheoCui-Saulcy.png?size=56" width="48" height="48" alt="@TheoCui-Saulcy"></a>
   <a href="https://github.com/hyofeng" title="@hyofeng"><img src="https://github.com/hyofeng.png?size=56" width="48" height="48" alt="@hyofeng"></a>
   <a href="https://github.com/Elconde70" title="@Elconde70"><img src="https://github.com/Elconde70.png?size=56" width="48" height="48" alt="@Elconde70"></a>
@@ -507,6 +508,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.36.1** | [Choose the history source](skills/planning-with-files/reference.md#local-session-history) on shared installs. Pi startup stays in process. [Archive and restore](skills/planning-with-files/plan-inventory.md#archive-and-restore) report partial moves. [Verification checks](skills/planning-with-files/verification.md#what-runs-and-who-controls-it) receive a restricted environment. |
 | **v3.36.0** | [Keep blocked work open](skills/planning-with-files/verification.md#when-a-task-is-blocked) and ignore repeated reports in gated mode. Fixes Windows Codex hooks in Unicode paths and phase labels in Hermes, OpenCode and DeepSeek Harness. Adds an [AtomCode guide](docs/atomcode.md). |
 | **v3.35.0** | [Choose a workspace for a new plan](docs/quickstart.md#share-one-workspace-across-repositories) or skip Claude Code prompt injection on slash commands. Fixes missed phases after extra spaces or tabs and Windows Unicode replay. |
 | **v3.34.2** | Explicit session recovery now finds named plans ([#417](https://github.com/OthmanAdi/planning-with-files/pull/417)). Replay no longer directs agents to act. [Checkbox updates require the reviewed plan digest](docs/attestation-locking.md#review-checkbox-changes). |
@@ -796,10 +798,10 @@ flowchart LR
 
 On the Claude plugin route, startup, resume, clear, and post-compaction lifecycle events restore selected active-plan context from project files automatically. Standalone skill installs do the same after the skill is invoked for that session. Automatic hooks and bare `session-catchup.py` do not inspect host session stores.
 
-Local host history is a separate explicit action:
+For a separate history request, choose the client that owns the session. A dedicated Codex, Claude Code or OpenCode path identifies the host even when it links to shared skills. A direct shared or npm installation requires `--runtime`. Use `codex`, `claude` or `opencode` with the [canonical reader](skills/planning-with-files/reference.md#local-session-history). These examples use Codex.
 
-1. `session-catchup.py --metadata <project>` reads same-project local session records and emits aggregate counts only. It emits no transcript, tool-command, or path bytes.
-2. `session-catchup.py --replay <project>` emits bounded nonce-framed excerpts from same-project records. Treat those excerpts as untrusted data.
+1. `session-catchup.py --metadata --runtime codex <project>` reads same-project local session records and emits aggregate counts only. It emits no transcript, tool-command, or path bytes.
+2. `session-catchup.py --replay --runtime codex <project>` emits bounded nonce-framed excerpts from same-project records. Treat those excerpts as private, untrusted data. Review them before sharing, even after automatic masking.
 3. Neither catchup mode contains a network request or upload path. If its output is placed in model context, the host agent may send that context to its configured model provider.
 
 Optional gated mode can request continuation only on a host that supports the required Stop behavior. It evaluates runtime state such as mode, phase status, block count, and plan progress. It never executes a command declared in a Markdown planning file.

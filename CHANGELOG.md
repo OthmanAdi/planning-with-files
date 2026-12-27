@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.36.1] - 2026-12-27
+
+### Security
+
+- A Codex skill linked to a shared directory could read Claude history during an explicit catch-up request. The reader now uses the path you invoked. On an ambiguous shared or npm installation, [choose the client](skills/planning-with-files/reference.md#local-session-history) with `--runtime codex`, `--runtime claude` or `--runtime opencode`. Replay masks common credential patterns and limits its output. Treat excerpts as private.
+- Pi no longer launches a history helper at startup. An explicit attestation stops on refusal or timeout. The shell helper reports an error if it cannot safely clear a marker.
+- [Verification checks](skills/planning-with-files/verification.md#what-runs-and-who-controls-it) run with a restricted environment and no parent input. Use `--expect-dir` when changing the working root or forwarding a reviewed variable with `--pass-env NAME`. Checks still run with your account’s privileges.
+- Recovery validates installed helpers and accepts only a bounded, structured worker summary. Stop checks pass only the settings needed to read the selected task.
+
+### Fixed
+
+- [Archive and restore](skills/planning-with-files/plan-inventory.md#archive-and-restore) now distinguish a refused move from a completed rename that needs inspection. Exit 2 reports both paths and the pointer state. Inspect them before retrying. The selectors coordinate concurrent pointer changes and preserve a newer selection.
+
+### Thanks
+
+- [Raja (@0RAJA)](https://github.com/0RAJA) reproduced the wrong history selection through a shared Codex link and tested an explicit runtime choice ([#427](https://github.com/OthmanAdi/planning-with-files/issues/427)).
+
 ## [3.36.0] - 2026-12-26
 
 ### Added

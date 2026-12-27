@@ -545,6 +545,9 @@ These developers have created forks that extend the functionality:
 
 Thank you to everyone who reported issues, provided feedback, and helped test fixes:
 
+- **[Raja (@0RAJA)](https://github.com/0RAJA)**, [Issue #427](https://github.com/OthmanAdi/planning-with-files/issues/427)
+  - Reproduced Codex selecting Claude history through a shared skill link and proposed an explicit runtime selector.
+
 - **[@Elconde70](https://github.com/Elconde70)**, [Issue #423](https://github.com/OthmanAdi/planning-with-files/issues/423)
   - Proposed tracking outcomes and blockers so repeated approval reports do not keep a gated task running.
 
@@ -609,6 +612,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 138 (137 community contributors plus the maintainer)
+**Total Contributors:** 139 (138 community contributors plus the maintainer)
 
-*Last updated: 2026-12-26*
+*Last updated: 2026-12-27*
