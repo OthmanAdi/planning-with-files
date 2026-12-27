@@ -5,8 +5,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, realpathSync, statSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPlanAttestation } from "./attestation.ts";
 import {
@@ -55,13 +55,11 @@ interface RuntimeState {
 
 interface ExecResult {
 	ok: boolean;
-	stdout: string;
-	stderr: string;
+	message: string;
 }
 
 const EXT_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILL_ROOT = resolve(EXT_DIR, "../..");
-const CATCHUP_SCRIPT = resolve(SKILL_ROOT, "scripts", "session-catchup.py");
 const ATTEST_SH = resolve(SKILL_ROOT, "scripts", "attest-plan.sh");
 const ATTEST_PS1 = resolve(SKILL_ROOT, "scripts", "attest-plan.ps1");
 
@@ -170,56 +168,60 @@ function stopLoop(state: RuntimeState, sessionId: string): void {
 	state.loopTimersBySession.delete(sessionId);
 }
 
-function runCommand(cmd: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): ExecResult {
-	const result = spawnSync(cmd, args, {
-		cwd, env,
-		encoding: "utf-8",
-		timeout: 15_000,
-	});
-
-	if (result.error) {
-		return {
-			ok: false,
-			stdout: "",
-			stderr: result.error.message,
-		};
+// Attestation needs local filesystem tools, not the agent's credentials,
+// shell startup hooks, package settings or arbitrary loader configuration.
+function attestationRuntime(status: PlanStatus) {
+	const root = realpathSync(status.cwd);
+	function external(path: string | undefined, directory: boolean): path is string {
+		if (!path || !isAbsolute(path) || /^[/\\]{2}/.test(path) ||
+			(sep === "\\" && !/^[a-z]:[\\/]/i.test(path))) return false;
+		try {
+			const target = realpathSync(path);
+			const rel = relative(root, target);
+			if (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel)) return false;
+			const info = statSync(target);
+			return directory ? info.isDirectory() : info.isFile();
+		} catch {
+			return false;
+		}
 	}
 
-	return {
-		ok: result.status === 0,
-		stdout: result.stdout || "",
-		stderr: result.stderr || "",
+	const windows = process.platform === "win32";
+	const source = process.env;
+	const dirs = windows && source.SystemRoot
+		? [join(source.SystemRoot, "System32", "WindowsPowerShell", "v1.0"), join(source.SystemRoot, "System32")]
+		: windows ? [] : ["/bin", "/usr/bin"];
+	for (const entry of (source.PATH ?? "").split(delimiter)) dirs.push(entry.replace(/^"(.*)"$/, "$1"));
+	const search = [...new Set(dirs.filter(dir => external(dir, true)))];
+	const env: NodeJS.ProcessEnv = {
+		PATH: search.join(delimiter), PLAN_ID: status.planId ?? "", PWF_PLAN_ROOT: status.planId ? status.cwd : "",
 	};
-}
-
-function runFirstSuccessful(candidates: Array<[string, string[]]>, cwd: string, env = process.env): ExecResult {
-	for (const [cmd, args] of candidates) {
-		const result = runCommand(cmd, args, cwd, env);
-		if (result.ok) return result;
+	for (const key of ["LANG", "LC_ALL", "LC_CTYPE", "PLANNING_DISABLED"]) {
+		if (source[key] !== undefined) env[key] = source[key];
 	}
-	return { ok: false, stdout: "", stderr: "no runnable command candidate" };
-}
-
-function runSessionCatchup(cwd: string): ExecResult {
-	if (!existsSync(CATCHUP_SCRIPT)) {
-		return { ok: false, stdout: "", stderr: `missing catchup script: ${CATCHUP_SCRIPT}` };
+	for (const key of ["HOME", "USERPROFILE", "SystemRoot", "WINDIR", "TMP", "TEMP", "TMPDIR"]) {
+		if (external(source[key], true)) env[key] = source[key];
 	}
-
-	return runFirstSuccessful(
-		[
-			["uv", ["run", CATCHUP_SCRIPT, "--no-history", cwd]],
-			["python3", [CATCHUP_SCRIPT, "--no-history", cwd]],
-			["python", [CATCHUP_SCRIPT, "--no-history", cwd]],
-			["py", ["-3", CATCHUP_SCRIPT, "--no-history", cwd]],
-		],
-		cwd,
-	);
+	for (const key of ["PWF_TRUSTED_PYTHON", "PYTHON_BIN"]) {
+		if (external(source[key], false)) env[key] = source[key];
+	}
+	// Windows may search the working directory for a bare executable name.
+	function interpreter(cmd: string) {
+		const name = windows && !cmd.endsWith(".exe") ? cmd + ".exe" : cmd;
+		return search.map(dir => join(dir, name)).find(path => external(path, false));
+	}
+	return { env, interpreter };
 }
 
 function runAttestScript(status: PlanStatus, flag: "" | "--clear"): ExecResult {
 	// Restrict this command to the selected plan. In particular do not let
 	// extra --target arguments redirect approval to another task.
-	const env = { ...process.env, PLAN_ID: status.planId ?? "", PWF_PLAN_ROOT: status.planId ? status.cwd : "" };
+	let runtime: ReturnType<typeof attestationRuntime>;
+	try {
+		runtime = attestationRuntime(status);
+	} catch {
+		return { ok: false, message: "Selected attestation directory unavailable. Check /plan-status." };
+	}
 	const shellArgs = flag ? [flag] : status.planId ? [] : ["--target", "root"];
 	const psArgs = flag ? ["-Clear"] : status.planId ? [] : ["-Target", "root"];
 	const candidates: Array<[string, string[]]> = [];
@@ -227,11 +229,11 @@ function runAttestScript(status: PlanStatus, flag: "" | "--clear"): ExecResult {
 	if (process.platform === "win32" && existsSync(ATTEST_PS1)) {
 		candidates.push([
 			"powershell.exe",
-			["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", ATTEST_PS1, ...psArgs],
+			["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", ATTEST_PS1, ...psArgs],
 		]);
 		candidates.push([
 			"pwsh",
-			["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", ATTEST_PS1, ...psArgs],
+			["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", ATTEST_PS1, ...psArgs],
 		]);
 	}
 
@@ -239,11 +241,33 @@ function runAttestScript(status: PlanStatus, flag: "" | "--clear"): ExecResult {
 		candidates.push(["sh", [ATTEST_SH, ...shellArgs]]);
 	}
 
-	if (candidates.length === 0) {
-		return { ok: false, stdout: "", stderr: "attestation script not found" };
+	// Another interpreter may be used only if the previous one never started.
+	// A refused or interrupted write might already have changed the marker.
+	for (const [cmd, args] of candidates) {
+		const failed = (reason: string): ExecResult => ({
+			ok: false,
+			message: `Plan attestation via ${cmd} ${reason}. Check /plan-attest --show before retrying.`,
+		});
+		try {
+			// Child output can include arbitrary project paths. Use fixed UI messages.
+			const executable = runtime.interpreter(cmd);
+			if (!executable) continue;
+			const result = spawnSync(executable, args, {
+				cwd: status.cwd, env: runtime.env, stdio: "ignore", windowsHide: true, timeout: 15_000,
+			});
+			const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+			if (code === "ENOENT" && !result.pid && result.status === null && !result.signal && existsSync(status.cwd)) {
+				continue;
+			}
+			if (code === "ETIMEDOUT") return failed("timed out");
+			if (result.error || result.signal || result.status === null) return failed("failed");
+			if (result.status !== 0) return failed(`exited with status ${result.status}`);
+			return { ok: true, message: flag ? "Plan attestation clear completed." : "Plan attestation updated." };
+		} catch {
+			return failed("failed");
+		}
 	}
-
-	return runFirstSuccessful(candidates, status.cwd, env);
+	return { ok: false, message: "Plan attestation helper unavailable. Check the installed scripts and shell." };
 }
 
 function parseLoopArgs(raw: string): { intervalMs: number; prompt: string } | undefined {
@@ -447,17 +471,13 @@ function registerCommands(pi: ExtensionAPI, state: RuntimeState): void {
 				if (check.tampered) {
 					ctx.ui.notify(buildTamperMessage(status), "error");
 				} else {
-					ctx.ui.notify(check.enabled ? `Plan: ${status.planPath}\nSHA-256: ${check.expected}` :
-						`No attestation set for ${status.planPath}.`, "info");
+					ctx.ui.notify(check.enabled ? `${planLabel(status)}\nSHA-256: ${check.expected}` :
+						`No attestation set for ${planLabel(status)}.`, "info");
 				}
 				return;
 			}
 			const result = runAttestScript(status, flag);
-			if (result.ok) {
-				ctx.ui.notify(result.stdout.trim() || "Plan attestation updated", "info");
-				return;
-			}
-			ctx.ui.notify(result.stderr.trim() || "Plan attestation failed", "error");
+			ctx.ui.notify(result.message, result.ok ? "info" : "error");
 		},
 	});
 
@@ -599,7 +619,7 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 
 	registerCommands(pi, state);
 
-	pi.on("session_start", async (event, ctx) => {
+	pi.on("session_start", async (_event, ctx) => {
 		const sessionId = getSessionId(ctx);
 		clearSessionPrefixMap(state, sessionId);
 		clearSessionExecutionApprovals(state, sessionId);
@@ -612,9 +632,6 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 			return;
 		}
 
-		if (["startup", "new", "resume", "fork"].includes(event.reason)) {
-			runSessionCatchup(status.cwd);
-		}
 		if (status.exists) {
 			setPassivePlanStatus(ctx, status);
 		}

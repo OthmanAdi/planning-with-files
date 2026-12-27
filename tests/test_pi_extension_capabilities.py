@@ -47,11 +47,16 @@ class PiExtensionCapabilitiesTests(unittest.TestCase):
         for event_name in required_events:
             self.assertIn(f'pi.on("{event_name}"', text)
 
-    def test_session_start_catchup_is_no_history(self) -> None:
+    def test_session_start_uses_passive_plan_state_without_commands(self) -> None:
         text = self._read(RUNTIME_TS)
-        self.assertIn('[CATCHUP_SCRIPT, "--no-history", cwd]', text)
-        self.assertNotIn('[CATCHUP_SCRIPT, "--metadata", cwd]', text)
-        self.assertNotIn('[CATCHUP_SCRIPT, "--replay", cwd]', text)
+        handler = text.split('pi.on("session_start"', 1)[1].split('pi.on("', 1)[0]
+        self.assertIn("sessionPlan(ctx)", handler)
+        self.assertIn("setPassivePlanStatus(ctx, status)", handler)
+        self.assertNotRegex(
+            handler,
+            r"\b(?:spawn(?:Sync)?|exec(?:File)?(?:Sync)?|fork|runCommand|runFirstSuccessful|"
+            r"runAttestScript|runSessionCatchup)\s*\(",
+        )
 
     def test_auto_continue_limit_is_three(self) -> None:
         text = self._read(CONSTANTS_TS)

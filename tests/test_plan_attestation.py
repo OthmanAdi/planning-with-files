@@ -104,6 +104,66 @@ class PlanAttestationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse((self.tmp / ".plan-attestation").exists())
 
+    def test_clear_absent_marker_is_a_noop(self) -> None:
+        (self.tmp / "task_plan.md").write_text("content", encoding="utf-8")
+        result = self._run("--clear")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("No attestation to clear", result.stdout)
+        self.assertFalse((self.tmp / ".plan-attestation").exists())
+
+    def _assert_clear_refused(self, marker: Path) -> None:
+        result = self._run("--clear")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Unsafe attestation", result.stderr)
+        self.assertTrue(marker.exists() or marker.is_symlink())
+        self.assertNotIn("Cleared", result.stdout)
+        self.assertNotIn("No attestation to clear", result.stdout)
+
+    def test_clear_refuses_directory_at_named_plan_marker(self) -> None:
+        folder = self.tmp / ".planning" / "demo"
+        folder.mkdir(parents=True)
+        (folder / "task_plan.md").write_text("content", encoding="utf-8")
+        marker = folder / ".attestation"
+        marker.mkdir()
+        self._assert_clear_refused(marker)
+        self.assertTrue(marker.is_dir())
+
+    def test_clear_refuses_linked_and_dangling_markers(self) -> None:
+        (self.tmp / "task_plan.md").write_text("content", encoding="utf-8")
+        other = self.tmp / "other"
+        other.write_bytes(b"untouched")
+        marker = self.tmp / ".plan-attestation"
+        try:
+            marker.symlink_to(other)
+        except OSError as exc:
+            self.skipTest(f"file symlinks unavailable: {exc}")
+        self._assert_clear_refused(marker)
+        self.assertEqual(other.read_bytes(), b"untouched")
+        other.rename(self.tmp / "moved")
+        self._assert_clear_refused(marker)
+        self.assertTrue(marker.is_symlink())
+
+    def test_clear_refuses_hardlinked_marker(self) -> None:
+        (self.tmp / "task_plan.md").write_text("content", encoding="utf-8")
+        other = self.tmp / "other"
+        other.write_bytes(b"untouched")
+        marker = self.tmp / ".plan-attestation"
+        try:
+            os.link(other, marker)
+        except OSError as exc:
+            self.skipTest(f"hard links unavailable: {exc}")
+        self._assert_clear_refused(marker)
+        self.assertTrue(marker.samefile(other))
+        self.assertEqual(other.read_bytes(), b"untouched")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO unavailable")
+    def test_clear_refuses_special_marker(self) -> None:
+        (self.tmp / "task_plan.md").write_text("content", encoding="utf-8")
+        marker = self.tmp / ".plan-attestation"
+        os.mkfifo(marker)
+        self._assert_clear_refused(marker)
+        self.assertTrue(marker.is_fifo())
+
     def test_tamper_changes_hash(self) -> None:
         plan = self.tmp / "task_plan.md"
         plan.write_text("approved content\n", encoding="utf-8")

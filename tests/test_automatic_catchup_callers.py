@@ -27,11 +27,12 @@ def test_shell_and_powershell_session_start_callers_are_zero_history():
         assert 'session-catchup.py" --replay' not in source, relative
 
 
-def test_pi_lifecycle_caller_is_zero_history():
-    source = (
-        ROOT
-        / ".pi/skills/planning-with-files/extensions/planning-with-files/runtime.ts"
-    ).read_text(encoding="utf-8")
-    assert source.count('CATCHUP_SCRIPT, "--no-history", cwd') == 4
-    assert 'CATCHUP_SCRIPT, "--metadata"' not in source
-    assert 'CATCHUP_SCRIPT, "--replay"' not in source
+def test_pi_lifecycle_never_invokes_the_optional_history_helper():
+    skill = ROOT / ".pi/skills/planning-with-files"
+    assert (skill / "scripts/session-catchup.py").is_file()  # manual use
+    sources = list((skill / "extensions/planning-with-files").glob("*.ts"))
+    assert sources
+    for path in sources:
+        source = path.read_text(encoding="utf-8")
+        assert "session-catchup.py" not in source, path
+        assert "CATCHUP_SCRIPT" not in source, path

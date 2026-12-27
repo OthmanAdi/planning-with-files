@@ -75,6 +75,15 @@ or fork, check the selected path and approve it again before restarting a loop.
 | `/plan-goal <text>` | Add a goal to automatic follow-ups for this plan. Use `default` for the standard completion condition or `clear` to remove the goal. |
 | `/plan-loop [interval] [prompt]` | Start or replace the session's periodic follow-up. Use `/plan-loop stop` to cancel it. |
 
+If an attestation write or clear fails, inspect the selected plan with
+`/plan-status` and its digest with `/plan-attest --show` before retrying.
+Pi looks for an interpreter outside the selected project, using absolute
+paths. It passes the selected plan, local runtime paths, trusted Python
+settings and locale to the helper. It leaves out unrelated variables, such
+as API tokens and SSH agent sockets. Pi tries another interpreter only when
+the previous one was missing. A refusal or timeout ends the attempt. The
+status message omits helper output.
+
 ### Loop intervals
 
 `/plan-loop` uses a 10-minute interval and a built-in progress check. You can
@@ -95,9 +104,13 @@ Clearing a goal leaves the timer running. Cancel it with `/plan-loop stop`.
 
 ## Session events
 
-When you start, resume or fork a session, `session_start` runs file-based
-catchup without reading session history. Pi shows the current phase count during review. After approval,
-`before_agent_start` supplies context, `tool_call` can refresh the plan view,
+At startup and when you create, resume or fork a session, the extension
+reads the selected planning files directly. It shows the phase count during
+review and starts no child process. The [local history helper](../skills/planning-with-files/reference.md#local-session-history)
+remains available for explicit requests.
+
+After you approve the plan, `before_agent_start` supplies context,
+`tool_call` can refresh the plan view,
 and `tool_result` reminds you to update progress after writes and edits.
 For incomplete work, `agent_end` can send up to three automatic follow-ups.
 This limit applies separately from the timer you start with `/plan-loop`.

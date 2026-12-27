@@ -954,7 +954,7 @@ describe("Pi parity visible-view delivery", () => {
 		expect(pi.sendMessage).toHaveBeenCalledTimes(1);
 	});
 
-	it.each(["resume", "fork", "reload"])("requires fresh approval and permits reinjection after %s", async (reason) => {
+	it.each(["startup", "new", "resume", "fork", "reload"])("requires fresh approval and permits reinjection after %s", async (reason) => {
 		const pi = loadExtension();
 		const ctx = createContext(makeWorkspace());
 		await approvePlan(pi, ctx);

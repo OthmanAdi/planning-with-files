@@ -4,7 +4,7 @@ This extension provides lifecycle automation for the `planning-with-files` skill
 
 ## Events mapped
 
-- `session_start` -> session catchup
+- `session_start` -> reset session approvals and loops, then show passive plan status from local files
 - `before_agent_start` -> plan reminder/injection
 - `tool_call` -> pre-tool recitation equivalent
 - `tool_result` -> post-write reminder
@@ -40,6 +40,13 @@ An optional `/plan-loop` requires `/plan-execute` approval. Each tick checks
 the original session, selected path, attachment, approval and attestation.
 Switching tasks stops the old loop on its next tick. To stop it immediately,
 use `/plan-loop stop`. A `/plan-goal` applies only to its selected task.
+
+An explicit `/plan-attest` write or clear can start a packaged helper.
+The interpreter must be outside the selected project. The helper receives
+only the plan selection and the runtime settings it needs.
+The extension tries another interpreter only if the previous one was missing.
+After a failure or timeout, check the digest with `/plan-attest --show`.
+That check stays in process.
 
 ## Modes
 

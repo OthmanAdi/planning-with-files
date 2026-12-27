@@ -130,6 +130,24 @@ class NpmPackageLineEndingTests(unittest.TestCase):
             self.assertEqual(1, len(tarballs), pack_result.stdout)
             with tarfile.open(tarballs[0], mode="r:gz") as archive:
                 members = {member.name: member for member in archive.getmembers()}
+                self.assertEqual(len(members), len(archive.getmembers()), "duplicate archive paths")
+                manifest = json.load(archive.extractfile("package/package.json"))
+                self.assertEqual(manifest["name"], "planning-with-files")
+                self.assertEqual(manifest["scripts"], {"prepack": "node scripts/verify-shell-line-endings.mjs"})
+                self.assertFalse(manifest.get("bin"))
+                self.assertFalse(manifest.get("dependencies"))
+                self.assertFalse(any("node_modules" in name.split("/") for name in members))
+                entry = "extensions/planning-with-files/index.ts"
+                self.assertEqual(manifest["pi"]["extensions"], [entry])
+                for relative in (entry, "extensions/planning-with-files/runtime.ts",
+                                 "extensions/planning-with-files/plan.ts",
+                                 "extensions/planning-with-files/attestation.ts",
+                                 "extensions/planning-with-files/constants.ts",
+                                 "SKILL.md", "scripts/verify-plan.py", "scripts/session-catchup.py"):
+                    member = members["package/" + relative]
+                    self.assertTrue(member.isfile(), relative)
+                    self.assertEqual(archive.extractfile(member).read(),
+                                     (PACKAGE_ROOT / relative).read_bytes(), relative)
                 self.assertIn(
                     VERIFIER_MEMBER,
                     members,

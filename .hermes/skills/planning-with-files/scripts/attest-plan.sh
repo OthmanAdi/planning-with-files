@@ -526,8 +526,23 @@ case "${mode}" in
         fi
         ;;
     clear)
-        if [ -f "${attestation_file}" ]; then
-            rm -f "${attestation_file}" || exit 1
+        # A dangling link, directory or device is not an absent marker. A
+        # shared inode is also invalid for the readers that enforce the lock.
+        if [ -L "${attestation_file}" ] || [ -e "${attestation_file}" ]; then
+            links=""
+            if [ ! -L "${attestation_file}" ] && [ -f "${attestation_file}" ]; then
+                links="$(stat -c %h "${attestation_file}" 2>/dev/null)" ||
+                    links="$(stat -f %l "${attestation_file}" 2>/dev/null)" || links=""
+            fi
+            if [ "${links}" != 1 ]; then
+                printf '[plan-attest] Unsafe attestation marker; nothing was cleared.\n' >&2
+                exit 1
+            fi
+            rm -f -- "${attestation_file}" || exit 1
+            if [ -L "${attestation_file}" ] || [ -e "${attestation_file}" ]; then
+                printf '[plan-attest] Attestation still present after clear.\n' >&2
+                exit 1
+            fi
             printf "[plan-attest] Cleared attestation for %s.\n" "${plan_file}"
         else
             printf "[plan-attest] No attestation to clear.\n"
