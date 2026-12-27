@@ -515,6 +515,13 @@ class InjectorParityTests(ParityCase):
         plan.write_text("# Task Plan: parity\n- [ ] nothing checked\n", encoding="utf-8")
         self.assert_parity(contexts=("userprompt",), forbid={"userprompt": "REGRESSED"})
 
+    def test_only_a_whole_opt_out_token_can_silence_a_regression(self):
+        plan = self.legacy_root()
+        write(self.project / ".mode", "no-plan-guard-off plan-guard-off=false\n")
+        self.assert_parity(contexts=("userprompt",))
+        plan.write_text("# Task Plan: parity\n- [ ] nothing checked\n", encoding="utf-8")
+        self.assert_parity(contexts=("userprompt",), expect={"userprompt": "PLAN REGRESSED"})
+
     def test_planning_disabled_silences_everything(self):
         self.legacy_root()
         self.assert_parity(extra={"PLANNING_DISABLED": "1"}, forbid={c: "planning" for c in CONTEXTS})

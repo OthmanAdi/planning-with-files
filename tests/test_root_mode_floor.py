@@ -153,6 +153,11 @@ class RootModeFloorTests(unittest.TestCase):
         )
         self.assertNotIn("PLAN REGRESSED", self._regress_the_plan())
 
+    def test_root_cannot_opt_out_through_an_unrelated_word(self):
+        (self.root / ".mode").write_text("autonomous no-plan-guard-off\n", encoding="utf-8")
+        (self.slug_dir / ".mode").write_text("autonomous plan-guard-off\n", encoding="utf-8")
+        self.assertIn("PLAN REGRESSED", self._regress_the_plan())
+
     def test_root_gate_token_arms_the_completion_gate_for_a_slug_plan(self):
         """The same bypass reached check-complete.sh's guard 1, which the issue
         did not test but which reads .mode the same way."""

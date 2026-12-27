@@ -295,6 +295,8 @@ Workers append JSONL to their own `ledger-<agent>.jsonl` files using `ledger-app
 
 Set `PWF_GATE_PROGRESS=outcomes` to count completed phases and checked phase tasks instead of report lines. In this mode, a verification record makes the automatic gate yield to the explicit guard described in `verification.md`. The host can keep an approval on hold while picking a separate authorized task.
 
+Use separate, lowercase words in `.mode`. Only the exact `plan-guard-off` token disables the parallel-write warning. If a root marker exists, it must also permit that choice. Unknown words containing `gate` cannot request another turn. Recovery still treats ambiguous mode text conservatively and may require attestation or omit a preview. Review the marker with its owner before changing it.
+
 ### Context and shared writes
 
 Claude's legacy PreToolUse view is refreshed when the visible plan, selected path, or rendering mode changes. Without a usable session identity, interpreter, or private cache, the view can repeat. `PWF_PRETOOL=always` in the host's environment restores repeated views without bypassing selection or attestation. The standalone dispatcher reports progress at most once per turn when session identity and private cache are available. UserPromptSubmit emits plain context. PreToolUse and PostToolUse use the event's `additionalContext` field.

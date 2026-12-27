@@ -1353,7 +1353,14 @@ class Injector(object):
             if not is_file(path):
                 return False
             try:
-                return token.encode("utf-8") in read_bytes(path)
+                data = read_bytes(path)
+                if token == "plan-guard-off":
+                    # Relax protection only on an explicit whitespace-delimited token.
+                    if data.startswith(b"\xef\xbb\xbf"):
+                        data = data[3:]
+                    return b"plan-guard-off" in data.split()
+                # Preserve conservative attestation for ambiguous mode text.
+                return token.encode("utf-8") in data
             except OSError:
                 return False
 

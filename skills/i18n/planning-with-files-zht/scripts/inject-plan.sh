@@ -1026,8 +1026,9 @@ fi
 # `tr -d '[:space:]'`: that turns "autonomous gate" into "autonomousgate", which
 # matches none of the autonomous|gated case branches below and silently degrades
 # gated mode to legacy behavior (platform-critical: per-tool-call injection not
-# suppressed, oracle re-hash skipped, raw progress tail injected). Use a grep
-# token test, the same pattern check-complete.sh guard 1 uses.
+# suppressed, oracle re-hash skipped, raw progress tail injected). Keep the
+# conservative attestation check even for ambiguous mode text. It cannot
+# request a turn. Stop and opt-out decisions require exact tokens.
 
 # --- Root .mode is a FLOOR, not a default that slug scope replaces (#238). ---
 # A project makes attestation mandatory by committing a root .mode, which is a
@@ -1061,12 +1062,18 @@ mode_has() {
     return 1
 }
 
+has_guard_opt_out() {
+    [ -f "$1" ] && LC_ALL=C awk '
+        NR == 1 { sub(/^\357\273\277/, "") }
+        /(^|[[:space:]])plan-guard-off([[:space:]]|$)/ { found = 1; exit }
+        END { exit !found }
+    ' 2>/dev/null < "$1"
+}
+
 mode_relax_allowed() {
-    _mr_token="$1"
-    [ -f "$MODE_FILE" ] || return 1
-    grep -q "$_mr_token" "$MODE_FILE" 2>/dev/null || return 1
+    has_guard_opt_out "$MODE_FILE" || return 1
     if [ -n "$ROOT_MODE_FILE" ] && [ -f "$ROOT_MODE_FILE" ]; then
-        grep -q "$_mr_token" "$ROOT_MODE_FILE" 2>/dev/null || return 1
+        has_guard_opt_out "$ROOT_MODE_FILE" || return 1
     fi
     return 0
 }
@@ -1515,7 +1522,7 @@ esac
 # holding the stale copy. Per-session keying needs PWF_SESSION_ID, which most
 # hosts never set.
 GUARD=1
-mode_relax_allowed 'plan-guard-off' && GUARD=0
+mode_relax_allowed && GUARD=0
 [ "${PWF_PLAN_GUARD:-}" = "0" ] && GUARD=0
 if [ "$GUARD" = "1" ]; then
     # Same user-private cache root and same absolute-path key as the attestation
