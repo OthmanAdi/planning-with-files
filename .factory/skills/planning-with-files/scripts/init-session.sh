@@ -282,7 +282,13 @@ inherit_root_mode() {
     _root_mode="${PROJECT_ROOT}/.mode"
     [ -f "${_root_mode}" ] || return 0
     [ "$MODE" = "gated" ] && return 0
-    if grep -q 'gate' "${_root_mode}" 2>/dev/null; then
+    # Match the completion checker's exact lowercase gate token, including
+    # files with a leading UTF-8 BOM or CRLF line endings.
+    if LC_ALL=C awk '
+        NR == 1 { sub(/^\357\273\277/, "") }
+        /(^|[[:space:]])gate([[:space:]]|$)/ { found = 1; exit }
+        END { exit !found }
+    ' 2>/dev/null < "$_root_mode"; then
         MODE='gated'
         return 0
     fi

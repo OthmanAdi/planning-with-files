@@ -155,7 +155,7 @@ An unbound conversation keeps the existing `PLAN_ID` and `PWF_PLAN_ROOT` behavio
 
 Hermes fires `pre_verify` once per turn when the agent changed files and is about to finish. The plugin answers with a continuation request when all of these hold, the same decision table `check-complete.sh --gate` applies on Claude Code:
 
-1. `<plan-dir>/.mode` contains the `gate` token (only `/pwf --gated` or `init-session.sh --gated` write it).
+1. The selected plan’s `.mode` or the project-root `.mode` contains the `gate` token. A root gate also applies to named plans, even when they have no local marker.
 2. An `in_progress` status appears inside a phase block. Fenced examples and statuses quoted outside phase blocks do not activate the gate.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
 4. The progress fingerprint changed since the previous block. By default it combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines. An unchanged fingerprint releases the turn.

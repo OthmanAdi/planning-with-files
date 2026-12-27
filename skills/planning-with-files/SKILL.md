@@ -118,7 +118,7 @@ Use `guard --unresolved` for open scope questions. Otherwise take one authorized
 
 ## Optional modes and tools
 
-Legacy Stop is advisory. Opt in at initialization with `--autonomous` or `--gated` (PowerShell `-Autonomous` or `-Gated`). Autonomous mode reduces repeated injection, summarizes worker ledgers and attests the plan. Re-attest only reviewed edits. Gated mode adds bounded continuation on supported hosts. It releases on stalls or the cap. Continue.dev and Kiro have no PWF continuation. See [modes and hosts](reference.md#planning-modes-and-host-capabilities).
+Stop is advisory by default. `--autonomous` (`-Autonomous`) reduces injection, summarizes ledgers and attests the plan. Re-attest only reviewed edits. `--gated` (`-Gated`) adds bounded continuation on supported hosts. The `gate` token in a project-root `.mode` applies to every named plan. Review project policy before use. Stalls or the cap release the gate. Continue.dev and Kiro have no PWF continuation. See [modes and hosts](reference.md#planning-modes-and-host-capabilities).
 
 Use `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) for read-only inventory. Add `--json` or `-Json` for [structured output](plan-inventory.md). Inventory does not select a task. [Archive or restore](reference.md#list-switch-archive-or-restore) only IDs the user approves.
 

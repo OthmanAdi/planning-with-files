@@ -3,13 +3,14 @@
 # Default invocation: advisory echo, always exits 0 (Stop hook status report).
 # With --phase-counts: read-only numeric report for adapters (total complete).
 # With --validate: read-only creation check; exits 1 for an untrackable plan.
-# With --gate: deliberate completion gate, opt-in per plan via <plan-dir>/.mode.
+# With --gate: enable continuation in the project root .mode for all its plans
+# or in a selected plan's .mode for that plan alone. A plan inherits the root gate.
 # Used by Stop hook to report task completion status.
 #
 # Plan-file resolution (v2.40+):
 #   1. $1 (explicit path) — first non-flag positional argument
-#   2. resolve-plan-dir.sh: $PLAN_ID env → .planning/.active_plan → newest mtime
-#   3. Legacy ./task_plan.md
+#   2. resolve-plan-dir.sh with PLAN_ID and PWF_PLAN_ROOT when supplied
+#   3. Legacy ./task_plan.md only when selection permits a root fallback
 #
 # This restores slug-mode parity: the Stop hook and any caller invoking with
 # zero args now respects the active plan dir instead of silently defaulting to
@@ -17,7 +18,8 @@
 #
 # Gate mode (v3, --gate flag):
 #   The gate is OFF unless ALL of these hold (design "Gate decision table"):
-#     1. <plan-dir>/.mode exists and contains "gate" (explicit opt-in)
+#     1. The project root .mode OR the selected plan's .mode contains the
+#        exact lowercase token "gate" separated by whitespace or file boundaries.
 #     2. an in_progress phase exists (not merely complete<total)
 #     3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #     4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
@@ -295,8 +297,7 @@ fi
 
 # ---- Gate path (--gate). Resolves to advisory unless every guard says block. ----
 
-# Guard 1: gated mode. A .mode file must contain "gate". Absent or other
-# content means advisory mode (legacy behavior preserved).
+# Guard 1: the project or plan must explicitly enable the gate.
 #
 # The project's root .mode is a FLOOR, not a default that slug scope replaces
 # (issue #238). Reading only <plan-dir>/.mode let a slug plan with no .mode
@@ -310,15 +311,15 @@ _root_for_mode="${PWF_PLAN_ROOT:-.}"
 if [ "${PLAN_DIR}" != "${_root_for_mode}" ] && [ "${PLAN_DIR}" != "." ]; then
     ROOT_MODE_FILE="${_root_for_mode}/.mode"
 fi
-GATED=0
-if [ -f "${MODE_FILE}" ] && grep -q "gate" "${MODE_FILE}" 2>/dev/null; then
-    GATED=1
-fi
-if [ "${GATED}" -eq 0 ] && [ -n "${ROOT_MODE_FILE}" ] && [ -f "${ROOT_MODE_FILE}" ] \
-    && grep -q "gate" "${ROOT_MODE_FILE}" 2>/dev/null; then
-    GATED=1
-fi
-if [ "${GATED}" -eq 0 ]; then
+has_gate_token() {
+    # Strip a leading UTF-8 BOM only. Match ASCII whitespace, including CRLF.
+    [ -f "$1" ] && LC_ALL=C awk '
+        NR == 1 { sub(/^\357\273\277/, "") }
+        /(^|[[:space:]])gate([[:space:]]|$)/ { found = 1; exit }
+        END { exit !found }
+    ' 2>/dev/null < "$1"
+}
+if ! has_gate_token "$MODE_FILE" && ! has_gate_token "$ROOT_MODE_FILE"; then
     advisory_report
     exit 0
 fi

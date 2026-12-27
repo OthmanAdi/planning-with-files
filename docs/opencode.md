@@ -92,7 +92,7 @@ Each session is resolved from its own directory (`directory` on v1, `location.di
 
 The plugin's completion gate sends a follow-up message after an idle event (`session.idle` on v1, `session.status` with an `idle` status on v2). When a gated plan still has an `in_progress` phase, it re-prompts the session with the same reason the Claude Code Stop gate prints. Decision table, shared with `check-complete.sh --gate`:
 
-1. `<plan-dir>/.mode` contains the `gate` token (`/pwf --gated`, `pwf_init` with `mode: gated`, or `init-session.sh --gated`).
+1. The selected plan’s `.mode` or the project-root `.mode` contains the `gate` token. A root gate also applies to named plans, even when they have no local marker.
 2. An `in_progress` phase exists, counted as the per-field maximum of `**Status:** in_progress` lines and inline `[in_progress]` markers.
 3. The block counter `<plan-dir>/.stop_blocks` is below `PWF_GATE_CAP` (default 20), counted within the current phase: a phase that completed since the previous block starts a fresh budget.
 4. The progress fingerprint changed since the previous block. By default it combines completed and in-progress phase counts, `progress.md` lines, and total worker-ledger lines. An unchanged fingerprint releases the session.

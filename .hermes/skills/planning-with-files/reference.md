@@ -281,11 +281,13 @@ On installations without the wrapper, these steps can be used to prepare the nat
 | Autonomous | Plan at turn start and structured ledger summary. Drops per-tool plan recitation. | Advisory | Initialized automatically |
 | Gated | Same as autonomous | May request continuation on a capable host | Initialized automatically |
 
-The initializer writes the selected mode in `.mode` beside the plan. Opt in with `--autonomous` or `--gated` on shell, or `-Autonomous` or `-Gated` in PowerShell. These are plan modes. Pi's extension hook settings (`auto`, `parity`, `cache-safe`, `notify`) are separate.
+The initializer writes the selected mode in `.mode` beside the plan. Opt in with `--autonomous` or `--gated` on shell, or `-Autonomous` or `-Gated` in PowerShell. Review the project-root `.mode` before enabling hooks. The exact lowercase `gate` token there applies project-wide, including named plans with no local marker. A named plan can also request gating in its own `.mode`. Removing a local marker cannot cancel the project setting. Pi's extension hook settings (`auto`, `parity`, `cache-safe`, `notify`) are separate.
 
 - Claude and supported Codex Stop routes can honor a block decision when the applicable hooks are registered. A host policy can still stop the run.
 - Cursor, Pi, Hermes and native OpenCode have adapter-specific continuation behavior. Consult the installed adapter before relying on it. Hermes uses `pre_verify` and applies its own nudge limit. A skill alone does not install OpenCode's native plugin.
 - Gemini CLI is status-only at session end. Continue.dev registers no lifecycle or Stop hook. Kiro reads file and steering state and registers no Stop hook. Neither Continue.dev nor Kiro requests PWF continuation.
+
+For the Claude Code and Codex plugin Stop hooks, any tracked verification setting selects an advisory handoff. Incomplete settings report an unverified goal and do not request another turn. Unset all four `PWF_GUARD_*` settings to restore ordinary Stop handling. See `verification.md`.
 
 The shared Stop gate requests continuation only in gated mode with an `in_progress` phase, when the Stop hook is not already active, the phase's block count stays below the cap, and progress changed since the previous block. The default cap is 20 and can be set with `PWF_GATE_CAP`. Initialization resets the counter. Each newly completed phase starts a fresh budget. The progress fingerprint counts phases and lines in the progress file and worker ledgers. Repeated idle writes undermine that signal. Stop reasons use a fixed template and the phase name. Markdown-defined commands are never executed. Completed plans stay silent in the shared Stop gate, while explicit status checks can still report completion.
 

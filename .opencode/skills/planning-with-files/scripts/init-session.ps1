@@ -197,16 +197,16 @@ function Get-ShortId {
 
 function Get-InheritedMode([string]$CurrentMode) {
     $RootModePath = Join-Path (Get-Location).Path ".mode"
-    if (-not (Test-Path -LiteralPath $RootModePath)) {
+    if (-not (Test-Path -LiteralPath $RootModePath -PathType Leaf)) {
         return $CurrentMode
     }
     if ($CurrentMode -eq "gated") {
         return $CurrentMode
     }
 
-    $RootMode = Get-Content -LiteralPath $RootModePath -Raw -ErrorAction SilentlyContinue
-    # Case-sensitive like inherit_root_mode in init-session.sh and the injector.
-    if ($RootMode -cmatch 'gate') {
+    $RootMode = Get-Content -LiteralPath $RootModePath -Encoding UTF8 -Raw -ErrorAction SilentlyContinue
+    # Match the exact, case-sensitive gate token used by both completion checkers.
+    if ($RootMode -cmatch '(^|[ \t\r\n\v\f])gate([ \t\r\n\v\f]|$)') {
         return "gated"
     }
     if ($RootMode -cmatch 'autonomous') {

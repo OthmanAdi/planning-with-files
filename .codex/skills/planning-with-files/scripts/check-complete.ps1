@@ -2,11 +2,13 @@
 # Default invocation: advisory echo, always exits 0 (Stop hook status report).
 # With -PhaseCounts: read-only numeric report for adapters (total complete).
 # With -Validate: read-only creation check; exits 1 for an untrackable plan.
-# With -Gate: deliberate completion gate, opt-in per plan via <plan-dir>/.mode.
+# With -Gate: enable continuation in the project root .mode for all its plans
+# or in a selected plan's .mode for that plan alone. A plan inherits the root gate.
 # Used by Stop hook to report task completion status.
 #
 # Gate mode (v3, -Gate flag) blocks ONLY when ALL hold (design "Gate decision table"):
-#   1. <plan-dir>/.mode exists and contains "gate" (explicit opt-in)
+#   1. The project root .mode OR the selected plan's .mode contains the
+#      exact lowercase token "gate" separated by whitespace or file boundaries.
 #   2. an in_progress phase exists (not merely complete<total)
 #   3. the Stop hook input JSON on stdin does not set stop_hook_active=true
 #   4. the block counter (<plan-dir>/.stop_blocks) is below cap (PWF_GATE_CAP, default 20)
@@ -290,7 +292,7 @@ if (-not $Gate) {
 
 # ---- Gate path (-Gate). Resolves to advisory unless every guard says block. ----
 
-# Guard 1: gated mode. A .mode file must contain "gate".
+# Guard 1: the project or plan must explicitly enable the gate.
 #
 # The project's root .mode is a FLOOR, not a default that slug scope replaces
 # (issue #238). Reading only <plan-dir>\.mode let a slug plan with no .mode
@@ -306,9 +308,10 @@ if ($PlanDir -ne $rootForMode -and $PlanDir -ne ".") {
 $gatedMode = $false
 foreach ($candidateMode in @($modeFile, $rootModeFile)) {
     if (-not $candidateMode) { continue }
-    if (-not (Test-Path -LiteralPath $candidateMode)) { continue }
-    $modeContent = Get-Content -LiteralPath $candidateMode -Raw -ErrorAction SilentlyContinue
-    if ($null -ne $modeContent -and $modeContent -match "gate") {
+    if (-not (Test-Path -LiteralPath $candidateMode -PathType Leaf)) { continue }
+    # Get-Content consumes a leading UTF-8 BOM. Match the shell's ASCII whitespace.
+    $modeContent = Get-Content -LiteralPath $candidateMode -Encoding UTF8 -Raw -ErrorAction SilentlyContinue
+    if ($null -ne $modeContent -and $modeContent -cmatch '(^|[ \t\r\n\v\f])gate([ \t\r\n\v\f]|$)') {
         $gatedMode = $true
         break
     }
