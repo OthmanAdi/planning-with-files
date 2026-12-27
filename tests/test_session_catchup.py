@@ -522,7 +522,7 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
             with mock.patch.object(
                 self.module.sys,
                 "argv",
-                ["session-catchup.py", mode, self.project_path],
+                ["session-catchup.py", mode, "--runtime", "claude", self.project_path],
             ):
                 with redirect_stdout(stdout):
                     self.module.main()
@@ -718,7 +718,7 @@ class SessionCatchupNamedPlanTests(unittest.TestCase):
             with mock.patch.object(
                 self.module.sys,
                 "argv",
-                ["session-catchup.py", mode, self.project_path],
+                ["session-catchup.py", mode, "--runtime", "claude", self.project_path],
             ):
                 with redirect_stdout(stdout):
                     self.module.main()

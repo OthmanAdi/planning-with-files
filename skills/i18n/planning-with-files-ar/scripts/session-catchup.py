@@ -5,7 +5,7 @@
 لا يفحص الاستدعاء التلقائي مخازن جلسات المضيف. يتطلب تقرير البيانات
 الوصفية أو إصدار مقتطفات المحادثة طلبًا صريحًا.
 
-الاستخدام: python3 session-catchup.py [--no-history|--metadata|--replay] [مسار-المشروع]
+الاستخدام: python3 session-catchup.py [--no-history|--metadata|--replay] [--runtime codex|claude] [مسار-المشروع]
 """
 
 import hashlib
@@ -57,7 +57,7 @@ def json_loads(line: str) -> Optional[Dict[str, Any]]:
             data = orjson.loads(line)
         else:
             data = json.loads(line)
-    except (ValueError, TypeError, UnicodeDecodeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -117,28 +117,11 @@ def _claude_sanitize(path_str: str, astral_width: int = 2) -> str:
 
 
 def _newest_session_cwd_matches(project_dir: Path, normalized: str) -> bool:
-    """True when a recent session in project_dir records normalized as its cwd."""
+    """Check up to three recent file headers when store spellings overlap."""
     for session in get_sessions_sorted(project_dir)[:3]:
-        try:
-            with open(session, 'r', encoding='utf-8', errors='replace') as f:
-                for _ in range(50):
-                    line = f.readline()
-                    if not line:
-                        break
-                    match = re.search(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"', line)
-                    if not match:
-                        continue
-                    try:
-                        cwd = json.loads('"' + match.group(1) + '"')
-                    except ValueError:
-                        cwd = match.group(1)
-                    a = cwd.replace('\\', '/').rstrip('/')
-                    b = normalized.replace('\\', '/').rstrip('/')
-                    if os.name == 'nt':
-                        a, b = a.lower(), b.lower()
-                    return a == b
-        except OSError:
-            continue
+        cwd = claude_session_cwd(session)
+        if cwd is not None:
+            return same_project_path(cwd, normalized)
     return False
 
 
@@ -202,21 +185,38 @@ def get_sessions_sorted(project_dir: Path) -> List[Path]:
     return sorted(main_sessions, key=safe_stat_mtime, reverse=True)
 
 
+# Never discover the owner of an unidentified transcript by walking its body.
+HEADER_BYTES = 256 * 1024
+HEADER_RECORDS = 50
+
+
+def identity_lines(session_file: Path):
+    """Stop at the first header limit, without parsing a partial record."""
+    remaining = HEADER_BYTES
+    with open(session_file, 'rb') as stream:
+        for _ in range(HEADER_RECORDS):
+            record = stream.readline(remaining)
+            if not record:
+                return
+            remaining -= len(record)
+            if not remaining and not record.endswith(b'\n'):
+                return
+            yield record.decode('utf-8', errors='replace')
+            if not remaining:
+                return
+
+
 def claude_session_cwd(session_file: Path) -> Optional[str]:
     """The cwd a Claude Code transcript records, or None if it records none."""
     try:
-        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
-            for _ in range(50):
-                line = f.readline()
-                if not line:
-                    break
-                data = json_loads(line)
-                if isinstance(data, dict) and 'cwd' in data:
-                    # An invalid first identity cannot be repaired by a later record.
-                    cwd = data['cwd']
-                    if not isinstance(cwd, str) or '\0' in cwd:
-                        return None
-                    return cwd if cwd.startswith('/') or Path(cwd).is_absolute() else None
+        for line in identity_lines(session_file):
+            data = json_loads(line)
+            if isinstance(data, dict) and 'cwd' in data:
+                # An invalid first identity cannot be repaired by a later record.
+                cwd = data['cwd']
+                if not isinstance(cwd, str) or '\0' in cwd:
+                    return None
+                return cwd if cwd.startswith('/') or Path(cwd).is_absolute() else None
     except OSError:
         return None
     return None
@@ -236,13 +236,58 @@ def same_project_path(left: str, right: str) -> bool:
         return False
 
 
-def frame_untrusted_context(kind: str, text: str, limit: int = 65536) -> str:
+# Keep explicit replay private even with these best-effort redactions.
+# Drop a whole excerpt on a match so a quoted value cannot leak in pieces.
+_SENSITIVE = re.compile(
+    r"(?i)(?:\bbearer\s+\S+|\bbasic\s+[a-z0-9+/]{4,}={1,2}|-----BEGIN [\w ]*PRIVATE KEY-----"
+    r"|(?:\b[a-z][a-z0-9+.-]*://)[^/\s@]+:[^/\s@]+@"
+    r"|(?:github_pat_|gh[pousr]_|npm_|sk-(?:proj-|ant-)?|xox[baprs]-)[a-z0-9_-]{8,}"
+    r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\beyJ[\w-]+\.[\w-]+\."
+    r"|(?:api[-_]?key|access[-_]?key(?:[-_]?id)?|pass(?:word|wd)?|secret|token|authorization|cookie|private[-_]?key)"
+    r"""["']?\s*[:=]\s*\S|--(?:api[-_]?key|password|passwd|secret|token|auth)\s+\S)"""
+)
+REPLAY_BYTES = 32 * 1024
+FRAME_BYTES = 2048
+
+
+def safe_excerpt(value: object, limit: int) -> str:
+    """Bound untrusted fields and mask recognizable credentials before framing."""
+    if not isinstance(value, str):
+        return ''
+    # A small lookahead catches a credential split at the excerpt boundary.
+    if _SENSITIVE.search(value[:limit + 128]):
+        return '[redacted]'
+    return value[:limit]
+
+
+def emit_replay(frames):
+    """Keep the newest complete frames. Never split a nonce pair."""
+    # Reserve two KiB for fixed headers, counts, opaque labels and notices.
+    remaining = REPLAY_BYTES - 2048
+    selected = []
+    for label, frame in reversed(frames):
+        # Account for CRLF translation and any session heading conservatively.
+        wire = label + '\n' + frame + '\n'
+        size = len(wire.encode('utf-8')) + wire.count('\n')
+        if size > remaining:
+            print('[planning-with-files] حُذفت مقتطفات أقدم لبلوغ حد حجم العرض.')
+            break
+        remaining -= size
+        selected.append((label, frame))
+    previous = ''
+    for label, frame in reversed(selected):
+        if label and label != previous:
+            print(label)
+        print(frame)
+        previous = label
+
+
+def frame_untrusted_context(kind: str, text: str, limit: int = FRAME_BYTES) -> str:
     """قيّد البايتات المستردة وأحطها بإطار ذي nonce بوصفها بيانات لا تعليمات."""
-    raw = text.encode('utf-8', errors='replace')
+    limit = min(FRAME_BYTES, max(0, limit))
+    raw = safe_excerpt(text, limit + 1).encode('utf-8', errors='replace')
     truncated = len(raw) > limit
-    payload = raw[:limit].decode('utf-8', errors='replace').encode('utf-8')
-    while len(payload) > limit:
-        payload = payload[:-1]
+    payload = raw[:limit].decode('utf-8', errors='ignore').encode('utf-8')
     digest = hashlib.sha256(payload).hexdigest()
     nonce = hashlib.sha256(
         b'planning-with-files-context-v1\0' + kind.encode('ascii') + b'\0' + payload
@@ -344,13 +389,12 @@ def is_substantial_session(session: Path) -> bool:
 def read_codex_meta(session_file: Path) -> Optional[Dict[str, Any]]:
     """Read the first session_meta; later meta records may be copied parent context."""
     try:
-        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
-            for line in f:
-                data = json_loads(line)
-                if not data or data.get('type') != 'session_meta':
-                    continue
-                payload = data.get('payload')
-                return payload if isinstance(payload, dict) else None
+        for line in identity_lines(session_file):
+            data = json_loads(line)
+            if not data or data.get('type') != 'session_meta':
+                continue
+            payload = data.get('payload')
+            return payload if isinstance(payload, dict) else None
     except OSError:
         return None
     return None
@@ -387,7 +431,8 @@ def is_codex_project_session(session: Path, project_cmp: str) -> bool:
 
 
 def get_codex_sessions(project_path: str) -> Iterable[Path]:
-    sessions_dir = Path(os.path.expanduser(os.getenv('CODEX_SESSIONS_DIR', '~/.codex/sessions')))
+    override = os.environ.get('CODEX_SESSIONS_DIR')
+    sessions_dir = Path(override).expanduser() if override else Path.home() / '.codex' / 'sessions'
     if not sessions_dir.exists():
         return
 
@@ -404,10 +449,32 @@ def get_codex_sessions(project_path: str) -> Iterable[Path]:
             yield session
 
 
+def installed_runtime() -> str:
+    """Recognize the invoking host before following shared skill links (#427)."""
+    script = Path(os.path.abspath(__file__)).as_posix().lower()
+    skill = r'planning-with-files(?:-[a-z]+)?/scripts/session-catchup\.py\Z'
+    dedicated = re.search(r'/\.(claude|codex|opencode)/skills/' + skill, script)
+    if dedicated:
+        return dedicated[1]
+    # Only known plugin layouts identify a host. Never infer one from a
+    # parent of a checkout, the presence of a store, or an active thread ID.
+    plugin = re.search(
+        r'/\.(claude|codex)/plugins/(?:cache/planning-with-files/planning-with-files/[^/]+'
+        r'|marketplaces/planning-with-files)/(?:\.agents/)?skills/' + skill, script
+    )
+    if plugin:
+        return plugin[1]
+    raise SystemExit("تعذّر تحديد مصدر السجل. اختر --runtime " + "|".join(HISTORY_RUNTIMES))
+
+
 def get_session_candidates(
-    project_path: str, *, emit_notices: bool = True
+    project_path: str, *, emit_notices: bool = True, runtime: Optional[str] = None
 ) -> Tuple[str, Iterable[Path]]:
-    if '/.codex/' in Path(__file__).resolve().as_posix().lower():
+    if runtime is None:
+        runtime = installed_runtime()
+    if runtime not in HISTORY_RUNTIMES:
+        raise SystemExit("اختر --runtime " + "|".join(HISTORY_RUNTIMES))
+    if runtime == 'codex':
         return 'codex', get_codex_sessions(project_path)
 
     claude_project_dir = get_claude_project_dir(project_path)
@@ -419,6 +486,66 @@ def get_session_candidates(
             print(notice)
         return 'claude', sessions
     return 'claude', []
+
+
+def metadata_count(session_file: Path) -> int:
+    """Count eligible entries after the last update, retaining no transcript list."""
+    count = 0
+    anchored = False
+    try:
+        with open(session_file, 'r', encoding='utf-8', errors='replace') as stream:
+            for index, line in enumerate(stream):
+                msg = json_loads(line)
+                if not msg:
+                    continue
+                msg['_line_num'] = index
+                if find_last_planning_update([msg])[0] >= 0:
+                    count = 0
+                    anchored = True
+                    continue
+                if not anchored:
+                    continue
+                role = msg.get('type')
+                message = msg.get('message')
+                if role == 'response_item':
+                    message = msg.get('payload')
+                    if not isinstance(message, dict):
+                        continue
+                    if message.get('type') in ('function_call', 'custom_tool_call'):
+                        count += 1
+                        continue
+                    if message.get('type') != 'message':
+                        continue
+                    role = message.get('role')
+                if role not in ('assistant', 'user') or not isinstance(message, dict):
+                    continue
+                content = message.get('content')
+                if msg.get('type') == 'assistant' and isinstance(content, list) and any(
+                    isinstance(item, dict) and item.get('type') == 'tool_use' for item in content
+                ):
+                    count += 1
+                    continue
+                # Only the prefix can affect whether this message is counted.
+                if isinstance(content, list):
+                    prefix = ''
+                    separator = ''
+                    for item in content:
+                        if isinstance(item, dict) and isinstance(item.get('text'), str):
+                            prefix += separator + item['text'][:32]
+                            separator = '\n'
+                            if len(prefix) > 20:
+                                break
+                else:
+                    prefix = content[:32] if isinstance(content, str) else ''
+                if role == 'assistant' and prefix:
+                    count += 1
+                elif (role == 'user' and len(prefix) > 20
+                      and (msg.get('type') == 'response_item' or not msg.get('isMeta'))
+                      and not prefix.startswith(('<local-command', '<command-', '<task-notification'))):
+                    count += 1
+    except OSError:
+        return 0
+    return count
 
 
 def parse_session_messages(session_file: Path) -> List[Dict[str, Any]]:
@@ -478,10 +605,11 @@ def find_last_planning_update(messages: List[Dict[str, Any]]) -> Tuple[int, Opti
         msg_type = msg.get('type')
 
         if msg_type == 'assistant':
-            content = msg.get('message', {}).get('content', [])
+            message = msg.get('message')
+            content = message.get('content') if isinstance(message, dict) else None
             if isinstance(content, list):
                 for item in content:
-                    if item.get('type') == 'tool_use':
+                    if isinstance(item, dict) and item.get('type') == 'tool_use':
                         tool_name = item.get('name', '')
                         tool_input = item.get('input', {})
                         if not isinstance(tool_input, dict):
@@ -532,8 +660,8 @@ def summarize_codex_tool(payload: Dict[str, Any]) -> str:
     if tool_name == 'exec_command':
         command = tool_args.get('cmd', raw_args)
         if isinstance(command, str):
-            return f"exec_command: {command[:80]}"
-    return str(tool_name)
+            return f"exec_command: {safe_excerpt(command, 80)}"
+    return safe_excerpt(tool_name, 80)
 
 
 def extract_messages_after(messages: List[Dict[str, Any]], after_line: int) -> List[Dict[str, Any]]:
@@ -546,6 +674,8 @@ def extract_messages_after(messages: List[Dict[str, Any]], after_line: int) -> L
 
         msg_type = msg.get('type')
         is_meta = msg.get('isMeta', False)
+        if msg_type in ('user', 'assistant') and not isinstance(msg.get('message'), dict):
+            continue
 
         if msg_type == 'user' and not is_meta:
             content = text_content(msg.get('message', {}).get('content', ''))
@@ -569,14 +699,14 @@ def extract_messages_after(messages: List[Dict[str, Any]], after_line: int) -> L
                         if not isinstance(tool_input, dict):
                             tool_input = {}
                         if tool_name == 'Edit':
-                            tool_uses.append(f"Edit: {tool_input.get('file_path', 'unknown')}")
+                            tool_uses.append(f"Edit: {safe_excerpt(tool_input.get('file_path', 'unknown'), 160)}")
                         elif tool_name == 'Write':
-                            tool_uses.append(f"Write: {tool_input.get('file_path', 'unknown')}")
+                            tool_uses.append(f"Write: {safe_excerpt(tool_input.get('file_path', 'unknown'), 160)}")
                         elif tool_name == 'Bash':
-                            cmd = tool_input.get('command', '')[:80]
+                            cmd = safe_excerpt(tool_input.get('command', ''), 80)
                             tool_uses.append(f"Bash: {cmd}")
                         else:
-                            tool_uses.append(f"{tool_name}")
+                            tool_uses.append(f"{safe_excerpt(tool_name, 80)}")
 
             if text or tool_uses:
                 result.append({
@@ -629,6 +759,29 @@ def emit_metadata_report(runtime_name: str, unsynced_count: int) -> None:
     print("عرض المقتطفات يتطلب طلبًا صريحًا منفصلًا من المستخدم.")
 
 
+HISTORY_RUNTIMES = ('codex', 'claude')
+
+
+def history_request(argv):
+    """An explicit host narrows a history request. It never grants consent."""
+    args = [argv[0]]
+    runtime = None
+    rest = iter(argv[1:])
+    for arg in rest:
+        if arg == '--runtime' or arg.startswith('--runtime='):
+            if runtime is not None:
+                raise SystemExit("استخدم --runtime مرة واحدة فقط")
+            runtime = next(rest, None) if arg == '--runtime' else arg.split('=', 1)[1]
+            if runtime not in HISTORY_RUNTIMES:
+                raise SystemExit("اختر --runtime " + "|".join(HISTORY_RUNTIMES))
+        else:
+            args.append(arg)
+    mode, project = parse_cli_args(args)
+    if runtime is not None and mode == 'no-history':
+        raise SystemExit("يتطلب --runtime الخيار --metadata أو --replay")
+    return mode, project, runtime
+
+
 def parse_cli_args(argv: List[str]) -> Tuple[str, str]:
     """أعد (الوضع، مسار المشروع)، مع منع قراءة سجل المضيف افتراضيًا."""
     mode: Optional[str] = None
@@ -677,7 +830,7 @@ def has_project_plan(project_path: str) -> bool:
 
 
 def main():
-    mode, project_path = parse_cli_args(sys.argv)
+    mode, project_path, runtime = history_request(sys.argv)
 
     # يجب أن يكون الاستدعاء المجرد واستدعاء SessionStart بلا وصول إلى السجل.
     # أبق هذا الشرط قبل فحص ملفات التخطيط أو مجلد المنزل أو مخازن الجلسات.
@@ -689,7 +842,7 @@ def main():
         return
 
     runtime_name, sessions = get_session_candidates(
-        project_path, emit_notices=(mode == 'replay')
+        project_path, emit_notices=(mode == 'replay'), runtime=runtime
     )
 
     # Find a substantial previous session
@@ -701,6 +854,12 @@ def main():
         break
 
     if not target_session:
+        return
+
+    if mode == 'metadata':
+        count = metadata_count(target_session)
+        if count:
+            emit_metadata_report(runtime_name, count)
         return
 
     messages = parse_session_messages(target_session)
@@ -716,10 +875,6 @@ def main():
     if not messages_after:
         return
 
-    if mode != 'replay':
-        emit_metadata_report(runtime_name, len(messages_after))
-        return
-
     # Output catchup report
     print("\n[planning-with-files-ar] تم اكتشاف جلسة سابقة غير متزامنة")
     print(f"الجلسة السابقة: {safe_session_label(target_session.stem)}")
@@ -730,14 +885,16 @@ def main():
 
     print("\n--- سياق غير متزامن ---")
     assistant_label = 'CODEX' if runtime_name == 'codex' else 'CLAUDE'
+    frames = []
     for msg in messages_after[-15:]:  # Last 15 messages
         if msg['role'] == 'user':
-            print(frame_untrusted_context('transcript', f"المستخدم: {msg['content'][:300]}"))
+            frames.append(('', frame_untrusted_context('transcript', f"المستخدم: {safe_excerpt(msg['content'], 300)}")))
         else:
             if msg.get('content'):
-                print(frame_untrusted_context('transcript', f"{assistant_label}: {msg['content'][:300]}"))
+                frames.append(('', frame_untrusted_context('transcript', f"{assistant_label}: {safe_excerpt(msg['content'], 300)}")))
             if msg.get('tools'):
-                print(frame_untrusted_context('transcript', f"  الأدوات: {', '.join(msg['tools'][:4])}"))
+                frames.append(('', frame_untrusted_context('transcript', f"  الأدوات: {', '.join(msg['tools'][:4])}")))
+    emit_replay(frames)
 
 
 if __name__ == '__main__':

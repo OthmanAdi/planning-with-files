@@ -243,42 +243,31 @@ class CatchupI18nSecurityTests(unittest.TestCase):
     def test_explicit_metadata_never_emits_transcript_or_session_id_bytes(self):
         hostile_id = "SESSION-CANARY-ATTACK"
         transcript_canary = "TRANSCRIPT-CANARY-DO-NOT-EMIT"
-        target = Path(hostile_id + ".jsonl")
-
         for locale in LOCALES:
             with self.subTest(locale=locale), tempfile.TemporaryDirectory() as tmp:
                 module = load_module(script_for(locale), f"catchup_metadata_{locale}")
                 project = Path(tmp)
                 (project / "task_plan.md").write_text("# Plan\n", encoding="utf-8")
-                messages = [{"role": "user", "content": transcript_canary, "line": 1}]
+                target = project / (hostile_id + ".jsonl")
+                entries = [
+                    {"type": "event_msg", "payload": {"type": "patch_apply_end",
+                                                        "success": True, "changes": {"task_plan.md": {}}}},
+                    {"type": "response_item", "payload": {"type": "message", "role": "user",
+                                                            "content": transcript_canary}},
+                ]
+                target.write_text("".join(json.dumps(item) + "\n" for item in entries), encoding="utf-8")
                 output = io.StringIO()
                 with (
-                    mock.patch.object(
-                        module,
-                        "get_session_candidates",
-                        return_value=("codex", [target]),
-                    ),
-                    mock.patch.object(module, "parse_session_messages", return_value=messages),
-                    mock.patch.object(
-                        module,
-                        "find_last_planning_update",
-                        return_value=(0, "task_plan.md"),
-                    ),
-                    mock.patch.object(
-                        module,
-                        "extract_messages_after",
-                        return_value=messages,
-                    ),
-                    mock.patch.object(
-                        sys,
-                        "argv",
-                        ["session-catchup.py", "--metadata", str(project)],
-                    ),
+                    mock.patch.object(module, "get_session_candidates", return_value=("codex", [target])),
+                    mock.patch.object(module, "extract_messages_after",
+                                      side_effect=AssertionError("metadata generated replay excerpts")),
+                    mock.patch.object(sys, "argv", ["session-catchup.py", "--metadata", str(project)]),
                     redirect_stdout(output),
                 ):
                     module.main()
 
                 rendered = output.getvalue()
+                self.assertIn("1", rendered)
                 self.assertNotIn(hostile_id, rendered)
                 self.assertNotIn(transcript_canary, rendered)
                 self.assertNotIn("===BEGIN-PWF-DATA", rendered)
