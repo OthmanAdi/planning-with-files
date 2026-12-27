@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.1"><strong>New in v3.36.1</strong></a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a> · <a href="skills/planning-with-files/verification.md#what-runs-and-who-controls-it">Review check permissions</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.2"><strong>New in v3.36.2</strong></a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.1)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.2)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -508,6 +508,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.36.2** | Incomplete [Stop verification settings](docs/tracked-stop.md) no longer request another turn in Claude Code or Codex. The shell and PowerShell gates require the exact `gate` token in the project or plan `.mode` file. |
 | **v3.36.1** | [Choose the history source](skills/planning-with-files/reference.md#local-session-history) on shared installs. Pi startup stays in process. [Archive and restore](skills/planning-with-files/plan-inventory.md#archive-and-restore) report partial moves. [Verification checks](skills/planning-with-files/verification.md#what-runs-and-who-controls-it) receive a restricted environment. |
 | **v3.36.0** | [Keep blocked work open](skills/planning-with-files/verification.md#when-a-task-is-blocked) and ignore repeated reports in gated mode. Fixes Windows Codex hooks in Unicode paths and phase labels in Hermes, OpenCode and DeepSeek Harness. Adds an [AtomCode guide](docs/atomcode.md). |
 | **v3.35.0** | [Choose a workspace for a new plan](docs/quickstart.md#share-one-workspace-across-repositories) or skip Claude Code prompt injection on slash commands. Fixes missed phases after extra spaces or tabs and Windows Unicode replay. |
@@ -922,7 +923,7 @@ The v3 line adds features aimed at long-running agentic runs. Each one is listed
 | `PWF_PLAN_GUARD=0` | v3.10.0 | Turns off the parallel-write guard, which is on by default. The guard compares checked items and completed phases against the previous hook fire and prints one advisory line when they go DOWN, meaning a second session overwrote work. A `plan-guard-off` token in `.mode` does the same. |
 | `PWF_MODE` | v2.39.0 | Pi extension runtime mode: `auto`, `parity`, `cache-safe`, `notify`. Also settable in `.pi/settings.json` under `planningWithFiles.mode`. |
 | `PWF_GATE_PROGRESS=outcomes` | v3.36.0 | In gated mode, count newly completed phases and checked phase tasks. Repeated reports leave the gate idle. With a verification record, use the [explicit guard](skills/planning-with-files/verification.md#when-a-task-is-blocked). |
-| `PWF_GATE_CAP` | v3.0.0 | Maximum consecutive Stop-gate blocks in gated mode, counted within the current phase. Default 20. |
+| `PWF_GATE_CAP` | v3.0.0 | Maximum consecutive Stop-gate blocks within the current phase. Default 20. A project-root `.mode` with `gate` applies to all named plans. The selected plan can also enable gating in its own `.mode`. |
 
 ### Hooks and modes reference
 

@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.36.2] - 2026-12-27
+
+### Fixed
+
+- A partially configured [tracked Stop check](docs/tracked-stop.md) could fall back to the ordinary phase gate and request another turn. In Claude Code and Codex, supplying any guard setting now selects a read-only handoff. Eligible sessions receive an unverified reminder when required settings are incomplete. Unset all four settings to restore ordinary gate behavior.
+- The shell and PowerShell checkers and initializers now recognize `gate` as a separate lowercase word. Text such as `investigate` or `gate-off` no longer activates continuation. A project-root `.mode` containing `gate` still applies to every named plan. A plan can also enable the gate locally.
+- The shell and Python injectors now require the exact `plan-guard-off` token before suppressing the parallel-write warning. They retain the existing attestation checks.
+
+### Thanks
+
+- [Raymond Manaloto (@sortakool)](https://github.com/sortakool) reported the original project policy inheritance issue ([#238](https://github.com/OthmanAdi/planning-with-files/issues/238)). The new checks preserve that behavior.
+
 ## [3.36.1] - 2026-12-27
 
 ### Security
