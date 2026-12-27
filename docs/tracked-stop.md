@@ -28,7 +28,7 @@ $env:PWF_TRUSTED_PYTHON = $py
 
 - For a root plan, leave `PLAN_ID` unset and use the absolute project directory. For a named plan, select the exact `PLAN_ID`. A shared pointer or a recently edited plan cannot select a task for the verifier. If using `PWF_PLAN_ROOT`, base the task path on that project.
 - Supply a lowercase, 64-character SHA-256 digest and exactly the required IDs separated by single spaces. After a confirmed correction, review the new history and update the host's scope and required IDs. Never refresh them automatically from the editable record.
-- Claude needs an absolute `PWF_TRUSTED_PYTHON` or `PYTHON_BIN` for this check. Codex reuses the interpreter running its hook. Both use the installed verifier. Keep the plugin and interpreter outside untrusted project control.
+- Claude uses an absolute `PWF_TRUSTED_PYTHON`, then `PYTHON_BIN` only if the first is empty or unset. A configured but invalid interpreter fails the check. Codex reuses the interpreter running its hook. Both use the installed verifier. Keep the plugin and interpreter outside untrusted project control.
 - With the optional review setting unset, a missing or empty pin leaves the existing Stop behavior in place, including any opted-in phase gate. `PLANNING_DISABLED=1` disables the hooks. When session isolation is active, only attached native sessions receive the check.
 
 ## Require a separate review at Stop
@@ -53,15 +53,15 @@ The adapter calls `guard --stop` with the three host values. It allows up to fiv
 
 > [planning-with-files] Tracked goal unverified. Review the current scope and check results before claiming completion.
 
-For details, run the installed helper directly with the retained values. In the guide's shell example, `V` points to the installed `verify-plan.py`. Use the command matching your task.
+For details, run the installed helper directly with the retained values. Use the command matching your task.
 
 ```sh
 # Two required checks
-"$PY" -I -B "$V" --json --expect-dir "$PWF_GUARD_DIR" guard \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --json --expect-dir "$PWF_GUARD_DIR" guard \
   --scope "$PWF_GUARD_SCOPE" --require totals privacy --stop
 
 # Three required checks including review
-"$PY" -I -B "$V" --json --expect-dir "$PWF_GUARD_DIR" guard \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --json --expect-dir "$PWF_GUARD_DIR" guard \
   --scope "$PWF_GUARD_SCOPE" --require totals privacy review --independent review --stop
 ```
 

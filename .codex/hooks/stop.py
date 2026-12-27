@@ -40,11 +40,14 @@ def tracked_stop_verified(root: Path) -> bool:
             continue
         if adapter._has_reparse_component(helper) or not helper.is_file() or info.st_nlink != 1:
             return False
+        keep = ("PWF_PLAN_ROOT", "PLAN_ID", "PLANNING_DISABLED", "SYSTEMROOT", "WINDIR",
+                "LANG", "LC_ALL", "LC_CTYPE")
         proc = subprocess.run(
             [sys.executable, "-I", "-B", str(helper), "--json", "--expect-dir", directory,
              "guard", "--scope", scope, "--require", *names, *extra, "--stop"],
             cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, timeout=5, check=False,
+            env={key: os.environ[key] for key in keep if key in os.environ},
         )
         report = adapter.parse_json(proc.stdout.decode("utf-8")) if proc.returncode == 0 else {}
         if independent is not None and report.get("independent") != {

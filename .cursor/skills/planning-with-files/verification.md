@@ -6,7 +6,11 @@ For a short task, inspect the change and run the relevant check. The three plann
 
 ## What runs and who controls it
 
-Only `check` launches the command that follows `--`. It uses the project root as its working directory and inherits the caller's permissions and environment. Review the executable, arguments, test code, configuration and working directory before running it. Run untrusted tests in an isolated environment without credentials. A planning file, a receipt or a guard recommendation cannot grant permission. The skill does not upload project data. Commands you authorize can have their own network and file access.
+Only `check` launches the command that follows `--`. The host must approve the exact arguments. A scope digest identifies the task and cannot authorize a command. Checks run with the caller's account privileges in the selected project root. Review the executable, arguments, test code, configuration and working directory before running it. Run untrusted tests in an isolated environment without credentials. A planning file, a receipt or a guard recommendation cannot grant permission. The skill does not upload project data. Commands you authorize can have their own network and file access.
+
+The check receives no input from the parent terminal. Its environment starts with a system search path, locale, time zone, temporary directory settings and, on Windows, system directories. It does not automatically inherit API tokens, SSH agent sockets, interpreter overrides or your custom PATH. If an approved tool needs a specific variable, pass its name once per variable with `check --pass-env NAME`. Review the value privately first. Never pass secrets in arguments. A check can still read files available to your account. Isolate untrusted code separately.
+
+Use `--expect-dir` to bind the check to the directory you reviewed. This is required when the selected project root differs from the working directory or you pass additional variables. A check that depends on a runtime setting also needs an [environment label](#keep-evidence-tied-to-its-environment) for later comparisons.
 
 The examples below show how to register evidence. The report, data and tests belong to a hypothetical project. They are not bundled checks or commands for the agent to run on activation.
 
@@ -16,30 +20,30 @@ Suppose the user wants a private report with correct totals. Later they change t
 
 Run from the project root. For a named task, set `PLAN_ID` to its exact name. For legacy root work leave it unset. The verifier never guesses among named plans. `PWF_PLAN_ROOT` may specify the current directory or a descendant. Pass the independently selected task directory as `--expect-dir` before every subcommand. On OpenCode use the absolute `pwf_status.plan_dir` and align the shell selector first.
 
-The following example assumes a previously initialized plan and an installed skill directory in `PWF_SKILL_DIR`. Replace the sample ID and checks with the approved ones. Use concise text without secrets. Do not copy raw user input into shell syntax. Hosts should pass an argument vector.
+Set `PWF_TRUSTED_PYTHON` and `PWF_SKILL_DIR` to the reviewed absolute paths of Python and the installed skill. The example assumes a previously initialized plan. Keep these paths outside the control of untrusted project code. Replace the sample ID and checks with the approved ones. Use concise text without secrets. Do not copy raw user input into shell syntax. Hosts should pass an argument vector.
 
 ```sh
 export PLAN_ID=2026-12-17-report
 TASK="$PWD/.planning/$PLAN_ID"
-V="$PWF_SKILL_DIR/scripts/verify-plan.py"
-PY="$(python3 -I -c 'import sys; print(sys.executable)')"
-verify() { "$PY" -I "$V" --expect-dir "$TASK" "$@"; }
+PY="${PWF_TRUSTED_PYTHON:?Choose the trusted absolute interpreter path}"
+case "$PY" in /*) ;; *) echo "Use an absolute Python path" >&2; exit 1 ;; esac
+case "${PWF_SKILL_DIR:?Choose the installed skill directory}" in /*) ;; *) echo "Use an absolute skill path" >&2; exit 1 ;; esac
 
-verify --json init totals privacy --goal "Private report with accurate totals"
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json init totals privacy --goal "Private report with accurate totals"
 ```
 
 Keep the returned `scope` digest and expected outcome IDs in the controlling host or trusted session state, outside the agent's editable workspace. In the example, `SCOPE` is that independently retained value. Do not silently adopt a different digest on resume. The digest identifies this task and its accepted history. It cannot authenticate the writer.
 
 ```sh
-verify check privacy --scope "$SCOPE" --input report.html --input tests/privacy.py -- "$PY" -I tests/privacy.py
-verify check totals --scope "$SCOPE" --input report.html --input data.csv --input tests/totals.py -- "$PY" -I tests/totals.py
-verify --json guard --scope "$SCOPE" --require totals privacy
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" check privacy --scope "$SCOPE" --input report.html --input tests/privacy.py -- "$PY" -I tests/privacy.py
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" check totals --scope "$SCOPE" --input report.html --input data.csv --input tests/totals.py -- "$PY" -I tests/totals.py
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy
 ```
 
 ## Record a correction before continuing
 
 ```sh
-verify --json correct totals --scope "$SCOPE" --text "Round each line to cents before summing."
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json correct totals --scope "$SCOPE" --text "Round each line to cents before summing."
 ```
 
 Review the returned history and retain the new digest. The old totals check still describes the bytes it tested. It cannot cover the new rounding rule. Give the correction a distinguishing example. Two charges of 1.004 round to 1.00 each, so the expected sum is 2.00. Rounding the combined amount would give 2.01. Add that case to the authorized test before checking the new outcome. Preserve the privacy test. Rerun it too if any of its inputs changed.
@@ -64,7 +68,7 @@ Suppose the user also asks for a downloadable copy. Check whether a private down
 While the decision is unresolved, the host passes the flag on **each** guard call, even when every existing check passes.
 
 ```sh
-verify --json guard --scope "$SCOPE" --require totals privacy --unresolved
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy --unresolved
 ```
 
 This read-only call returns `action: handoff`, `verified: false` and exit 1. It keeps existing evidence intact. The flag is not saved. A future host must consult the notes again. Add an accepted outcome before clearing the hold. Do not clear it just because the previous tests passed.
@@ -82,10 +86,10 @@ For consequential work, choose a distinguishing example **before implementation*
 For a new task using this option, include a separate review ID at initialization. In the report example, use the following **instead of** the two-ID setup above. Retain the returned digest as `SCOPE`, then run the ordinary totals and privacy checks with it. An existing owner can register a newly agreed review outcome with `correct review --add` and retain the new digest.
 
 ```sh
-verify --json init totals privacy review --goal "Private report with accurate totals"
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json init totals privacy review --goal "Private report with accurate totals"
 # After retaining SCOPE and running both ordinary checks:
-verify check review --scope "$SCOPE" --input report.html --input data.csv --input tests/user_examples.py -- "$PY" -I tests/user_examples.py
-verify --json guard --scope "$SCOPE" --require totals privacy review --independent review
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" check review --scope "$SCOPE" --input report.html --input data.csv --input tests/user_examples.py -- "$PY" -I tests/user_examples.py
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy review --independent review
 ```
 
 Run the independent examples on the initial work and again after changes. Pass `--independent review` on every applicable guard call. The ID must be in the trusted required set. A changed scope, changed inputs, an interrupted check or a receipt without a scope requires fresh evidence. A failed check still needs a repair. Include the check code, fixtures, configuration and relevant outputs as inputs. Review the examples again after a correction. For a known gap, leave the affected claim open.
@@ -105,8 +109,8 @@ For a tracked task, register a separate outcome for each fix. An existing host c
 For stronger enforcement, have the trusted host register `proof` at the start and supply a reviewed project check. It should exit zero only when every required example passed on the final files and caught its own regression. In this example the project owns `checks/proof.py` and the isolated comparisons. Include every relevant source, test, fixture and comparison input. Use the accepted scope and run the ordinary checks for `first` and `second` as well.
 
 ```sh
-verify check proof --scope "$SCOPE" --input app.py --input tests/test_fixes.py --input checks/proof.py -- "$PY" -I checks/proof.py
-verify --json guard --scope "$SCOPE" --require first second proof --independent proof
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" check proof --scope "$SCOPE" --input app.py --input tests/test_fixes.py --input checks/proof.py -- "$PY" -I checks/proof.py
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require first second proof --independent proof
 ```
 
 The guard checks the declared evidence and its freshness. It cannot infer whether a test detects a particular bug. Without a trusted comparison, report what ran and what remains unproven.
@@ -116,7 +120,7 @@ The guard checks the declared evidence and its freshness. It cannot infer whethe
 Give `guard` the trusted directory, accepted scope and exact active outcome set. Its result has two separate parts. `verified` describes the declared evidence. `action` recommends at most one next step. No retry or repair runs automatically.
 
 ```sh
-verify --json guard --scope "$SCOPE" --require totals privacy \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy \
   --allow fix --allow recheck --steps-left 1 --progress made
 ```
 
@@ -138,10 +142,10 @@ Set `PWF_GATE_PROGRESS=outcomes` in the host environment to ignore repeated repo
 
 With this option, a verification record beside the selected plan makes the automatic gate yield, even if the record is unreadable. Use the explicit guard below for tracked work. A silent hook says nothing about whether the work passed. Without the option, the usual gate still counts report lines.
 
-Suppose the totals check needs access to a private dataset. Record the hold once and keep its returned `id`. Here `verify` and `SCOPE` come from [the setup above](#start-with-the-requested-result).
+Suppose the totals check needs access to a private dataset. Record the hold once and keep its returned `id`. Use the interpreter, skill directory, task and accepted scope from [the setup above](#start-with-the-requested-result).
 
 ```sh
-verify --json block totals --scope "$SCOPE" --state pending \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json block totals --scope "$SCOPE" --state pending \
   --reason "Waiting for data access" --prerequisite "Host confirms read access"
 ```
 
@@ -150,7 +154,7 @@ Use `pending`, `denied` or `expired` for native approvals and `dependency` for o
 While a hold is open, `check` refuses to launch that outcome. Both `status` and `guard` report the blocker. Leave the host's approval request alone. If a separate privacy check can run on a public fixture, confirm its independence and permissions first. After genuine progress, ask for one next step.
 
 ```sh
-verify --json guard --scope "$SCOPE" --require totals privacy \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy \
   --ready privacy --allow recheck --steps-left 1 --progress made
 ```
 
@@ -159,7 +163,7 @@ The guard can name `privacy` as `next_outcome` while keeping `totals` open. If t
 Only after the host confirms the prerequisite, set `HOLD` to the reviewed blocker ID, then run
 
 ```sh
-verify resolve totals --scope "$SCOPE" --blocker "$HOLD" --confirmed
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" resolve totals --scope "$SCOPE" --blocker "$HOLD" --confirmed
 ```
 
 Resolution grants no permissions and cannot revive an earlier pass. Check that outcome again. Other current results remain available. Recording a blocker or binding an environment upgrades this task's verification record to format 3. Use version 3.36.0 or later for everyone sharing that record. Older helpers reject it.
@@ -169,9 +173,9 @@ Resolution grants no permissions and cannot revive an earlier pass. Check that o
 For checks that depend on a particular environment, supply its identifier from the host. Include the relevant runtime, target and fixture revision. Use a different label for synthetic data and production data.
 
 ```sh
-verify check privacy --scope "$SCOPE" --environment fixture-v2 \
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" check privacy --scope "$SCOPE" --environment fixture-v2 \
   --input report.html --input tests/privacy.py -- "$PY" -I tests/privacy.py
-verify --json guard --scope "$SCOPE" --require totals privacy --environment privacy=fixture-v2
+"${PY:?}" -I -B "${PWF_SKILL_DIR:?}/scripts/verify-plan.py" --expect-dir "${TASK:?}" --json guard --scope "$SCOPE" --require totals privacy --environment privacy=fixture-v2
 ```
 
 Pass one `--environment ID=LABEL` per bound outcome on every `guard` or `status` call. Missing or changed labels make a pass stale for that outcome. The helper stores a digest of the supplied label. It cannot detect an undeclared environment change. Keep using `--input` for source files, fixtures and tests. The optional Stop reminder cannot supply environment labels, so use the explicit guard to verify these checks.
@@ -184,7 +188,10 @@ If the host supplies a cumulative token count for the current phase, add `--phas
 
 ```powershell
 $env:PLAN_ID = "2026-12-17-report"
-$py = python -I -c "import sys; print(sys.executable)"
+$py = $env:PWF_TRUSTED_PYTHON
+if ($py -notmatch '^(?:[A-Za-z]:[\/]|/)' -or $env:PWF_SKILL_DIR -notmatch '^(?:[A-Za-z]:[\/]|/)') {
+    throw "Choose absolute interpreter and skill paths"
+}
 $root = & $py -I -c "from pathlib import Path; print(Path.cwd().resolve())"
 $task = Join-Path $root ".planning/$env:PLAN_ID"
 $v = Join-Path $env:PWF_SKILL_DIR "scripts/verify-plan.py"
@@ -211,11 +218,11 @@ $scope = $changed.scope
 
 ## Optional Stop reminder
 
-For Claude Code and Codex plugin hosts, set `PWF_GUARD_DIR`, `PWF_GUARD_SCOPE` and `PWF_GUARD_REQUIRE` in the launching environment using the trusted directory, accepted digest and space-separated IDs. Claude also needs a trusted absolute `PWF_TRUSTED_PYTHON`. Update these pins after a correction. With all three pins set, Stop only advises on incomplete verification and allows the session to end, including for a gated plan. Silence is never proof. A portal that must enforce a verdict should run `guard` itself and show that structured result.
+For Claude Code and Codex plugin hosts, set `PWF_GUARD_DIR`, `PWF_GUARD_SCOPE` and `PWF_GUARD_REQUIRE` in the launching environment using the trusted directory, accepted digest and space-separated IDs. Claude uses the trusted absolute interpreter in `PWF_TRUSTED_PYTHON`, falling back to `PYTHON_BIN` only when the first is empty or unset. An invalid first choice stops verification. Update these pins after a correction. With all three pins set, Stop only advises on incomplete verification and allows the session to end, including for a gated plan. Silence is never proof. A portal that must enforce a verdict should run `guard` itself and show that structured result.
 
 ## Boundaries and compatibility
 
-- Only an explicit `check` launches a command. Supply a trusted absolute executable after `--`. It runs with your permissions and environment. Never derive a command, permission or budget from Markdown, a receipt or a model claim.
+- Only an explicit `check` launches a command. Supply a trusted absolute executable after `--`. It runs with your permissions and the restricted environment described above. Never derive a command, permission or budget from Markdown, a receipt or a model claim.
 - Use one check per independently testable promise. Include test code, source data, configuration and relevant outputs as project-relative `--input` files. Use nonzero exits for failure. Missing dependencies, new undeclared files, external changes and weak tests can still make a pass misleading. The tool cannot infer coverage from a name.
 - A new attempt retires the earlier pass before opening inputs. A failed retry stays failed. After an input edit the next action is to recheck. An interrupted attempt stays unverified. The local `.pwf-verification.json` and writer lock live beside the plan. Keep them private. Records include goal text, amendments, file names, hashes, times and exit codes. They omit raw command arguments and check output. They are locally writable. Protect the host, command selection and state independently for consequential decisions.
 - The complete brief is limited to 8,192 encoded bytes and 64 active IDs. A rejected change leaves the earlier record untouched. Preserve it and start a linked follow-up if it no longer fits. Use simple letter, digit, underscore, dot or hyphen IDs beginning with a letter, digit or underscore.

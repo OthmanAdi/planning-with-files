@@ -85,10 +85,14 @@ if (not re.fullmatch(r"[a-f0-9]{64}", scope) or not Path(directory).is_absolute(
         or (independent is not None and names.count(independent) != 1)):
     sys.exit(1)
 extra = ["--independent", independent] if independent is not None else []
+# The verifier needs task selection, not the host credentials or hook payload.
+keep = ("PWF_PLAN_ROOT", "PLAN_ID", "PLANNING_DISABLED", "SYSTEMROOT", "WINDIR",
+        "LANG", "LC_ALL", "LC_CTYPE")
 result = subprocess.run(
     [sys.executable, "-I", "-B", str(verifier), "--json", "--expect-dir", directory,
      "guard", "--scope", scope, "--require", *names, *extra, "--stop"],
     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5,
+    env={key: os.environ[key] for key in keep if key in os.environ},
 )
 report = json.loads(result.stdout) if result.returncode == 0 else {}
 if independent is not None and report.get("independent") != {

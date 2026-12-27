@@ -379,6 +379,30 @@ def environment_pin(label):
     return digest(label.encode("utf-8"))
 
 
+def check_environment(names):
+    """Grant a check only basic runtime settings and explicitly named extras.
+
+    This limits accidental credential exposure. A child still runs as the
+    caller and can read anything that account can access on disk.
+    """
+    basic = ("LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TMP", "TEMP")
+    if os.name == "nt":
+        basic += ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE")
+    env = {key: os.environ[key] for key in basic if key in os.environ}
+    if os.name == "nt":
+        system = Path(os.environ["SYSTEMROOT"])
+        require(system.is_absolute(), "invalid system directory")
+        env["PATH"] = os.pathsep.join((str(system / "System32"), str(system)))
+    else:
+        env["PATH"] = os.defpath
+    for name in names:
+        require(re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name) and name in os.environ,
+                "--pass-env requires the name of an existing variable")
+        key = name.upper() if os.name == "nt" else name
+        env[key] = os.environ[key]
+    return env
+
+
 def change_blocker(args, state):
     require(args.expect_dir is not None, "pin the task with --expect-dir")
     require(contract(state)[0]["scope"] == args.scope, "scope changed, review the goal")
@@ -408,6 +432,8 @@ def change_blocker(args, state):
 
 def check(args, cmd, selection, path, state):
     root, _, snapshot = selection
+    if args.pass_env or root != Path.cwd().resolve(strict=True):
+        require(args.expect_dir is not None, "pin the task with --expect-dir for a different root or extra variables")
     require(state["version"] >= 2 or (args.scope is None and args.environment is None),
             "scope and environment pins require a tracked goal")
     require(args.outcome in state["required"], "unknown outcome")
@@ -417,6 +443,7 @@ def check(args, cmd, selection, path, state):
         require(Path(cmd[0]).suffix.lower() not in (".bat", ".cmd"),
                 "run a trusted executable directly, not a batch file")
     require(1 <= len(args.inputs) <= 64, "supply 1 to 64 input files")
+    child_env = check_environment(args.pass_env)
     attempt = {"time": datetime.now(timezone.utc).isoformat(), "exit": None,
                "plan": snapshot, "command_sha256": digest(encode(cmd))}
     if state["version"] >= 2:
@@ -439,7 +466,8 @@ def check(args, cmd, selection, path, state):
     require(selected(args.expect_dir) == selection, "task changed during preflight")
     store(path, state)
     # No shell interpolation, replay, implicit retries or capture of arguments/output.
-    proc = subprocess.run(cmd, cwd=root, shell=False, check=False)
+    proc = subprocess.run(cmd, cwd=root, shell=False, check=False,
+                          stdin=subprocess.DEVNULL, env=child_env)
     require(selected(args.expect_dir) == selection and load(path, state["binding"]) == state,
             "task or record changed during verification")
     result = current(root, snapshot, dict(attempt, exit=proc.returncode))
@@ -697,6 +725,8 @@ def main(argv):
     run.add_argument("--scope", help="required for tracked goals, use the previously accepted scope digest")
     run.add_argument("--input", dest="inputs", required=True, action="append", metavar="FILE")
     run.add_argument("--environment", metavar="LABEL", help="pin the check to a host-supplied target or runtime")
+    run.add_argument("--pass-env", metavar="NAME", action="append", default=[],
+                     help="forward one reviewed environment variable to this command (requires --expect-dir)")
     status = commands.add_parser("status", help="rehash inputs without running checks", allow_abbrev=False)
     status.add_argument("--require", nargs="+", metavar="ID", help="require exactly this set of outcomes")
     guard = commands.add_parser("guard", help="decide one next action without executing it", allow_abbrev=False)

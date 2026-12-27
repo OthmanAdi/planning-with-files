@@ -199,6 +199,7 @@ def test_no_implicit_or_partial_activation(host, monkeypatch):
 
 def test_only_installed_guard_runs_after_session_admission(host, monkeypatch, tmp_path):
     adapter, project = host
+    monkeypatch.setenv("PWF_UNRELATED_SECRET", "synthetic-private")
     arm(host, monkeypatch)
     install = tmp_path / "trusted plugin"
     if adapter == "claude":
@@ -222,8 +223,10 @@ def test_only_installed_guard_runs_after_session_admission(host, monkeypatch, tm
     stop(host, install=install)  # missing verifier
     helper = scripts / "verify-plan.py"
     helper.write_text(
-        "import json, sys\n"
+        "import json, os, sys\n"
         "from pathlib import Path\n"
+        "assert 'PWF_UNRELATED_SECRET' not in os.environ\n"
+        "assert not sys.stdin.buffer.read()\n"
         "Path(__file__).with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))\n"
         "print('private malformed response')\n"
     )
@@ -257,7 +260,7 @@ def test_only_installed_guard_runs_after_session_admission(host, monkeypatch, tm
         "import json, os, sys\n"
         "from pathlib import Path\n"
         "Path(__file__).with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))\n"
-        "print(json.dumps(dict(verified=True, scope=os.environ['PWF_GUARD_SCOPE'], action='handoff')))\n"
+        "print(json.dumps(dict(verified=True, scope=sys.argv[sys.argv.index('--scope')+1], action='handoff')))\n"
     )
     stop(host, install=install)
     assert json.loads(args.read_text()) == [
@@ -282,3 +285,18 @@ def test_claude_requires_positive_result_from_pinned_interpreter(tmp_path, monke
     unusable.chmod(0o755)
     monkeypatch.setenv("PWF_TRUSTED_PYTHON", str(unusable))
     stop(("claude", project))
+
+
+def test_claude_trusted_python_precedence(host, monkeypatch):
+    if host[0] != "claude":
+        pytest.skip("Only Claude uses the shell interpreter pin")
+    arm(host, monkeypatch)
+    run_checks(host)
+    monkeypatch.setenv("PYTHON_BIN", sys.executable)
+    monkeypatch.delenv("PWF_TRUSTED_PYTHON")
+    stop(host, None)
+    monkeypatch.setenv("PWF_TRUSTED_PYTHON", "relative-python")
+    stop(host)
+    monkeypatch.setenv("PWF_TRUSTED_PYTHON", sys.executable)
+    monkeypatch.setenv("PYTHON_BIN", "relative-python")
+    stop(host, None)
