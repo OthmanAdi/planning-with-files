@@ -80,3 +80,16 @@ def test_per_requirement_evidence_stays_in_the_three_file_loop(relative):
     assert "Remove just one fix" in guide
     assert "--require first second proof --independent proof" in guide
     assert "guard --independent ID" in rest
+
+
+@pytest.mark.parametrize("relative", SKILLS)
+def test_requested_reply_is_saved_preserved_and_delivered(relative):
+    body = (ROOT / relative).read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    opening, handoff = body.split("## When a request changes", 1)
+    assert "`task_plan.md`" in opening
+    assert "`## Final reply`" in opening and "nonsecret" in opening
+    assert "until delivered or superseded" in opening
+    assert "including in the reply draft" in handoff
+    assert "Reread `## Final reply`" in handoff
+    assert "user-facing response" in handoff
+    assert "Verify against user instructions, privacy and current evidence" in handoff

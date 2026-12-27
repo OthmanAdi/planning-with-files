@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.3"><strong>New in v3.36.3</strong></a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.0"><img src="https://img.shields.io/badge/release-v3.37.0-176b55" alt="Release v3.37.0"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -86,7 +86,7 @@ Save each requirement with a check that would fail if the agent missed it. Keep 
 | **Plan drift**. A new request silently replaces an earlier one. | `findings.md` records decisions and the reasons behind them. | “Which earlier requirements still apply?” |
 | **Hallucinated completion**. The agent reports success with missing or stale tests. | `progress.md` records what ran, what failed and which version was checked. | “Show me the result for each requirement on the current files.” |
 
-Use the [optional verification guard](skills/planning-with-files/verification.md) to check whether recorded evidence is current. You still need to choose tests that cover the actual risks. Automatic recovery reads project planning files only. Reading earlier session records requires an explicit request.
+Use the [optional verification guard](skills/planning-with-files/verification.md) to check whether recorded evidence is current. You still need to choose tests that cover the actual risks. Automatic recovery reads project planning files only. Reading earlier session records requires an explicit request. [Choose a history source](skills/planning-with-files/reference.md#local-session-history) on shared installations.
 
 The skill works across 60+ agents through the Agent Skills standard. Native integrations include Claude Code, Codex CLI, Qoder CLI, Pi, Hermes Agent, OpenCode, and DeepSeek Harness.
 
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.3)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.0)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/Oscar-Williams" title="@Oscar-Williams"><img src="https://github.com/Oscar-Williams.png?size=56" width="48" height="48" alt="@Oscar-Williams"></a>
   <a href="https://github.com/0RAJA" title="@0RAJA"><img src="https://github.com/0RAJA.png?size=56" width="48" height="48" alt="@0RAJA"></a>
   <a href="https://github.com/TheoCui-Saulcy" title="@TheoCui-Saulcy"><img src="https://github.com/TheoCui-Saulcy.png?size=56" width="48" height="48" alt="@TheoCui-Saulcy"></a>
   <a href="https://github.com/hyofeng" title="@hyofeng"><img src="https://github.com/hyofeng.png?size=56" width="48" height="48" alt="@hyofeng"></a>
@@ -278,6 +279,21 @@ Suppose your agent checked a package README, edited the source and lost its sess
 | `task_plan.md` | Which phase is open and what to do next |
 | `findings.md` | Why the package README is generated from the source |
 | `progress.md` | Which revision passed and which attempt was interrupted |
+
+<a id="keep-the-final-reply-in-the-plan"></a>
+
+### Keep the final reply in the plan
+
+Suppose you ask your agent to fix a failed import and tell QA which sample to rerun. It might save the sample number in its research notes and still leave it out of the handoff.
+
+In the main English skill, the Codex plugin and Pi, the agent now drafts the requested details in the selected `task_plan.md` as soon as you ask.
+
+```markdown
+## Final reply
+Ask QA to rerun sample FC-218 with the updated importer.
+```
+
+If you change the sample, the agent updates that line. Before replying, it checks the draft against your latest instructions and reports the actual test result, even if the check failed. Keep secrets out of the plan.
 
 For one saved outcome, use `init-session.sh --quick "Task name"` or `init-session.ps1 -Quick "Task name"`. Both create one phase, an acceptance check and a next step. For work with dependencies or several handoffs, omit the quick flag.
 
@@ -515,6 +531,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.37.0** | [Keep requested handoff details in the plan](#keep-the-final-reply-in-the-plan). Pi shows all 20 progress lines. PowerShell checks that the planning directory stays inside the project. |
 | **v3.36.3** | Shortens the npm README and links to the full reference and release history. Keeps the sponsor table, contributor portraits and installation instructions. |
 | **v3.36.2** | Incomplete [Stop verification settings](docs/tracked-stop.md) no longer request another turn in Claude Code or Codex. The shell and PowerShell gates require the exact `gate` token in the project or plan `.mode` file. |
 | **v3.36.1** | [Choose the history source](skills/planning-with-files/reference.md#local-session-history) on shared installs. Pi startup stays in process. [Archive and restore](skills/planning-with-files/plan-inventory.md#archive-and-restore) report partial moves. [Verification checks](skills/planning-with-files/verification.md#what-runs-and-who-controls-it) receive a restricted environment. |
@@ -959,6 +976,7 @@ Pi runtime modes:
 2. On resume, select one task and read all three files. A preview can omit failures.
 3. When the request changes, retire conflicting actions and preserve unaffected work.
 4. Verify each outcome. End the progress log with the latest result, its source and the next safe action.
+5. Check the final reply against the details the user asked to receive.
 
 ## Acknowledgments
 

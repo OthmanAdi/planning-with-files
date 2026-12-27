@@ -72,6 +72,7 @@ def run_ps1(cwd: Path, env_extra: dict | None = None, args: list[str] | None = N
         env=scrubbed_env(env_extra),
         capture_output=True,
         text=True,
+        check=True,
         timeout=120,
     )
     return result.stdout.strip()
@@ -207,6 +208,75 @@ class ResolverPinParityTests(PinTreeMixin):
         self.assert_parity(
             {"PWF_PLAN_ROOT": str(self.project), "PLAN_ID": "plan-b"}, "plan-b"
         )
+
+
+@unittest.skipUnless(pwsh_exe(), "requires PowerShell")
+class PowerShellContainmentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tree = tempfile.TemporaryDirectory(prefix="pwf-ps-containment-")
+        self.addCleanup(tree.cleanup)
+        self.base = Path(tree.name)
+        self.root = self.base / "project"
+        self.root.mkdir()
+
+    def link(self, path: Path, target: Path) -> None:
+        try:
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(str(target), str(path))
+            else:
+                path.symlink_to(target, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"directory links unavailable: {exc}")
+
+    def plan(self, store: Path, name: str = "alpha") -> None:
+        directory = store / name
+        directory.mkdir(parents=True)
+        (directory / "task_plan.md").write_text("# Test\n", encoding="utf-8")
+
+    def test_outside_planning_directory_never_selects_or_counts_plans(self) -> None:
+        store = self.base / "project-other"
+        self.plan(store)
+        self.link(self.root / ".planning", store)
+        self.assertEqual("", run_ps1(self.root, {"PLAN_ID": "alpha"}))
+        self.assertEqual("", run_ps1(self.root))  # newest
+        (store / ".active_plan").write_text("alpha\n", encoding="utf-8")
+        pin = {"PWF_PLAN_ROOT": str(self.root)}
+        self.assertEqual("", run_ps1(self.base, pin, ["-IncludePinnedRoot"]))
+        self.plan(store, "beta")
+        self.assertEqual("", run_ps1(self.root, args=["-CheckAmbiguity"]))
+
+    def test_custom_relative_store_checks_ancestors_and_preserves_a_valid_path(self) -> None:
+        self.plan(self.root / "sub" / "plans")
+        self.plan(self.base / "other" / "plans")
+        self.link(self.root / "alias", self.base / "other")
+        env = {"PLAN_ID": "alpha"}
+        self.assertEqual("", run_ps1(self.root, env, ["-PlanRoot", "alias/plans"]))
+        selected = run_ps1(self.root, env, ["-PlanRoot", "sub/plans"])
+        self.assertEqual(self.root / "sub" / "plans" / "alpha", self.root / selected)
+
+    def test_case_distinct_sibling_is_outside(self) -> None:
+        other = self.base / "PROJECT"
+        if other.exists():
+            self.skipTest("requires a case-sensitive filesystem")
+        self.plan(other / "plans")
+        self.assertEqual("", run_ps1(self.root, {"PLAN_ID": "alpha"},
+                                     ["-PlanRoot", str(other / "plans")]))
+
+    def test_contained_store_and_project_alias_preserve_read_only_resolution(self) -> None:
+        self.plan(self.root / "store")
+        self.link(self.root / ".planning", self.root / "store")
+        alias = self.base / "alias"
+        self.link(alias, self.root)
+        env = {"PWF_PLAN_ROOT": str(alias), "PLAN_ID": "alpha"}
+        self.assertEqual(alias / ".planning" / "alpha", Path(run_ps1(self.base, env)))
+        self.assertEqual("", run_ps1(self.base, env, ["-Writer", "phase-status"]))
+
+    def test_absent_store_preserves_pinned_legacy_root(self) -> None:
+        (self.root / "task_plan.md").write_text("# Test\n", encoding="utf-8")
+        selected = run_ps1(self.base, {"PWF_PLAN_ROOT": str(self.root)}, ["-IncludePinnedRoot"])
+        self.assertEqual(self.root, Path(selected))
 
 
 if __name__ == "__main__":

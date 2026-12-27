@@ -111,6 +111,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Oscar (@Oscar-Williams)](https://github.com/Oscar-Williams)**, [PR #428](https://github.com/OthmanAdi/planning-with-files/pull/428)
+  - Fixed Pi’s 20-line progress preview and covered LF, CRLF and files without a final newline.
+
 - **[TheoCui](https://github.com/TheoCui-Saulcy)**, [PR #426](https://github.com/OthmanAdi/planning-with-files/pull/426)
   - Tested two installation routes on AtomCode 5.3.1 for Linux and documented which hooks run.
 
@@ -552,6 +555,7 @@ Thank you to everyone who reported issues, provided feedback, and helped test fi
   - Proposed tracking outcomes and blockers so repeated approval reports do not keep a gated task running.
 
 - **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+  - Reproduced the Pi progress preview bug and checked the fix against the tail command on macOS in [PR #428](https://github.com/OthmanAdi/planning-with-files/pull/428).
   - Showed that the path test alone could miss a dropped UTF-8 flag and suggested checking every handler.
 
 - **[@hodosbuild](https://github.com/hodosbuild)**, [Issue #420](https://github.com/OthmanAdi/planning-with-files/issues/420)
@@ -612,6 +616,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 139 (138 community contributors plus the maintainer)
+**Total Contributors:** 140 (139 community contributors plus the maintainer)
 
 *Last updated: 2026-12-27*

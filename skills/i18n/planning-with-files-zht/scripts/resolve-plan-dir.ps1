@@ -167,10 +167,36 @@ public static class PwfResolverNative {
 
 function Get-FinalDirectoryPath {
     param([string]$Path)
+    # A relative -PlanRoot follows Set-Location, which can differ from the
+    # native process working directory. Keep the original spelling for output.
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     if ($script:IsWindowsHost) {
-        return [PwfResolverNative]::FinalDirectoryPath($Path)
+        return [PwfResolverNative]::FinalDirectoryPath($full)
     }
-    return (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
+    # Resolve-Path can preserve symlink components on Unix. Use the same
+    # realpath contract as set-active-plan.ps1, including linked ancestors.
+    if (-not ("PwfResolverUnix" -as [type])) {
+        Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+public static class PwfResolverUnix {
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr realpath(string path, IntPtr resolved);
+    [DllImport("libc")]
+    private static extern void free(IntPtr pointer);
+
+    public static string FinalDirectoryPath(string path) {
+        IntPtr resolved = realpath(path, IntPtr.Zero);
+        if (resolved == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
+        try { return Marshal.PtrToStringAnsi(resolved); }
+        finally { free(resolved); }
+    }
+}
+'@
+    }
+    return [PwfResolverUnix]::FinalDirectoryPath($full)
 }
 
 function Test-FullyQualifiedLocalPath {
@@ -215,12 +241,8 @@ function Test-ValidSlug {
     return $Name -match '^[A-Za-z0-9_][A-Za-z0-9._-]*$'
 }
 
-# Containment guard (security A1.3): a resolved plan dir must canonicalize to
-# a path under the project root. A directory symlink/junction inside a valid
-# slug pointing outside the workspace would otherwise let the hooks hash and
-# inject an arbitrary file. Resolve-Path follows reparse points; we compare
-# the real paths. Fails CLOSED on canonicalization failure, matching
-# resolve-plan-dir.sh.
+# Check the physical boundary with a directory separator. A case-distinct
+# sibling on Unix is outside the project. Fail closed if either lookup fails.
 function Test-WithinRoot {
     param([string]$Candidate)
     try {
@@ -230,10 +252,13 @@ function Test-WithinRoot {
         return $false
     }
     if (-not $rootReal -or -not $candReal) { return $false }
-    $rootNorm = $rootReal.TrimEnd('\', '/')
-    $candNorm = $candReal.TrimEnd('\', '/')
-    if ($candNorm -eq $rootNorm) { return $true }
-    return $candNorm.StartsWith($rootNorm + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)
+    $separator = [IO.Path]::DirectorySeparatorChar
+    $comparison = [StringComparison]::Ordinal
+    if ($script:IsWindowsHost) { $comparison = [StringComparison]::OrdinalIgnoreCase }
+    $rootNorm = $rootReal.TrimEnd($separator)
+    $candNorm = $candReal.TrimEnd($separator)
+    return $candNorm.Equals($rootNorm, $comparison) -or
+        $candNorm.StartsWith($rootNorm + $separator, $comparison)
 }
 
 # A linked plan directory (symlink or junction) is never selectable: not by
@@ -288,13 +313,21 @@ function Write-Selection([string]$Directory) {
     Write-Output $Directory
 }
 
-if ($Writer) {
-    $container = Get-Item -LiteralPath $PlanRoot -Force -ErrorAction SilentlyContinue
-    if ($container) {
-        if (-not $container.PSIsContainer -or (Test-LinkedDirectory $container)) { exit 0 }
-        if ($script:IsWindowsHost) {
-            try { [PwfResolverNative]::WriterDirectory($PlanRoot).Dispose() } catch { exit 0 }
-        }
+# Check the store before reading a pointer or counting plans. A contained
+# store link remains readable, but writers still require a real directory.
+try {
+    $container = Get-Item -LiteralPath $PlanRoot -Force -ErrorAction Stop
+} catch [System.Management.Automation.ItemNotFoundException] {
+    $container = $null  # A legacy project may have no .planning directory.
+} catch {
+    exit 0
+}
+if ($container) {
+    if (-not $container.PSIsContainer) { exit 0 }
+    if ($Writer -and (Test-LinkedDirectory $container)) { exit 0 }
+    if (-not (Test-WithinRoot $PlanRoot)) { exit 0 }
+    if ($Writer -and $script:IsWindowsHost) {
+        try { [PwfResolverNative]::WriterDirectory($PlanRoot).Dispose() } catch { exit 0 }
     }
 }
 $activeFile = Join-Path $PlanRoot ".active_plan"

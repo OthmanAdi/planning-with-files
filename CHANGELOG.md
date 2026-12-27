@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.0] - 2026-12-27
+
+### Changed
+
+- When you ask for specific details in a later reply, the main English skill, the Codex plugin and Pi now tell the agent to draft them under `## Final reply` in the selected `task_plan.md`. The agent carries that draft through updates, applies corrections and checks it against your request before answering.
+- The guide asks agents to test each reported defect separately through the public API and preserve the limits and exceptions in the request.
+
+### Fixed
+
+- Pi now keeps the last 20 lines of `progress.md` whether the file ends with LF, CRLF or no newline. A trailing newline used to push the oldest of those lines out of the preview, which could hide a failed check ([#428](https://github.com/OthmanAdi/planning-with-files/pull/428)).
+
+### Security
+
+- PowerShell checks the physical location of the planning directory before reading the active pointer or looking for named plans. It rejects a directory that resolves outside the project, including through a linked parent. On Unix it also distinguishes paths that differ only by case.
+
+### Thanks
+
+- [@Oscar-Williams](https://github.com/Oscar-Williams) fixed the Pi progress preview and added regression tests for all three cases ([#428](https://github.com/OthmanAdi/planning-with-files/pull/428)).
+- [@TanmayShah29](https://github.com/TanmayShah29) verified the Pi fix against the previous code and compared the preview with `tail -n 20` on macOS ([#428](https://github.com/OthmanAdi/planning-with-files/pull/428)).
+
 ## [3.36.3] - 2026-12-27
 
 ### Fixed

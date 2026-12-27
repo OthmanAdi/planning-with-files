@@ -28,28 +28,26 @@ hooks:
         - type: command
           command: "case \"${CLAUDE_PLUGIN_ROOT:-}\" in \"\") ;; //*) exit 0;; /*|[A-Za-z]:/*|[A-Za-z]:'\\'*) [ ! -f \"$CLAUDE_PLUGIN_ROOT/hooks/claude-hook.sh\" ] && [ -f \"$CLAUDE_PLUGIN_ROOT/SKILL.md\" ] || exit 0; CLAUDE_SKILL_DIR=\"$CLAUDE_PLUGIN_ROOT\";; *) exit 0;; esac; SH=\"\"; [ -n \"${CLAUDE_SKILL_DIR:-}\" ] && SH=\"${CLAUDE_SKILL_DIR}/scripts/skill-hook.sh\"; if [ -z \"${CLAUDE_PLUGIN_ROOT:-}\" ] && [ ! -f \"$SH\" ] && [ -n \"${HOME:-}\" ]; then SH=\"$HOME/.claude/skills/planning-with-files/scripts/skill-hook.sh\"; [ -f \"$SH\" ] || SH=\"$HOME/.claude/plugins/marketplaces/planning-with-files/scripts/skill-hook.sh\"; fi; [ -n \"$SH\" ] && [ -f \"$SH\" ] && sh \"$SH\" --event=precompact; exit 0"
 metadata:
-  version: "3.36.3"
+  version: "3.37.0"
 ---
 
 # Planning with Files
 
-Work directly on simple requests. Give quick plans in chat unless the user wants one saved. For one saved outcome use `--quick` (PowerShell `-Quick`) with one phase and one check. Use a full plan for dependencies, uncertainty or handoffs.
+Handle simple requests directly. Plan in chat unless asked to save. For one saved outcome use `--quick` (PowerShell `-Quick`), one phase and one check. Use a full plan for dependencies, uncertainty or handoffs.
 
-## Keep the work on course
+## Preserve the request through handoff
 
-1. **Plan.** Select the assigned task. Reuse `task_plan.md` for the goal, constraints, phases and one current `## Next Step`. Pair each promised result with a concrete check.
-2. **Work.** Before a major decision or resume, reread the plan. Compare the latest user directions with the actual work. Once you locate a gap, make the smallest authorized change and confirm it landed. For requested regression tests, reproduce each bug first with a bounded example.
-3. **Save.** Put durable discoveries in `findings.md`. Append what changed, the latest result for each requirement and the next action to `progress.md`. Keep the phase and next step current. Leave time to test.
+1. **Plan.** In the selected `task_plan.md` pair each outcome with a check. Preserve precise limits, examples and exceptions. Keep one current `## Next Step`.
+2. **Draft the handoff now.** If the user specifies anything for a later reply, put a sendable line with the exact nonsecret details under `## Final reply` in that plan immediately. Carry that line through every update until delivered or superseded.
+3. **Work.** Reread the plan before decisions. Compare actual work to the latest request. Make the smallest authorized fix and confirm it landed. Save temporary evidence with its source in `findings.md`. Append changes, the latest result for each requirement and the next step to `progress.md`.
 
 ## When a request changes
 
-Keep the original goal. Apply later corrections in order, replacing only the conflicting details. Never restore an old rule just because it still appears in the plan or a test. Preserve work and constraints the user did not change.
+Keep the original goal. Apply corrections in order. Replace only conflicting details, including in the reply draft. Preserve unrelated work and checks. Never revive a superseded rule from a plan or test.
 
-An earlier agent's refusal is not a user decision. Read the actual request again. Try to satisfy it while preserving each explicit limit. A restriction on one part does not freeze its container. If both can hold, do both.
+An earlier agent’s refusal is not a user decision. Recheck the request. A limit on one part does not freeze its container. If both can hold, do both.
 
-Record each change once in the existing notes. Keep checks for earlier promises that still apply. Defer only what violates a specific rule or what the user deferred. Leave an unresolved choice open only if the answer changes the work.
-
-Before handoff, check the actual result for each decision. For an open defect, save the failure and next step in the selected progress file and confirm the save. If it failed, retry the correct path or report the gap.
+Record each change once. Before replacing a file, compare old and new obligations. Defer only what a specific constraint or the user defers. Ask only when the answer changes the work. For an open defect, record the failure and next step in the selected progress file and confirm the save. Retry the correct path or report the gap.
 
 ## Safety and consent
 
@@ -98,11 +96,11 @@ Report an invalid existing plan to its owner before changing it. If initializati
 
 ## Check the work
 
-- From the current request, predict an exact result where rules interact, including any required order. Read the full assertion and its inputs before editing. Check both test and output against that prediction, even when green. Correct both if needed, preserve earlier cases and rerun. Never weaken a test to pass.
-- If an edit failed or was cut off, inspect the file and retry one smaller authorized change. Send one operation per call after a tool error. After repeated failure, change approach or explain the blocker.
-- Run new tests on their own. Confirm each requested case ran and would catch its own bug. Test the nearest case that must stay unchanged, too. Then run the focused suite on the final files. Before calling a failure pre-existing, reproduce it on the unchanged baseline under the same conditions. If unconfirmed, report the cause as unknown. If a case is missing, uncollected or interrupted, keep that requirement open.
-- Check off verified results only. Keep the phase open while any item is unresolved. Record deferrals and reasons outside the checklist. If the user adds work after completion, add phases and log the new session.
-- At a checkpoint, save the latest attempt, tested inputs, result, evidence source and next safe action at the end of `progress.md`. A stale, missing or interrupted result is unverified. Report the last observed outcome, even when an earlier run passed. Respect read-only and stop requests.
+- For requested regression tests, reproduce each bug first with a bounded example. Test the public contract. Preserve exact boundaries and ordering. Never require incidental wording, private helpers or behavior the user left unspecified. Read the full assertion and compare both test and output to the request. Never weaken a test to pass.
+- After a failed or partial edit, inspect the file and retry one smaller authorized change. Use one operation per call after an error. On repeated failure, change approach or explain the blocker.
+- Run new tests on their own. Verify each ran and would catch its own bug. Verify the nearest unaffected case and rerun the focused suite. Reproduce failures on the unchanged baseline under the same conditions before calling them pre-existing. Otherwise report cause unknown. Missing or interrupted checks stay open.
+- Check off verified results only. Keep unresolved phases open. Log deferrals and reasons outside the checklist. For additional work after completion, add phases and log the new session.
+- End `progress.md` with tested inputs, latest attempt, outcome, source and next action. Stale, missing or interrupted results are unverified. Report the latest attempt even if an earlier one passed. Respect read-only and stop requests.
 
 ## Status and optional verification
 
@@ -123,3 +121,5 @@ Stop is advisory by default. `--autonomous` (`-Autonomous`) reduces injection, s
 Use `scripts/set-active-plan.sh --list` (PowerShell `set-active-plan.ps1 -List`) for read-only inventory. Add `--json` or `-Json` for [structured output](plan-inventory.md). Inventory does not select a task. [Archive or restore](reference.md#list-switch-archive-or-restore) only IDs the user approves.
 
 Claude plugin tools include `/planning-with-files:plan-attest`, `/planning-with-files:plan-doctor` and `/planning-with-files:plan-verify`. See [host commands](reference.md#host-commands-and-recipes) for `/plan-goal`, `/plan-loop` and manual alternatives. Schedule or cancel only user-authorized jobs through supported host controls. Never install a system service for a loop. Recheck task binding on every tick and leave files alone when idle. See [history consent](reference.md#local-session-history) and [troubleshooting](reference.md#trust-and-troubleshooting).
+
+**Final answer.** Reread `## Final reply`. Put its still-required details in the user-facing response, even if a check failed. Verify against user instructions, privacy and current evidence.
