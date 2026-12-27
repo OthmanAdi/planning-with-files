@@ -39,7 +39,7 @@ def snapshot(root):
     return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in root.rglob("*") if p.is_file()}
 
 
-def stop(host, expected=WARNING, *, install=ROOT, cwd=None, **payload):
+def stop(host, expected=WARNING, *, install=ROOT, cwd=None, child_env=None, **payload):
     adapter, project = host
     if adapter == "claude":
         cmd = [SH, install / "hooks" / "claude-hook.sh", "stop"]
@@ -48,7 +48,7 @@ def stop(host, expected=WARNING, *, install=ROOT, cwd=None, **payload):
     cwd = cwd or project
     event = {"session_id": "native", "cwd": str(cwd), "stop_hook_active": False, **payload}
     before = snapshot(project)
-    result = subprocess.run(cmd, input=json.dumps(event).encode(), cwd=cwd,
+    result = subprocess.run(cmd, input=json.dumps(event).encode(), cwd=cwd, env=child_env,
                             capture_output=True, timeout=15)
     assert result.returncode == 0 and not result.stderr, result
     assert (json.loads(result.stdout) if result.stdout.strip() else None) == expected
@@ -182,19 +182,69 @@ def test_isolation_and_explicit_disable_precede_guard(host, monkeypatch):
     stop(host, None, cwd=project.parent)
 
 
-def test_no_implicit_or_partial_activation(host, monkeypatch):
+def test_partial_configuration_warns_without_activating_the_phase_gate(host, monkeypatch):
     if not SH:
         pytest.skip("legacy Stop uses POSIX sh")
     project = host[1]
     arm(host, monkeypatch)
+    # A missing pin must never turn a tracked handoff into another work turn.
+    # Check the completed case too: silence could be mistaken for verification.
     for key in KEYS:
         with monkeypatch.context() as change:
             change.delenv(key)
+            stop(host)
+    plan = project / "task_plan.md"
+    plan.write_text("### Phase 1: Work\n**Status:** in_progress\n")
+    (project / ".mode").write_text("autonomous gate\n")
+    (project / ".plan-attestation").write_text(hashlib.sha256(plan.read_bytes()).hexdigest())
+    for key in KEYS:
+        with monkeypatch.context() as change:
+            change.delenv(key)
+            stop(host)
+            change.setenv(key, "")
+            stop(host)
+        with monkeypatch.context() as change:
+            for other in KEYS:
+                if key != other:
+                    change.delenv(other)
+            stop(host)
+            change.setenv("PLANNING_DISABLED", "1")
             stop(host, None)
+            change.delenv("PLANNING_DISABLED")
+            change.setenv("PWF_SKIP_SUBAGENTS", "1")
+            stop(host, None, agent_id="other")
+    assert not (project / ".stop_blocks").exists()
     for key in KEYS:
         monkeypatch.delenv(key)
+    for key in (*KEYS, "PWF_GUARD_INDEPENDENT"):
+        # Supply the empty entry directly, including on Windows.
+        stop(host, child_env={**os.environ, key: ""})
+    (project / ".mode").unlink()
+    (project / ".plan-attestation").unlink()
+    plan.write_text("### Phase 1: Work\n**Status:** complete\n")
     stop(host, None)
     assert not (project / ".stop_blocks").exists()
+
+
+@pytest.mark.skipif(not SH, reason="Claude plugin uses POSIX sh")
+def test_missing_interpreter_does_not_warn_detached_or_skipped_sessions(tmp_path, monkeypatch):
+    root = tmp_path.resolve() / "workspace"
+    root.mkdir()
+    (root / "task_plan.md").write_text("### Phase 1: Work\n**Status:** in_progress\n")
+    (root / ".mode").write_text("autonomous gate\n")
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith("PWF_") and k not in ("PLANNING_DISABLED", "PYTHON_BIN", "PLAN_ID")}
+    env.update(PWF_GUARD_DIR="", CLAUDE_PLUGIN_ROOT=str(ROOT))
+    source = ("claude", root)
+    stop(source, child_env=env)
+    stop(source, None, child_env=dict(env, PWF_SKIP_SUBAGENTS="1"), agent_id="other")
+    sessions = root / ".planning" / "sessions"
+    sessions.mkdir(parents=True)
+    stop(source, None, child_env=env)
+    stop(source, None, cwd=root.parent, child_env=dict(env, PWF_PLAN_ROOT=str(root)))
+    (sessions / "native.attached").touch()
+    stop(source, child_env=dict(env, PWF_TRUSTED_PYTHON=sys.executable))
+    assert not (root / ".stop_blocks").exists()
 
 
 def test_only_installed_guard_runs_after_session_admission(host, monkeypatch, tmp_path):

@@ -60,8 +60,8 @@ def tracked_stop_verified(root: Path) -> bool:
 
 def main() -> None:
     payload = adapter.load_payload()
-    if "PWF_GUARD_INDEPENDENT" in os.environ or all(
-            os.environ.get(key) for key in ("PWF_GUARD_SCOPE", "PWF_GUARD_DIR", "PWF_GUARD_REQUIRE")):
+    if any(key in os.environ for key in (
+            "PWF_GUARD_SCOPE", "PWF_GUARD_DIR", "PWF_GUARD_REQUIRE", "PWF_GUARD_INDEPENDENT")):
         # A tracked Stop is a handoff, even on an in-progress gated plan. Do
         # not invoke stop.sh, which may request a continuation and write counters.
         if os.environ.get("PLANNING_DISABLED") == "1":

@@ -219,7 +219,7 @@ $scope = $changed.scope
 
 ## Optional Stop reminder
 
-For Claude Code and Codex plugin hosts, set `PWF_GUARD_DIR`, `PWF_GUARD_SCOPE` and `PWF_GUARD_REQUIRE` in the launching environment using the trusted directory, accepted digest and space-separated IDs. Claude uses the trusted absolute interpreter in `PWF_TRUSTED_PYTHON`, falling back to `PYTHON_BIN` only when the first is empty or unset. An invalid first choice stops verification. Update these pins after a correction. With all three pins set, Stop only advises on incomplete verification and allows the session to end, including for a gated plan. Silence is never proof. A portal that must enforce a verdict should run `guard` itself and show that structured result.
+For Claude Code and Codex plugin hosts, set `PWF_GUARD_DIR`, `PWF_GUARD_SCOPE` and `PWF_GUARD_REQUIRE` in the launching environment using the trusted directory, accepted digest and space-separated IDs. Claude uses the trusted absolute interpreter in `PWF_TRUSTED_PYTHON`, falling back to `PYTHON_BIN` only when the first is empty or unset. An invalid first choice stops verification. Update these pins after a correction. Supplying any of the three settings or `PWF_GUARD_INDEPENDENT` selects an advisory handoff, even on a gated plan. An empty, missing or invalid required value gives an unverified reminder on an eligible session. Stop never spends a continuation in this mode. Unset all four variables to restore ordinary gate handling. Silence is never proof. A portal that must enforce a verdict should run `guard` itself and show that structured result.
 
 ## Boundaries and compatibility
 

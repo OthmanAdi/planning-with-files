@@ -29,7 +29,8 @@ $env:PWF_TRUSTED_PYTHON = $py
 - For a root plan, leave `PLAN_ID` unset and use the absolute project directory. For a named plan, select the exact `PLAN_ID`. A shared pointer or a recently edited plan cannot select a task for the verifier. If using `PWF_PLAN_ROOT`, base the task path on that project.
 - Supply a lowercase, 64-character SHA-256 digest and exactly the required IDs separated by single spaces. After a confirmed correction, review the new history and update the host's scope and required IDs. Never refresh them automatically from the editable record.
 - Claude uses an absolute `PWF_TRUSTED_PYTHON`, then `PYTHON_BIN` only if the first is empty or unset. A configured but invalid interpreter fails the check. Codex reuses the interpreter running its hook. Both use the installed verifier. Keep the plugin and interpreter outside untrusted project control.
-- With the optional review setting unset, a missing or empty pin leaves the existing Stop behavior in place, including any opted-in phase gate. `PLANNING_DISABLED=1` disables the hooks. When session isolation is active, only attached native sessions receive the check.
+- Supplying any one of the four verification settings selects a read-only handoff. Missing or empty required values produce an unverified reminder on an eligible session. Unset all four variables to restore the normal Stop behavior, including the project or plan gate. `PLANNING_DISABLED=1` disables the hooks. When session isolation is active, only attached native sessions receive the check.
+- If Claude cannot establish session eligibility because a trusted interpreter is unavailable, the reminder stays silent when a project root is pinned, session isolation is active or subagents must be skipped. This still ends the turn without requesting continuation. Run the explicit guard to check the outcome.
 
 ## Require a separate review at Stop
 
