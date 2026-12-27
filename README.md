@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.2"><strong>New in v3.36.2</strong></a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.36.3"><strong>New in v3.36.3</strong></a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a> · <a href="skills/planning-with-files/reference.md#local-session-history">Choose a history source</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.2)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.36.3)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -515,6 +515,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.36.3** | Shortens the npm README and links to the full reference and release history. Keeps the sponsor table, contributor portraits and installation instructions. |
 | **v3.36.2** | Incomplete [Stop verification settings](docs/tracked-stop.md) no longer request another turn in Claude Code or Codex. The shell and PowerShell gates require the exact `gate` token in the project or plan `.mode` file. |
 | **v3.36.1** | [Choose the history source](skills/planning-with-files/reference.md#local-session-history) on shared installs. Pi startup stays in process. [Archive and restore](skills/planning-with-files/plan-inventory.md#archive-and-restore) report partial moves. [Verification checks](skills/planning-with-files/verification.md#what-runs-and-who-controls-it) receive a restricted environment. |
 | **v3.36.0** | [Keep blocked work open](skills/planning-with-files/verification.md#when-a-task-is-blocked) and ignore repeated reports in gated mode. Fixes Windows Codex hooks in Unicode paths and phase labels in Hermes, OpenCode and DeepSeek Harness. Adds an [AtomCode guide](docs/atomcode.md). |

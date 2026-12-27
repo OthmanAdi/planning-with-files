@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.36.3] - 2026-12-27
+
+### Fixed
+
+- The npm page for 3.36.2 showed no README even though the archive contained it. The generated npm overview now links to the full reference and release history on GitHub. It keeps the sponsor table, contributor portraits and installation instructions. The builder checks the sponsor table and rejects output above 56 KiB before writing.
+
 ## [3.36.2] - 2026-12-27
 
 ### Fixed
