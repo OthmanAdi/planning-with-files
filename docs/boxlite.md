@@ -125,7 +125,8 @@ When your context fills up and you run `/clear`, the skill automatically restore
 ```python
 async with ClaudeBox.reconnect("my-project") as box:
     await box.code(
-        "Read the project planning files. To explicitly aggregate same-project local session records, run: python3 ~/.claude/skills/planning-with-files/scripts/session-catchup.py --metadata $(pwd)"
+        'For this project, report Claude Code session counts only. '
+        'Run python3 -I "$HOME/.claude/skills/planning-with-files/scripts/session-catchup.py" --metadata --runtime claude "$PWD"'
     )
 ```
 

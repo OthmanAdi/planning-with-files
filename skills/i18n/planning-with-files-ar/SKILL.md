@@ -55,19 +55,25 @@ metadata:
 
 تنتهي الاستعادة التلقائية عند هذا الحد. لا يفحص الاستدعاء المجرد لـ `session-catchup.py` ولا خطافات دورة الحياة مخازن جلسات الوكيل. لا تستخدم أحد الوضعين التاليين إلا عندما يطلب المستخدم صراحةً الرجوع إلى سجل الجلسات المحلي:
 
+هذا المثال مخصّص لسجلّ Claude Code فقط. إذا طلب المستخدم سجلّ Codex، استخدم `--runtime codex`. لا تختر مصدرًا آخر إذا كان السجل فارغًا.
+
 ```bash
 # Linux/macOS
-SKILL_DIR="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/planning-with-files-ar}"
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-ar}"
 # أعداد خاصة بالمشروع نفسه فقط، بلا مقتطفات من المحادثة
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --metadata "$(pwd)"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --metadata --runtime claude "$(pwd)"
+```
 
-# إعادة تشغيل محدودة وصريحة، تصدر مقتطفات مؤطرة بقيمة nonce من المشروع نفسه
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --replay "$(pwd)"
+لا تعرض مقتطفات من المحادثة إلا إذا طلبها المستخدم صراحةً. يعرض الأمر التالي مقتطفات محدودة من سجلّ Claude Code لهذا المشروع.
+
+```bash
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-ar}"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --replay --runtime claude "$(pwd)"
 ```
 
 ```powershell
 # Windows PowerShell
-& (Get-Command python -ErrorAction SilentlyContinue).Source "$env:USERPROFILE\.claude\skills\planning-with-files-ar\scripts\session-catchup.py" --metadata (Get-Location)
+& (Get-Command python -ErrorAction SilentlyContinue).Source -I "$env:USERPROFILE\.claude\skills\planning-with-files-ar\scripts\session-catchup.py" --metadata --runtime claude (Get-Location)
 # استبدل --metadata بـ --replay فقط بعد موافقة المستخدم الصريحة.
 ```
 

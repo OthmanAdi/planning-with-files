@@ -115,16 +115,16 @@ Mastra Code reads from `.claude/skills/` as a fallback. If you already have plan
 
 When your context fills up and you run `/clear`, the skill restores selected context from project planning files. Automatic recovery does not inspect Mastra or other host transcript stores. Local session records are available only through the explicit commands below.
 
-Run manually:
+Use these examples only for an explicit request about Claude Code history. The helper does not read Mastra transcripts.
 
 ```bash
 # Linux/macOS
-python3 ~/.mastracode/skills/planning-with-files/scripts/session-catchup.py --metadata "$(pwd)"
+python3 -I "$HOME/.mastracode/skills/planning-with-files/scripts/session-catchup.py" --metadata --runtime claude "$PWD"
 ```
 
 ```powershell
 # Windows PowerShell
-python "$env:USERPROFILE\.mastracode\skills\planning-with-files\scripts\session-catchup.py" --metadata (Get-Location)
+python -I "$env:USERPROFILE\.mastracode\skills\planning-with-files\scripts\session-catchup.py" --metadata --runtime claude (Get-Location)
 ```
 
 These explicit commands read same-project local session records and emit aggregate counts only. Use `--replay` only for a deliberate bounded nonce-framed replay. Bare invocation and automatic hooks do not inspect agent session stores.

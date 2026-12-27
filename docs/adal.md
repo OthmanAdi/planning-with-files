@@ -153,9 +153,12 @@ bash ~/.adal/skills/planning-with-files/scripts/init-session.sh
 
 # Check task completion
 bash ~/.adal/skills/planning-with-files/scripts/check-complete.sh
+```
 
-# Session recovery
-python ~/.adal/skills/planning-with-files/scripts/session-catchup.py --metadata $(pwd)
+Only when the user requests local session counts, set `history_source` to the requested source (`claude`, `codex` or `opencode`). If the source is unclear, ask before reading a store. Use the directory where you installed the skill.
+
+```bash
+python -I "$HOME/.adal/skills/planning-with-files/scripts/session-catchup.py" --metadata --runtime "$history_source" "$PWD"
 ```
 
 This explicit mode reads same-project local session records and emits aggregate counts only. Use `--replay` only for a deliberate bounded replay. Bare invocation and automatic hooks do not inspect agent session stores.

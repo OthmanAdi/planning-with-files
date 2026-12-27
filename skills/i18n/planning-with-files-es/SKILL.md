@@ -55,19 +55,25 @@ Todos los nombres de archivos de planificación siguientes se refieren a ese dir
 
 La recuperación automática termina aquí. La ejecución sin opciones de `session-catchup.py` y los hooks del ciclo de vida no inspeccionan los almacenes de sesiones del agente. Solo cuando el usuario solicite de forma explícita consultar el historial local de sesiones, elige uno de estos modos:
 
+Este ejemplo sirve para el historial de Claude Code. Si el usuario pide el de Codex, usa `--runtime codex`. Si el historial está vacío, no consultes otra fuente.
+
 ```bash
 # Linux/macOS
-SKILL_DIR="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/planning-with-files-es}"
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-es}"
 # Solo recuentos del mismo proyecto, sin extractos de transcripciones
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --metadata "$(pwd)"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --metadata --runtime claude "$(pwd)"
+```
 
-# Reproducción limitada y explícita, con extractos del mismo proyecto enmarcados con nonce
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --replay "$(pwd)"
+Muestra extractos solo si el usuario los pide expresamente. Este comando devuelve fragmentos limitados del historial de Claude Code para este proyecto.
+
+```bash
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-es}"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --replay --runtime claude "$(pwd)"
 ```
 
 ```powershell
 # Windows PowerShell
-& (Get-Command python -ErrorAction SilentlyContinue).Source "$env:USERPROFILE\.claude\skills\planning-with-files-es\scripts\session-catchup.py" --metadata (Get-Location)
+& (Get-Command python -ErrorAction SilentlyContinue).Source -I "$env:USERPROFILE\.claude\skills\planning-with-files-es\scripts\session-catchup.py" --metadata --runtime claude (Get-Location)
 # Sustituye --metadata por --replay solo después de una solicitud explícita del usuario.
 ```
 

@@ -57,19 +57,25 @@ metadata:
 
 自動恢復到此為止。未指定模式的 `session-catchup.py` 與生命週期鉤子不會檢查代理工作階段儲存區。只有在使用者明確要求查閱本機工作階段歷史時，才能選擇下列模式：
 
+此範例僅適用於使用者明確要求查看 Claude Code 歷史紀錄的情況。若使用者指定 Codex，請改用 `--runtime codex`。所選紀錄為空時，請勿改查其他來源。
+
 ```bash
 # Linux/macOS
-SKILL_DIR="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/planning-with-files-zht}"
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-zht}"
 # 只顯示同一專案的項目數，不輸出逐字稿摘錄
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --metadata "$(pwd)"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --metadata --runtime claude "$(pwd)"
+```
 
-# 明確要求的限量重播，以 nonce 框定同一專案的摘錄
-$(command -v python3 || command -v python) "${SKILL_DIR}/scripts/session-catchup.py" --replay "$(pwd)"
+只有在使用者明確要求查看工作階段摘錄時，才執行以下指令。它會從本專案的 Claude Code 歷史紀錄中擷取有限的片段。
+
+```bash
+SKILL_DIR="${PWF_SKILL_DIR:-$HOME/.claude/skills/planning-with-files-zht}"
+$(command -v python3 || command -v python) -I "${SKILL_DIR}/scripts/session-catchup.py" --replay --runtime claude "$(pwd)"
 ```
 
 ```powershell
 # Windows PowerShell
-& (Get-Command python -ErrorAction SilentlyContinue).Source "$env:USERPROFILE\.claude\skills\planning-with-files-zht\scripts\session-catchup.py" --metadata (Get-Location)
+& (Get-Command python -ErrorAction SilentlyContinue).Source -I "$env:USERPROFILE\.claude\skills\planning-with-files-zht\scripts\session-catchup.py" --metadata --runtime claude (Get-Location)
 # 只有在使用者明確同意後，才能將 --metadata 改為 --replay。
 ```
 
