@@ -24,7 +24,8 @@
     Exits 1 with a message if the phase does not exist or the status is invalid.
 
 .PARAMETER Phase
-    Phase number (positive integer).
+    Phase number with an optional single letter suffix (1, 1b).
+    The suffix is case-sensitive.
 
 .PARAMETER Status
     New status: pending, in_progress, or complete.
@@ -230,9 +231,9 @@ function Exit-PwfDirectoryLock {
     }
 }
 
-# Validate phase number is a positive integer.
-if ($Phase -notmatch '^[0-9]+$') {
-    Write-Error ("[phase-status] phase number must be a positive integer, got '" + $Phase + "'.")
+# Validate the phase number: digits with an optional single letter suffix.
+if ($Phase -notmatch '^[0-9]+[A-Za-z]?$') {
+    Write-Error ("[phase-status] phase must be a number with an optional letter suffix (1, 1b), got '" + $Phase + "'.")
     exit 1
 }
 
@@ -276,7 +277,7 @@ try {
     if ($windowsHost) { [PwfResolverNative]::CheckWriterFile($planFile) }
     $lines = Get-Content -LiteralPath $planFile -Encoding UTF8
 
-    # Match the requested number, never a prefix of 20, 2a or 2.1.
+    # Match the requested phase exactly: 2 never matches 20, 2a or 2.1.
     $headingRe = '^ {0,3}###[ \t]+Phase[ \t]+' + $Phase + '([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)'
     $scan = @{ ListColumns = New-Object 'System.Collections.Generic.Stack[int]'; Fence = ''; FenceLength = 0; FenceBase = 0; OpenTask = $false; InComment = $false; Visible = "" }
     $inBlock = $false

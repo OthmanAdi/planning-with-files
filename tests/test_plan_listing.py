@@ -117,6 +117,18 @@ def test_mixed_inline_and_status_formats_count_each_phase(runtime, tmp_path):
     assert_counts(listed(runtime, tmp_path), "mixed", 3, 6, 1, 2)
 
 
+def test_lettered_phases_count_as_separate_phases(runtime, tmp_path):
+    plan(tmp_path, "lettered", """### Phase 1: Import
+**Status:** complete
+### Phase 1b: Clean data
+**Status:** pending
+### Phase 2a: Review [in_progress]
+### Phase 2bc: Not a single suffix
+**Status:** pending
+""")
+    assert_counts(listed(runtime, tmp_path), "lettered", 1, 3, 1, 1)
+
+
 def test_unchecked_phase_task_keeps_plan_in_progress(runtime, tmp_path):
     plan(tmp_path, "work", """### Phase 1: Verify [complete]
 - Parent step

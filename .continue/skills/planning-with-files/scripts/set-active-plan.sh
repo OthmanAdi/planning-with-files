@@ -302,7 +302,7 @@ phase_status() {
             if (scan_plan_line(line)) next
             line = visible_line
             if (phase && open_task) has_open_task = 1
-            if (line ~ /^ ? ? ?###[ \t]+(Phase|Fase|المرحلة|阶段|階段)[ \t]+[0-9]+([^0-9A-Za-z_]|$)/) {
+            if (line ~ /^ ? ? ?###[ \t]+(Phase|Fase|المرحلة|阶段|階段)[ \t]+[0-9]+[A-Za-z]?([^0-9A-Za-z_]|$)/) {
                 finish(); phase = 1; total++
                 if (match(line, /\[(complete|in_progress|pending)\]/))
                     inline_status = substr(line, RSTART + 1, RLENGTH - 2)

@@ -23,6 +23,9 @@
 # Usage:
 #   sh scripts/phase-status.sh <phase-number> <pending|in_progress|complete>
 #
+# <phase-number> is a number with an optional single letter suffix (1, 1b).
+# The suffix is case-sensitive.
+#
 # Exits 1 with a message if the phase does not exist or the status is invalid.
 
 set -u
@@ -42,10 +45,10 @@ if [ -z "${PHASE_NUM}" ] || [ -z "${NEW_STATUS}" ]; then
     exit 1
 fi
 
-# Validate phase number is a positive integer.
-case "${PHASE_NUM}" in
+# Validate the phase number: digits with an optional single letter suffix.
+case "${PHASE_NUM%[A-Za-z]}" in
     ''|*[!0-9]*)
-        printf "[phase-status] phase number must be a positive integer, got '%s'.\n" "${PHASE_NUM}" >&2
+        printf "[phase-status] phase must be a number with an optional letter suffix (1, 1b), got '%s'.\n" "${PHASE_NUM}" >&2
         exit 1
         ;;
 esac
@@ -142,7 +145,7 @@ if [ "${lock_rc}" -ne 0 ]; then
 fi
 
 # Confirm the phase heading exists while holding the same lock as the rewrite.
-if ! grep -qE "###[[:blank:]]+Phase[[:blank:]]+${PHASE_NUM}([^0-9]|$)" "${PLAN_FILE}" 2>/dev/null; then
+if ! grep -qE "###[[:blank:]]+Phase[[:blank:]]+${PHASE_NUM}([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)" "${PLAN_FILE}" 2>/dev/null; then
     printf "[phase-status] Phase %s not found in %s.\n" "${PHASE_NUM}" "${PLAN_FILE}" >&2
     exit 1
 fi
@@ -156,7 +159,7 @@ rewrite() {
     LC_ALL=C awk -v target="${PHASE_NUM}" -v newstatus="${NEW_STATUS}" '
         BEGIN {
             BINMODE = 3  # Preserve CRLF records on Windows awk.
-            # Match the requested number, never a prefix of 20, 2a or 2.1.
+            # Match the requested phase exactly: 2 never matches 20, 2a or 2.1.
             target_heading = "^ ? ? ?###[ \t]+Phase[ \t]+" target "([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)"
         }
         # Mask inline HTML comments while preserving offsets for the phase writer.
