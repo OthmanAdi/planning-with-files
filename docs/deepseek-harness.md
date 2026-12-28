@@ -82,6 +82,8 @@ The command answers with the created files, the plan id (`YYYY-MM-DD-my-task`) a
 
 ## How plan selection works
 
+In the 1.1.1 source build, a name such as `مراجعة` that leaves no letters or digits in the ASCII slug gets an ID like `2026-12-28-untitled-24a4b7f1`. Save the returned ID and set `PLAN_ID` to resume. Calling `pwf_init` with that name again starts another plan. A blank name still uses the project root.
+
 Every event resolves the plan again from the session's working directory (the `cwd` on the session header), in this order:
 
 1. `PLAN_ID=<slug>` in the dsh process environment binds one plan. A slug that names no plan ends resolution: nothing is injected, and neither the pointer nor the root plan is used instead.
