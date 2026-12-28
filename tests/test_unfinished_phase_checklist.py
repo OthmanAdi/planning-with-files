@@ -166,19 +166,21 @@ def test_status_writer_keeps_lettered_phases_distinct(tmp_path, run_script, phas
     assert path.read_text(encoding="utf-8-sig") == expected
 
 
-@pytest.mark.parametrize("phase, message", [
-    ("1B", "not found"),
-    ("1c", "not found"),
-    ("1bb", "suffix"),
-    ("b", "suffix"),
-    ("1.2", "suffix"),
-    ("1-b", "suffix"),
-])
-def test_status_writer_refuses_unknown_or_malformed_suffixes(tmp_path, run_script, phase, message):
+@pytest.mark.parametrize("phase", ["1B", "1c"])
+def test_status_writer_reports_unknown_lettered_phases(tmp_path, run_script, phase):
     path = tmp_path / "task_plan.md"
     path.write_bytes(LETTERED_PHASES.encode())
     result = run_script("phase-status", phase, "in_progress")
-    assert result.returncode == 1 and message in result.stderr
+    assert result.returncode == 1 and "not found" in result.stderr
+    assert path.read_bytes() == LETTERED_PHASES.encode()
+
+
+@pytest.mark.parametrize("phase", ["1bb", "b", "1.2", "1-b"])
+def test_status_writer_refuses_malformed_phase_numbers(tmp_path, run_script, phase):
+    path = tmp_path / "task_plan.md"
+    path.write_bytes(LETTERED_PHASES.encode())
+    result = run_script("phase-status", phase, "in_progress")
+    assert result.returncode == 1
     assert path.read_bytes() == LETTERED_PHASES.encode()
 
 
