@@ -232,7 +232,7 @@ function Exit-PwfDirectoryLock {
 }
 
 # Validate the phase number: digits with an optional single letter suffix.
-if ($Phase -notmatch '^[0-9]+[A-Za-z]?$') {
+if ($Phase -cnotmatch '^[0-9]+[A-Za-z]?$') {
     Write-Error ("[phase-status] phase must be a number with an optional letter suffix (1, 1b), got '" + $Phase + "'.")
     exit 1
 }

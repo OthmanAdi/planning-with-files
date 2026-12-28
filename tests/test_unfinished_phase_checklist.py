@@ -178,10 +178,26 @@ def test_status_writer_reports_unknown_lettered_phases(tmp_path, run_script, pha
 @pytest.mark.parametrize("phase", ["1bb", "b", "1.2", "1-b"])
 def test_status_writer_refuses_malformed_phase_numbers(tmp_path, run_script, phase):
     path = tmp_path / "task_plan.md"
-    path.write_bytes(LETTERED_PHASES.encode())
+    # A matching heading proves the identifier is refused, not merely missing.
+    original = LETTERED_PHASES + f"\n### Phase {phase}: Malformed\n**Status:** pending\n"
+    path.write_bytes(original.encode())
     result = run_script("phase-status", phase, "in_progress")
     assert result.returncode == 1
-    assert path.read_bytes() == LETTERED_PHASES.encode()
+    assert path.read_bytes() == original.encode()
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None, reason="POSIX shell locale")
+def test_shell_status_writer_refuses_accented_suffixes(tmp_path):
+    path = tmp_path / "task_plan.md"
+    original = "### Phase 1\u00e4: Accented\n**Status:** pending\n".encode()
+    path.write_bytes(original)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PWF_") and k != "PLAN_ID"}
+    result = subprocess.run(
+        ["sh", str(SCRIPTS / "phase-status.sh"), "1\u00e4", "complete"],
+        cwd=tmp_path, env={**env, "LC_ALL": "en_US.UTF-8"}, capture_output=True, timeout=15,
+    )
+    assert result.returncode == 1
+    assert path.read_bytes() == original
 
 
 def test_status_writer_does_not_mistake_a_lettered_phase_for_its_number(tmp_path, run_script):

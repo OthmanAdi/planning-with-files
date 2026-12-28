@@ -46,7 +46,8 @@ if [ -z "${PHASE_NUM}" ] || [ -z "${NEW_STATUS}" ]; then
 fi
 
 # Validate the phase number: digits with an optional single letter suffix.
-case "${PHASE_NUM%[A-Za-z]}" in
+# List the letters: in some locales the range A-Z also matches accented ones.
+case "${PHASE_NUM%[ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]}" in
     ''|*[!0-9]*)
         printf "[phase-status] phase must be a number with an optional letter suffix (1, 1b), got '%s'.\n" "${PHASE_NUM}" >&2
         exit 1
