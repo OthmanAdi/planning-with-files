@@ -129,6 +129,17 @@ def test_lettered_phases_count_as_separate_phases(runtime, tmp_path):
     assert_counts(listed(runtime, tmp_path), "lettered", 1, 3, 1, 1)
 
 
+def test_list_counts_first_lettered_phase_after_utf8_bom(runtime, tmp_path):
+    path = plan(tmp_path, "import", "")
+    original = (
+        "### Phase 1b: Clean data\r\n**Status:** pending\r\n"
+        "### Phase 2: Publish\r\n**Status:** complete\r\n"
+    ).encode("utf-8-sig")
+    path.write_bytes(original)
+    assert_counts(listed(runtime, tmp_path), "import", 1, 2, 0, 1)
+    assert path.read_bytes() == original
+
+
 def test_unchecked_phase_task_keeps_plan_in_progress(runtime, tmp_path):
     plan(tmp_path, "work", """### Phase 1: Verify [complete]
 - Parent step

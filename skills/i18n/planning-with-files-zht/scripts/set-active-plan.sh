@@ -192,7 +192,8 @@ is_within_root() {
 # over an inline heading marker. Fenced examples and unrelated sections are
 # not phases. Keep this parser aligned with the PowerShell helper.
 phase_status() {
-    awk -v output="${2:-text}" '
+    # Match the UTF-8 BOM as bytes in both human and JSON listings.
+    LC_ALL=C awk -v output="${2:-text}" '
         # Mask inline HTML comments while preserving offsets for the phase writer.
         function visible_text(line,    result, pos, rest, close_at, hidden, ticks, code, take, slash) {
             if (!html_comment && !index(line, "<!--")) return line
@@ -297,7 +298,7 @@ phase_status() {
         }
         {
             line = $0
-            if (NR == 1 && output == "json") sub(/^\357\273\277/, "", line)
+            if (NR == 1) sub(/^\357\273\277/, "", line)
             sub(/\r$/, "", line)
             if (scan_plan_line(line)) next
             line = visible_line
