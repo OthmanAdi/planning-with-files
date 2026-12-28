@@ -188,13 +188,21 @@ def test_status_writer_refuses_malformed_phase_numbers(tmp_path, run_script, pha
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None, reason="POSIX shell locale")
 def test_shell_status_writer_refuses_accented_suffixes(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PWF_") and k != "PLAN_ID"}
+    env["LC_ALL"] = "en_US.UTF-8"
+    # Without this locale behavior even a plain [A-Za-z] check would pass the test.
+    probe = subprocess.run(
+        ["sh", "-c", 'case "$1" in [A-Za-z]) echo match ;; esac', "sh", "\u00e4"],
+        env=env, capture_output=True, timeout=15,
+    )
+    if probe.stdout.strip() != b"match":
+        pytest.skip("sh does not match accented letters with [A-Za-z] in en_US.UTF-8")
     path = tmp_path / "task_plan.md"
     original = "### Phase 1\u00e4: Accented\n**Status:** pending\n".encode()
     path.write_bytes(original)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("PWF_") and k != "PLAN_ID"}
     result = subprocess.run(
         ["sh", str(SCRIPTS / "phase-status.sh"), "1\u00e4", "complete"],
-        cwd=tmp_path, env={**env, "LC_ALL": "en_US.UTF-8"}, capture_output=True, timeout=15,
+        cwd=tmp_path, env=env, capture_output=True, timeout=15,
     )
     assert result.returncode == 1
     assert path.read_bytes() == original
