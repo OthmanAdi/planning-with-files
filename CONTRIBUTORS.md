@@ -111,13 +111,17 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Johannes Duman (@johannesduman)](https://github.com/johannesduman)**, [PR #431](https://github.com/OthmanAdi/planning-with-files/pull/431)
+  - Reported the phase mismatch in [#430](https://github.com/OthmanAdi/planning-with-files/issues/430) and fixed status updates and counts for phases such as `1b` in sh and PowerShell.
+
 - **[Oscar (@Oscar-Williams)](https://github.com/Oscar-Williams)**, [PR #428](https://github.com/OthmanAdi/planning-with-files/pull/428)
   - Fixed Pi’s 20-line progress preview and covered LF, CRLF and files without a final newline.
 
 - **[TheoCui](https://github.com/TheoCui-Saulcy)**, [PR #426](https://github.com/OthmanAdi/planning-with-files/pull/426)
   - Tested two installation routes on AtomCode 5.3.1 for Linux and documented which hooks run.
 
-- **[@hyofeng](https://github.com/hyofeng)**, [PR #425](https://github.com/OthmanAdi/planning-with-files/pull/425)
+- **[@hyofeng](https://github.com/hyofeng)**, [PR #429](https://github.com/OthmanAdi/planning-with-files/pull/429), [PR #425](https://github.com/OthmanAdi/planning-with-files/pull/425)
+  - Kept named plans with an empty ASCII slug from changing the root plan’s mode in OpenCode and DeepSeek Harness.
   - Fixed phase reporting in Hermes, OpenCode and DeepSeek Harness and added tests for both shipped templates.
 
 - **[Furkan Yıldız](https://github.com/xfurqan0)**, [PR #422](https://github.com/OthmanAdi/planning-with-files/pull/422)
@@ -616,6 +620,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 140 (139 community contributors plus the maintainer)
+**Total Contributors:** 141 (140 community contributors plus the maintainer)
 
-*Last updated: 2026-12-27*
+*Last updated: 2026-12-28*

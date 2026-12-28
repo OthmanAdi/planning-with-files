@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.0"><img src="https://img.shields.io/badge/release-v3.37.0-176b55" alt="Release v3.37.0"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.1"><img src="https://img.shields.io/badge/release-v3.37.1-176b55" alt="Release v3.37.1"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.0)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.1)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/johannesduman" title="@johannesduman"><img src="https://github.com/johannesduman.png?size=56" width="48" height="48" alt="@johannesduman"></a>
   <a href="https://github.com/Oscar-Williams" title="@Oscar-Williams"><img src="https://github.com/Oscar-Williams.png?size=56" width="48" height="48" alt="@Oscar-Williams"></a>
   <a href="https://github.com/0RAJA" title="@0RAJA"><img src="https://github.com/0RAJA.png?size=56" width="48" height="48" alt="@0RAJA"></a>
   <a href="https://github.com/TheoCui-Saulcy" title="@TheoCui-Saulcy"><img src="https://github.com/TheoCui-Saulcy.png?size=56" width="48" height="48" alt="@TheoCui-Saulcy"></a>
@@ -531,6 +532,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.37.1** | Update and count phases such as `1b`. The OpenCode and DeepSeek Harness source builds keep named plans separate when the name has no ASCII slug. |
 | **v3.37.0** | [Keep requested handoff details in the plan](#keep-the-final-reply-in-the-plan). Pi shows all 20 progress lines. PowerShell checks that the planning directory stays inside the project. |
 | **v3.36.3** | Shortens the npm README and links to the full reference and release history. Keeps the sponsor table, contributor portraits and installation instructions. |
 | **v3.36.2** | Incomplete [Stop verification settings](docs/tracked-stop.md) no longer request another turn in Claude Code or Codex. The shell and PowerShell gates require the exact `gate` token in the project or plan `.mode` file. |

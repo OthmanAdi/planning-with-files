@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.1] - 2026-12-28
+
+### Fixed
+
+- You can now update `Phase 1b` in sh and PowerShell without renumbering later phases. The plan list counts it separately from `1`, `1B` and `10`. A plan with a finished `1` and a pending `1b` used to show `1/1 complete` ([#430](https://github.com/OthmanAdi/planning-with-files/issues/430), [#431](https://github.com/OthmanAdi/planning-with-files/pull/431)).
+- The shell list now counts the first phase when a UTF-8 byte order mark precedes its heading.
+- In the OpenCode and DeepSeek Harness source builds, a name like `修复文档` or `مراجعة` now gets a separate folder under `.planning/`. Previously, removing every character from the name could send a gated plan to the project root and change the existing plan’s mode. Save the returned ID to resume that task. A blank name still uses the root ([#429](https://github.com/OthmanAdi/planning-with-files/pull/429)).
+
+### Thanks
+
+- [Johannes Duman (@johannesduman)](https://github.com/johannesduman) reported the rejected phase, found the incorrect completion count and fixed both in sh and PowerShell ([#431](https://github.com/OthmanAdi/planning-with-files/pull/431)).
+- [@hyofeng](https://github.com/hyofeng) kept named plans separate from the root plan in both plugins and added regression tests ([#429](https://github.com/OthmanAdi/planning-with-files/pull/429)).
+
 ## [3.37.0] - 2026-12-27
 
 ### Changed
