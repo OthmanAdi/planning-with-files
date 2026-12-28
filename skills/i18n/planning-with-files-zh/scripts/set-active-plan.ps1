@@ -342,7 +342,7 @@ function Get-PhaseStatus {
     foreach ($line in ($content -split '\r?\n')) {
         if (Test-HiddenPlanLine $line $scan) { continue }
         $line = $scan.Visible
-        if ($line -cmatch ('^ {0,3}###[ \t]+' + $phaseLabel + '[ \t]+[0-9]+(?:[^0-9A-Za-z_]|$)')) {
+        if ($line -cmatch ('^ {0,3}###[ \t]+' + $phaseLabel + '[ \t]+[0-9]+[A-Za-z]?(?:[^0-9A-Za-z_]|$)')) {
             Add-PhaseStatus $counts $phase
             $phase = @{ Primary = ""; Inline = ""; PrimaryCount = 0; HasOpenTask = $false }
             $counts.total++

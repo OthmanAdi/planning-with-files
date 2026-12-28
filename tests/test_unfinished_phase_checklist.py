@@ -144,3 +144,48 @@ def test_status_writer_refuses_duplicate_spaced_phase_numbers(tmp_path, run_scri
     assert result.returncode == 1 and "more than once" in result.stderr
     assert path.read_bytes() == original.encode()
     assert not list(tmp_path.glob("task_plan.md.tmp.*"))
+
+
+LETTERED_PHASES = (
+    "### Phase 1: Import\n**Status:** pending\n\n"
+    "### Phase 1b: Clean data\n**Status:** pending\n\n"
+    "### Phase 1bc: Not a single suffix\n**Status:** pending\n\n"
+    "### Phase 10: Publish\n**Status:** pending\n"
+)
+
+
+@pytest.mark.parametrize("phase", ["1", "1b", "10"])
+def test_status_writer_keeps_lettered_phases_distinct(tmp_path, run_script, phase):
+    path = tmp_path / "task_plan.md"
+    path.write_bytes(LETTERED_PHASES.encode())
+    assert run_script("check-complete", "--validate").returncode == 0
+    result = run_script("phase-status", phase, "in_progress")
+    assert result.returncode == 0, result.stderr
+    before, heading, after = LETTERED_PHASES.partition(f"### Phase {phase}:")
+    expected = before + heading + after.replace("pending", "in_progress", 1)
+    assert path.read_text(encoding="utf-8-sig") == expected
+
+
+@pytest.mark.parametrize("phase, message", [
+    ("1B", "not found"),
+    ("1c", "not found"),
+    ("1bb", "suffix"),
+    ("b", "suffix"),
+    ("1.2", "suffix"),
+    ("1-b", "suffix"),
+])
+def test_status_writer_refuses_unknown_or_malformed_suffixes(tmp_path, run_script, phase, message):
+    path = tmp_path / "task_plan.md"
+    path.write_bytes(LETTERED_PHASES.encode())
+    result = run_script("phase-status", phase, "in_progress")
+    assert result.returncode == 1 and message in result.stderr
+    assert path.read_bytes() == LETTERED_PHASES.encode()
+
+
+def test_status_writer_does_not_mistake_a_lettered_phase_for_its_number(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = "### Phase 1b: Clean data\n**Status:** pending\n"
+    path.write_bytes(original.encode())
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 1 and "not found" in result.stderr
+    assert path.read_bytes() == original.encode()
