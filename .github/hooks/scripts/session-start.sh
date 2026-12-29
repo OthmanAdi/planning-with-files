@@ -1,7 +1,7 @@
 #!/bin/bash
 # planning-with-files: Session start hook for GitHub Copilot
-# When task_plan.md exists: uses zero-history catchup, then reads the plan header.
-# When task_plan.md doesn't exist: injects SKILL.md so Copilot knows the planning workflow.
+# With a plan: injects the selected plan and recent progress, like the other hosts.
+# Without a plan: injects SKILL.md so Copilot knows the planning workflow.
 # Always exits 0 — outputs JSON to stdout.
 
 # Read stdin (required — Copilot pipes JSON to stdin)
@@ -17,24 +17,23 @@ for _p in /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
 done
 [ -z "$PYTHON" ] && PYTHON=$(command -v python3 2>/dev/null || command -v python 2>/dev/null)
 
-if [ -f "$PLAN_FILE" ]; then
-    # Plan exists: keep catchup zero-history, then read the plan header.
-    CATCHUP=""
-    if [ -n "$PYTHON" ] && [ -f "$SKILL_DIR/scripts/session-catchup.py" ]; then
-        CATCHUP=$($PYTHON -I -X utf8 "$SKILL_DIR/scripts/session-catchup.py" --no-history "$(pwd)" 2>/dev/null | head -100)
+# The shared injector selects the plan (PLAN_ID, a named plan or the root file).
+# When it refuses, do not show the root plan in its place.
+CONTEXT=""
+INJECT_PLAN="$SKILL_DIR/scripts/inject-plan.py"
+if [ -n "$PYTHON" ] && [ -f "$INJECT_PLAN" ] &&
+    CONTEXT=$($PYTHON -I -X utf8 -B "$INJECT_PLAN" --context=userprompt 2>/dev/null); then
+    if [ -z "$CONTEXT" ] && [ -f "$PLAN_FILE" ]; then
+        CONTEXT="[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
     fi
+elif [ -f "$PLAN_FILE" ]; then
+    # Older skill copy or unusable Python: read the plan header.
+    CONTEXT=$(head -5 "$PLAN_FILE" 2>/dev/null || echo "")
+fi
 
-    if [ -n "$CATCHUP" ]; then
-        CONTEXT="[planning-with-files] Previous session context (truncated to 100 lines):
-$CATCHUP"
-    else
-        CONTEXT=$(head -5 "$PLAN_FILE" 2>/dev/null || echo "")
-    fi
-else
-    # No plan yet — inject SKILL.md so Copilot knows the planning workflow and templates
-    if [ -f "$SKILL_DIR/SKILL.md" ]; then
-        CONTEXT=$(cat "$SKILL_DIR/SKILL.md" 2>/dev/null || echo "")
-    fi
+# No plan yet — inject SKILL.md so Copilot knows the planning workflow and templates
+if [ -z "$CONTEXT" ] && [ ! -f "$PLAN_FILE" ] && [ -f "$SKILL_DIR/SKILL.md" ]; then
+    CONTEXT=$(cat "$SKILL_DIR/SKILL.md" 2>/dev/null || echo "")
 fi
 
 if [ -z "$CONTEXT" ]; then
