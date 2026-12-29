@@ -73,12 +73,16 @@ Local agent session history is not part of automatic startup. Explicit `session-
 
 ## How It Works
 
-1. **Session starts**: The hook injects the plan selected by the skill's `scripts/inject-plan.py`, with the same rules as the other hosts. A single named plan under `.planning/` needs no setup. With several, set `PLAN_ID` before starting Copilot. Without that script, the hook falls back to the first five lines of a root `task_plan.md`. So does the PowerShell hook without Python 3; the bash hook needs Python to write its JSON output. Automatic startup does not inspect agent session stores.
+1. **Session starts**: The hook uses the skill's `scripts/inject-plan.py` to restore the selected plan and recent progress. A single named plan under `.planning/` needs no setup. With several plans, set `PLAN_ID` before starting Copilot. Set `PWF_PLAN_ROOT` to an absolute project path when working from another directory. If the reader returns no context for a pinned task or an existing plan, the hook asks you to resolve the task. Automatic startup does not inspect agent session stores.
 2. **Before tool use**: The `pre-tool-use` hook emits `{}`. Copilot's PreToolUse command-hook contract documents permission decisions and argument rewriting, not plan-context injection, so this route leaves the host's normal permission handling unchanged. The hook stays registered as a no-op placeholder for a future permission feature; empty output uses default behavior, and removing it would be equivalent today. Plan text is delivered on `sessionStart` and the post-tool reminder path instead. A JSON shape alone is not proof that a model received context.
 3. **After file edits**: A reminder appears after any write or edit operations. This helps ensure the plan stays updated.
 4. **Agent tries to stop**: The `agent-stop` hook checks the phase status in `task_plan.md`. It prevents stopping if tasks remain.
 
 ---
+
+### Older installations
+
+When the reader is missing, the hook can still show the first five lines of an unpinned root `task_plan.md` if there are no named plans and session isolation is off. PowerShell also supports this fallback without Python. Bash needs a working Python interpreter to emit context. With a selection or named plan, install the current skill and Python to restore that task.
 
 ## Differences from Claude Code Plugin
 

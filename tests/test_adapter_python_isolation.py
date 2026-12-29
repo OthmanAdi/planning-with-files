@@ -196,7 +196,8 @@ class AdapterPythonIsolationContractTests(unittest.TestCase):
     def test_every_adapter_python_invocation_uses_isolated_mode(self) -> None:
         for script in PYTHON_SHELL_HOOKS:
             with self.subTest(hook=script.relative_to(REPO)):
-                text = script.read_text(encoding="utf-8")
+                # Check quoted interpreter paths as well as older unquoted calls.
+                text = script.read_text(encoding="utf-8").replace('"$PYTHON"', '$PYTHON')
                 invocations = [
                     line
                     for line in text.splitlines()

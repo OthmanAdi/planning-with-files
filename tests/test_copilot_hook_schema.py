@@ -41,7 +41,7 @@ def shell_python_is_usable() -> bool:
         [
             str(BASH),
             "-c",
-            'PY=$(command -v python3 || command -v python); [ -n "$PY" ] && "$PY" -I -c "import json"',
+            'python3 -I -X utf8 -c "import json" || python -I -X utf8 -c "import json"',
         ],
         capture_output=True,
         text=True,

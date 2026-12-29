@@ -26,25 +26,45 @@ if (Test-Path $Injector) {
     if (-not $env:HOME) { $env:HOME = $env:USERPROFILE }
     # python3 may be a Windows Store alias. Use the first working interpreter.
     foreach ($Python in 'python3', 'python') {
-        if (-not (Get-Command $Python -ErrorAction SilentlyContinue)) { continue }
+        $Exe = Get-Command $Python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $Exe) { continue }
+        # Native command capture splits lines even in Windows PowerShell 5.1.
+        # Read stdout intact: the frame length and digest include each CRLF.
+        $Reader = [System.Diagnostics.Process]::new()
         try {
-            $Lines = & $Python -I -X utf8 -B $Injector --context=userprompt 2>$null
-            $Injected = $LASTEXITCODE -eq 0
-        } catch { }
-        if ($Injected) {
-            $Context = $Lines -join "`n"
-            break
+            $Reader.StartInfo.FileName = $Exe.Source
+            $Reader.StartInfo.Arguments = "-I -X utf8 -B $Injector --context=userprompt"
+            $Reader.StartInfo.WorkingDirectory = (Get-Location).Path
+            $Reader.StartInfo.UseShellExecute = $false
+            $Reader.StartInfo.CreateNoWindow = $true
+            $Reader.StartInfo.RedirectStandardOutput = $true
+            $Reader.StartInfo.StandardOutputEncoding = $OutputEncoding
+            $Reader.StartInfo.RedirectStandardError = $true
+            if (-not $Reader.Start()) { continue }
+            $Reader.BeginErrorReadLine()
+            $Raw = $Reader.StandardOutput.ReadToEnd()
+            $Reader.WaitForExit()
+            if ($Reader.ExitCode -eq 0) {
+                $Injected = $true
+                $Context = $Raw
+                break
+            }
+        } catch {
+            continue
+        } finally {
+            $Reader.Dispose()
         }
     }
 }
 if (-not $Context) {
-    if ($Injected) {
-        # A plan exists, but the injector refused it without a message.
-        if ((Test-Path $PlanFile) -or (Test-Path ".planning/*/task_plan.md")) {
-            $Context = "[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
-        }
+    # A missing reader or a silent refusal never cancels a task selection.
+    if ($env:PLAN_ID -or $env:PWF_PLAN_ROOT -or
+            (Test-Path ".planning/sessions" -PathType Container) -or
+            (Test-Path ".planning/*/task_plan.md" -PathType Leaf) -or
+            ($Injected -and (Test-Path $PlanFile))) {
+        $Context = "[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
     } elseif (Test-Path $PlanFile) {
-        # Older skill copy or unusable Python: read the plan header.
+        # Older skill copy or unusable Python, with only an unpinned root plan.
         $Context = (Get-Content $PlanFile -TotalCount 5 -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
     }
 }
@@ -59,9 +79,10 @@ if (-not $Context) {
     exit 0
 }
 
-# Copilot reads sessionStart context from the top-level additionalContext field.
+# Windows PowerShell 5.1 can serialize Get-Content annotations, including
+# provider paths, as an object. Copilot expects just the text.
 $output = @{
-    additionalContext = $Context
+    additionalContext = [string]$Context
 }
 $output | ConvertTo-Json -Compress
 exit 0

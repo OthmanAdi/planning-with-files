@@ -5,8 +5,10 @@ The hooks run from a project set up as docs/copilot.md describes: hooks under
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -78,6 +80,7 @@ class CopilotSessionStartPlanMixin:
         self.assertEqual(0, result.returncode, result.stderr)
         payload = json.loads(result.stdout.lstrip("\ufeff"))
         self.assertEqual({"additionalContext"}, set(payload))
+        self.assertIsInstance(payload["additionalContext"], str)
         return payload["additionalContext"]
 
     def test_root_plan_includes_next_step_and_progress(self) -> None:
@@ -85,6 +88,28 @@ class CopilotSessionStartPlanMixin:
         context = self.start()
         self.assertIn("NEXT-root Grüße 项目", context)
         self.assertIn("PROGRESS-root", context)
+
+    def test_frame_bytes_survive_json_transport(self) -> None:
+        # A text-mode pipe or a PowerShell line join can silently turn CRLF into LF.
+        self.write_plan(self.cwd, "root")
+        plan = PLAN.format(marker="alpha").replace("\n", "\r\n").encode()
+        progress = "Grüße\r\n项目\nآخر نتيجة\r\n".encode()
+        (self.cwd / "task_plan.md").write_bytes(plan)
+        (self.cwd / "progress.md").write_bytes(progress)
+        context = self.start().encode()
+        for kind, body in ((b"plan", plan), (b"progress", progress)):
+            with self.subTest(kind=kind):
+                header = re.search(
+                    b"===BEGIN-PWF-DATA kind=" + kind
+                    + rb" nonce=([a-f0-9]+) bytes=(\d+) sha256=([a-f0-9]+) truncated=false===\n",
+                    context,
+                )
+                self.assertIsNotNone(header)
+                self.assertEqual(len(body), int(header[2]))
+                self.assertEqual(hashlib.sha256(body).hexdigest().encode(), header[3])
+                self.assertTrue(context[header.end():].startswith(
+                    body + b"\n===END-PWF-DATA kind=" + kind + b" nonce=" + header[1] + b"==="
+                ))
 
     def test_single_named_plan_is_used_before_an_old_root_plan(self) -> None:
         self.write_named_plan("alpha")
@@ -132,10 +157,48 @@ class CopilotSessionStartPlanMixin:
         self.write_named_plan("alpha")
         self.assertNotIn("name: planning-with-files", self.start())
 
+    def test_pinned_root_restores_its_plan_or_reports_a_refusal(self) -> None:
+        external = self.cwd.parent / "other project"
+        self.write_plan(external / ".planning" / "alpha", "external")
+        self.assertIn("NEXT-external", self.start(PWF_PLAN_ROOT=str(external)))
+        (external / ".planning" / ".active_plan").mkdir()
+        context = self.start(PWF_PLAN_ROOT=str(external))
+        self.assertIn("Resolve the selected task", context)
+        self.assertNotIn("name: planning-with-files", context)
+        self.assertNotIn("Ship external", context)
+
+    def test_unavailable_injector_cannot_substitute_the_root_for_a_pin(self) -> None:
+        self.write_plan(self.cwd, "unrelated")
+        injector = self.skill / "scripts" / "inject-plan.py"
+        injector.unlink()
+        context = self.start(PLAN_ID="alpha")
+        self.assertIn("Resolve the selected task", context)
+        self.assertNotIn("unrelated", context)
+
+        injector.write_text("raise SystemExit(3)\n", encoding="utf-8")
+        external = self.cwd.parent / "other project"
+        self.write_plan(external, "external")
+        context = self.start(PWF_PLAN_ROOT=str(external))
+        self.assertIn("Resolve the selected task", context)
+        self.assertNotIn("unrelated", context)
+
     def test_older_skill_copy_still_reads_the_root_header(self) -> None:
         self.write_plan(self.cwd, "root")
         (self.skill / "scripts" / "inject-plan.py").unlink()
         self.assertIn("# Task Plan: root", self.start())
+
+        self.write_named_plan("alpha")
+        context = self.start()
+        self.assertIn("Resolve the selected task", context)
+        self.assertNotIn("Ship root", context)
+
+    def test_isolated_session_without_reader_never_reads_root_header(self) -> None:
+        self.write_plan(self.cwd, "private")
+        (self.skill / "scripts" / "inject-plan.py").unlink()
+        (self.cwd / ".planning" / "sessions").mkdir(parents=True)
+        context = self.start()
+        self.assertIn("Resolve the selected task", context)
+        self.assertNotIn("private", context)
 
 
 @unittest.skipUnless(shell_python_is_usable(), "bash with a usable Python is not available")
