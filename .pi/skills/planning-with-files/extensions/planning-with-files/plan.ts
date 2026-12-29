@@ -229,8 +229,12 @@ function stripHtmlComments(line: string): { text: string; open: boolean } {
   let text = ""
   for (let token; (token = tokens.exec(line));) {
     if (token[0][0] === "`") {
-      if (codeTicks === 0) codeTicks = token[0].length
-      else if (token[0].length === codeTicks) codeTicks = 0
+      const run = token[0].length
+      if (codeTicks === 0) {
+        // Without a closing run of the same length these backticks are plain text.
+        const closing = new RegExp("(^|[^`])`{" + run + "}([^`]|$)")
+        if (closing.test(line.slice(tokens.lastIndex))) codeTicks = run
+      } else if (run === codeTicks) codeTicks = 0
     } else if (token[0] === "<!--" && codeTicks === 0) {
       text += line.slice(from, token.index) + " "
       const close = line.indexOf("-->", tokens.lastIndex)
