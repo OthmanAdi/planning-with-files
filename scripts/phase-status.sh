@@ -294,23 +294,23 @@ TMP_FILE="$(mktemp "${PLAN_FILE}.tmp.XXXXXXXX")" || {
 }
 
 # mktemp creates the file 0600 and the rename would leave the plan that way.
-# Give the replacement the plan's own group and mode. If the group cannot be
-# restored, limit the new group to the access that others already have.
-# Failures keep the private mode and never block the status update.
+# Copy only ordinary permissions. A new inode must not inherit special bits.
+# If either stat fails, keep the replacement private.
 copy_plan_mode() {
     plan_attrs="$(stat -c '%g %a' "${PLAN_FILE}" 2>/dev/null ||
         stat -f '%g %Lp' "${PLAN_FILE}" 2>/dev/null)" || return 0
     plan_group="${plan_attrs% *}"
-    plan_mode="${plan_attrs#* }"
+    plan_mode=$((0${plan_attrs#* } & 0777))
     tmp_group="$(stat -c '%g' "${TMP_FILE}" 2>/dev/null ||
-        stat -f '%g' "${TMP_FILE}" 2>/dev/null)" || tmp_group=""
+        stat -f '%g' "${TMP_FILE}" 2>/dev/null)" || return 0
     if [ "${tmp_group}" != "${plan_group}" ] &&
         ! chgrp "${plan_group}" "${TMP_FILE}" 2>/dev/null; then
-        # Work the mode out first: the new group must not get the plan's group
-        # access even for a moment.
-        plan_mode="$(printf '%o' "$(( (0${plan_mode} & ~070) | ((0${plan_mode} & 07) << 3) ))")"
+        # Users may move between the group and other classes in either
+        # direction. Grant both only the permissions they had in common.
+        shared=$(( (plan_mode >> 3) & plan_mode & 07 ))
+        plan_mode=$(( (plan_mode & 0700) | (shared << 3) | shared ))
     fi
-    chmod "${plan_mode}" "${TMP_FILE}" 2>/dev/null || true
+    chmod "$(printf '%o' "${plan_mode}")" "${TMP_FILE}" 2>/dev/null || true
 }
 
 do_write() {

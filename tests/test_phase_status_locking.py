@@ -305,13 +305,26 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
             return group
         self.skipTest("no supplementary group to give the plan")
 
-    def use_failing_chgrp(self) -> Path:
+    def use_failing_chgrp(self, *, other_group=False) -> Path:
         """Make chgrp fail; return the log of the modes that chmod applied."""
         fake_bin = self.tmp / "no-chgrp-bin"
         fake_bin.mkdir()
         fake_chgrp = fake_bin / "chgrp"
         fake_chgrp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         fake_chgrp.chmod(0o755)
+        if other_group:
+            # Exercise the fallback even on machines without a second group.
+            fake_stat = fake_bin / "stat"
+            other_gid = 1 if self.plan_file.stat().st_gid == 0 else 0
+            fake_stat.write_text(
+                "#!/bin/sh\n"
+                "case \"$3\" in\n"
+                f"  *task_plan.md.tmp.*) echo {other_gid} ;;\n"
+                f"  *) exec {shlex.quote(shutil.which('stat'))} \"$@\" ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            fake_stat.chmod(0o755)
         chmod_log = self.tmp / "chmod.log"
         fake_chmod = fake_bin / "chmod"
         fake_chmod.write_text(
@@ -345,13 +358,12 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
     def test_group_access_is_not_moved_to_another_group(self) -> None:
         # When the original group cannot be restored, the replacement belongs
         # to a different group. That group gets no more access than others had.
-        chmod_log = self.use_failing_chgrp()
+        chmod_log = self.use_failing_chgrp(other_group=True)
 
-        for mode, expected in ((0o640, 0o600), (0o664, 0o644)):
+        for mode, expected in ((0o640, 0o600), (0o664, 0o644), (0o604, 0o600)):
             with self.subTest(mode=oct(mode)):
                 self.plan_file.unlink()
                 self.write_plan(2)
-                self.give_plan_another_group()
                 self.plan_file.chmod(mode)
                 chmod_log.write_text("", encoding="utf-8")
 
@@ -371,15 +383,36 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
 
     def test_failing_chgrp_keeps_the_mode_when_the_group_is_already_right(self) -> None:
         self.use_failing_chgrp()
-        self.plan_file.chmod(0o664)
+        for mode in (0o664, 0o640, 0o604):
+            with self.subTest(mode=oct(mode)):
+                self.plan_file.unlink()
+                self.write_plan(2)
+                self.plan_file.chmod(mode)
+                group = self.plan_file.stat().st_gid
+                result = self.run_command(self.sh_command(1))
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("- **Status:** complete", self.plan_file.read_text(encoding="utf-8"))
+                self.assertEqual(group, self.plan_file.stat().st_gid)
+                self.assertEqual(oct(mode), oct(self.plan_mode()))
 
+    def test_status_update_does_not_transfer_special_mode_bits(self) -> None:
+        self.plan_file.chmod(0o4640)
+        if self.plan_mode() != 0o4640:
+            self.skipTest("filesystem does not retain the setuid bit")
         result = self.run_command(self.sh_command(1))
-
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(oct(0o664), oct(self.plan_mode()))
+        self.assertIn("- **Status:** complete", self.plan_file.read_text(encoding="utf-8"))
+        self.assertEqual(oct(0o640), oct(self.plan_mode()))
 
     def test_status_update_keeps_a_group_the_new_file_would_not_get(self) -> None:
         group = self.give_plan_another_group()
+        chgrp = shutil.which("chgrp")
+        if not chgrp:
+            self.skipTest("chgrp unavailable")
+        probe = self.plan_dir / "group-probe"
+        probe.touch()
+        if self.run_command([chgrp, str(group), str(probe)]).returncode:
+            self.skipTest("chgrp cannot restore the supplementary group")
         self.plan_file.chmod(0o640)
 
         result = self.run_command(self.sh_command(1))
