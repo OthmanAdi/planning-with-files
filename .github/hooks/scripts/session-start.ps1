@@ -1,6 +1,6 @@
 ﻿# planning-with-files: Session start hook for GitHub Copilot (PowerShell)
-# When task_plan.md exists: uses zero-history catchup, then reads the plan header.
-# When task_plan.md doesn't exist: injects SKILL.md so Copilot knows the planning workflow.
+# With a plan: injects the selected plan and recent progress, like the other hosts.
+# Without a plan: injects SKILL.md so Copilot knows the planning workflow.
 # Always exits 0 — outputs JSON to stdout.
 
 # Read stdin (required — Copilot pipes JSON to stdin)
@@ -16,28 +16,39 @@ if ($env:PLANNING_DISABLED -eq '1') {
 $PlanFile = "task_plan.md"
 $SkillDir = ".github/skills/planning-with-files"
 
-if (Test-Path $PlanFile) {
-    # Plan exists: keep catchup zero-history, then read the plan header.
-    $Catchup = ""
-    if (Test-Path "$SkillDir/scripts/session-catchup.py") {
+# The shared injector selects the plan (PLAN_ID, a named plan or the root file).
+# When it refuses, do not show the root plan in its place.
+$Context = ""
+$Injected = $false
+$Injector = "$SkillDir/scripts/inject-plan.py"
+if (Test-Path $Injector) {
+    # The injector keeps its cache under HOME, which native Windows does not set.
+    if (-not $env:HOME) { $env:HOME = $env:USERPROFILE }
+    # python3 may be a Windows Store alias. Use the first working interpreter.
+    foreach ($Python in 'python3', 'python') {
+        if (-not (Get-Command $Python -ErrorAction SilentlyContinue)) { continue }
         try {
-            $PythonCmd = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
-            $Catchup = & $PythonCmd "$SkillDir/scripts/session-catchup.py" --no-history (Get-Location).Path 2>$null
-        } catch {
-            $Catchup = ""
+            $Lines = & $Python -I -X utf8 -B $Injector --context=userprompt 2>$null
+            $Injected = $LASTEXITCODE -eq 0
+        } catch { }
+        if ($Injected) {
+            $Context = $Lines -join "`n"
+            break
         }
     }
-
-    if ($Catchup) {
-        $Context = $Catchup -join "`n"
+}
+if (-not $Context -and (Test-Path $PlanFile)) {
+    if ($Injected) {
+        $Context = "[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
     } else {
+        # Older skill copy or unusable Python: read the plan header.
         $Context = (Get-Content $PlanFile -TotalCount 5 -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
     }
-} else {
-    # No plan yet — inject SKILL.md so Copilot knows the planning workflow and templates
-    if (Test-Path "$SkillDir/SKILL.md") {
-        $Context = Get-Content "$SkillDir/SKILL.md" -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-    }
+}
+
+# No plan yet — inject SKILL.md so Copilot knows the planning workflow and templates
+if (-not $Context -and -not (Test-Path $PlanFile) -and (Test-Path "$SkillDir/SKILL.md")) {
+    $Context = Get-Content "$SkillDir/SKILL.md" -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
 if (-not $Context) {
