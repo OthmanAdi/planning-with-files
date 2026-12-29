@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -320,8 +321,8 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
         chmod_log = self.tmp / "chmod.log"
         fake_chmod = fake_bin / "chmod"
         fake_chmod.write_text(
-            f"#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{chmod_log}'\n"
-            f"exec '{shutil.which('chmod')}' \"$@\"\n",
+            f"#!/bin/sh\nprintf '%s\\n' \"$1\" >> {shlex.quote(str(chmod_log))}\n"
+            f"exec {shlex.quote(shutil.which('chmod') or 'chmod')} \"$@\"\n",
             encoding="utf-8",
         )
         fake_chmod.chmod(0o755)
