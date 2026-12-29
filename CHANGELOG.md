@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.2] - 2026-12-29
+
+### Fixed
+
+- GitHub Copilot now restores the selected plan and recent progress at session start. Previously it could load an old root plan while you were working in a named task. The Bash and PowerShell hooks preserve line endings in the returned context. If they cannot resolve your selection, they no longer substitute a different plan ([#435](https://github.com/OthmanAdi/planning-with-files/pull/435)).
+- Updating a phase with `phase-status.sh` used to turn a shared plan into a private file. The script now preserves ordinary permission bits when it can keep the group. If the group changes, it keeps only the permissions the old group and others had in common ([#434](https://github.com/OthmanAdi/planning-with-files/pull/434)).
+- A lone backtick before an HTML comment could make Pi, OpenCode and DeepSeek Harness count an old status inside the comment. The readers now check for a matching closing backtick run without repeatedly scanning the rest of the line ([#432](https://github.com/OthmanAdi/planning-with-files/pull/432)).
+
+### Changed
+
+- The [Forks & Extensions table](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/README.md#forks--extensions) now lists [PWF Interview](https://github.com/lutaria/pwf-interview), a community Codex skill for resuming a requirements or design interview at the next open question ([#433](https://github.com/OthmanAdi/planning-with-files/issues/433)).
+
+### Thanks
+
+- [Furkan Yıldız (@xfurqan0)](https://github.com/xfurqan0) fixed Copilot’s plan selection at startup and tested both shells ([#435](https://github.com/OthmanAdi/planning-with-files/pull/435)).
+- [@gu-xionghong](https://github.com/gu-xionghong) preserved shared plan permissions and covered the case where the replacement already has the right group ([#434](https://github.com/OthmanAdi/planning-with-files/pull/434)).
+- [Jiekai Wang (@lutaria)](https://github.com/lutaria) built PWF Interview and shared its integration tests ([#433](https://github.com/OthmanAdi/planning-with-files/issues/433)).
+- [Ahad Hossin (@ahad-hossin)](https://github.com/ahad-hossin) fixed comment handling in three phase readers and added a shared regression case ([#432](https://github.com/OthmanAdi/planning-with-files/pull/432)).
+
 ## [3.37.1] - 2026-12-28
 
 ### Fixed

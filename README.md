@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.1"><img src="https://img.shields.io/badge/release-v3.37.1-176b55" alt="Release v3.37.1"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.2"><img src="https://img.shields.io/badge/release-v3.37.2-176b55" alt="Release v3.37.2"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.1)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.2)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,9 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/gu-xionghong" title="@gu-xionghong"><img src="https://github.com/gu-xionghong.png?size=56" width="48" height="48" alt="@gu-xionghong"></a>
+  <a href="https://github.com/lutaria" title="@lutaria"><img src="https://github.com/lutaria.png?size=56" width="48" height="48" alt="@lutaria"></a>
+  <a href="https://github.com/ahad-hossin" title="@ahad-hossin"><img src="https://github.com/ahad-hossin.png?size=56" width="48" height="48" alt="@ahad-hossin"></a>
   <a href="https://github.com/johannesduman" title="@johannesduman"><img src="https://github.com/johannesduman.png?size=56" width="48" height="48" alt="@johannesduman"></a>
   <a href="https://github.com/Oscar-Williams" title="@Oscar-Williams"><img src="https://github.com/Oscar-Williams.png?size=56" width="48" height="48" alt="@Oscar-Williams"></a>
   <a href="https://github.com/0RAJA" title="@0RAJA"><img src="https://github.com/0RAJA.png?size=56" width="48" height="48" alt="@0RAJA"></a>
@@ -491,6 +494,7 @@ The v3.6.0 measurement was 289 ms for one hook invocation. Timing depends on the
 | [agentfund-skill](https://github.com/RioTheGreat-ai/agentfund-skill) | [@RioTheGreat-ai](https://github.com/RioTheGreat-ai) | Crowdfunding for AI agents with milestone-based escrow on Base |
 | [openclaw-github-repo-commander](https://github.com/wd041216-bit/openclaw-github-repo-commander) | [@wd041216-bit](https://github.com/wd041216-bit) | 7-stage GitHub repo audit, optimization, and cleanup workflow for OpenClaw |
 | [planning-with-sysspec](https://github.com/tianshan/planning-with-sysspec) | [@tianshan](https://github.com/tianshan) | Spec-first extension adding structured module specifications, spec deltas and validation matrices ([source](https://github.com/tianshan/planning-with-sysspec/blob/66ff12e1e9e06e3303e54f2b5f94780d9e81a357/README.md#L188-L194)) |
+| [pwf-interview](https://github.com/lutaria/pwf-interview) | [@lutaria](https://github.com/lutaria) | Resume a Codex requirements or design interview at the next open question in the same PWF plan ([source](https://github.com/lutaria/pwf-interview/blob/94dab072b18827e5e3690c071228fdda1cd7c8eb/README.md#how-a-saved-interview-works)) |
 
 ### Used in the Wild
 
@@ -532,6 +536,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.37.2** | Copilot resumes the selected plan. Shell status updates preserve shared permissions. A lone backtick no longer exposes old statuses in HTML comments to the Pi, OpenCode and DeepSeek Harness readers. |
 | **v3.37.1** | Update and count phases such as `1b`. The OpenCode and DeepSeek Harness source builds keep named plans separate when the name has no ASCII slug. |
 | **v3.37.0** | [Keep requested handoff details in the plan](#keep-the-final-reply-in-the-plan). Pi shows all 20 progress lines. PowerShell checks that the planning directory stays inside the project. |
 | **v3.36.3** | Shortens the npm README and links to the full reference and release history. Keeps the sponsor table, contributor portraits and installation instructions. |

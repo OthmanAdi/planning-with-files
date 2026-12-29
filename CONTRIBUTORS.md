@@ -111,6 +111,12 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[@gu-xionghong](https://github.com/gu-xionghong)** — [PR #434](https://github.com/OthmanAdi/planning-with-files/pull/434)
+  - Preserved the group and permissions of shared plans across shell status updates and tested the fallback when the group cannot be restored.
+
+- **[Ahad Hossin](https://github.com/ahad-hossin)** — [PR #432](https://github.com/OthmanAdi/planning-with-files/pull/432)
+  - Fixed phase counts after an unmatched backtick in Pi, OpenCode and DeepSeek Harness and added a shared test.
+
 - **[Johannes Duman (@johannesduman)](https://github.com/johannesduman)**, [PR #431](https://github.com/OthmanAdi/planning-with-files/pull/431)
   - Reported the phase mismatch in [#430](https://github.com/OthmanAdi/planning-with-files/issues/430) and fixed status updates and counts for phases such as `1b` in sh and PowerShell.
 
@@ -124,7 +130,8 @@ These amazing people have contributed code, documentation, or significant improv
   - Kept named plans with an empty ASCII slug from changing the root plan’s mode in OpenCode and DeepSeek Harness.
   - Fixed phase reporting in Hermes, OpenCode and DeepSeek Harness and added tests for both shipped templates.
 
-- **[Furkan Yıldız](https://github.com/xfurqan0)**, [PR #422](https://github.com/OthmanAdi/planning-with-files/pull/422)
+- **[Furkan Yıldız](https://github.com/xfurqan0)** — [PR #435](https://github.com/OthmanAdi/planning-with-files/pull/435), [PR #422](https://github.com/OthmanAdi/planning-with-files/pull/422)
+  - Restored the selected plan and recent progress at Copilot startup and added Bash and PowerShell tests.
   - Preserved UTF-8 project paths when the Windows Codex dispatcher starts a hook handler.
 
 - **[@CJstate](https://github.com/CJstate)**, [PR #421](https://github.com/OthmanAdi/planning-with-files/pull/421)
@@ -552,6 +559,9 @@ These developers have created forks that extend the functionality:
 
 Thank you to everyone who reported issues, provided feedback, and helped test fixes:
 
+- **[Jiekai Wang (@lutaria)](https://github.com/lutaria)** — [Issue #433](https://github.com/OthmanAdi/planning-with-files/issues/433)
+  - Shared [PWF Interview](https://github.com/lutaria/pwf-interview), a Codex skill that saves interview decisions in the selected PWF plan.
+
 - **[Raja (@0RAJA)](https://github.com/0RAJA)**, [Issue #427](https://github.com/OthmanAdi/planning-with-files/issues/427)
   - Reproduced Codex selecting Claude history through a shared skill link and proposed an explicit runtime selector.
 
@@ -620,6 +630,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 141 (140 community contributors plus the maintainer)
+**Total Contributors:** 144 (143 community contributors plus the maintainer)
 
-*Last updated: 2026-12-28*
+*Last updated: 2026-12-29*

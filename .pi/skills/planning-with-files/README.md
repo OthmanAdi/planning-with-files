@@ -1,5 +1,5 @@
 <div align="center">
-<img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.37.1/media/pwf-winter.webp" alt="Planning with Files. Snow on task_plan.md, findings.md and progress.md" width="100%">
+<img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.37.2/media/pwf-winter.webp" alt="Planning with Files. Snow on task_plan.md, findings.md and progress.md" width="100%">
 </div>
 
 <br>
@@ -14,16 +14,16 @@
 
 This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **context drift** and **plan drift**. It saves your goal, corrections and test results in three Markdown files so your agent can pick up the same task after a context reset, a crash or a handoff.
 
-**Before you ship, ask for proof of each fix.** The [optional verification guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/verification.md) flags missing, failed or outdated checks so you can see which requirements still need testing.
+**Before you ship, ask for proof of each fix.** The [optional verification guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/verification.md) flags missing, failed or outdated checks so you can see which requirements still need testing.
 
 <p align="center">
   <a href="#readme-nav-quick-install"><strong>Install the skill</strong></a> ·
   <a href="#readme-nav-before-clear">Try a context reset</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/examples/check-handoff/README.md">Test a handoff</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/examples/check-handoff/README.md">Test a handoff</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.1"><img src="https://img.shields.io/badge/release-v3.37.1-176b55" alt="Release v3.37.1"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/tracked-stop.md">Check a goal at Stop</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.2"><img src="https://img.shields.io/badge/release-v3.37.2-176b55" alt="Release v3.37.2"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -86,7 +86,7 @@ Save each requirement with a check that would fail if the agent missed it. Keep 
 | **Plan drift**. A new request silently replaces an earlier one. | `findings.md` records decisions and the reasons behind them. | “Which earlier requirements still apply?” |
 | **Hallucinated completion**. The agent reports success with missing or stale tests. | `progress.md` records what ran, what failed and which version was checked. | “Show me the result for each requirement on the current files.” |
 
-Use the [optional verification guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/verification.md) to check whether recorded evidence is current. You still need to choose tests that cover the actual risks. Automatic recovery reads project planning files only. Reading earlier session records requires an explicit request. [Choose a history source](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/reference.md#local-session-history) on shared installations.
+Use the [optional verification guard](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/verification.md) to check whether recorded evidence is current. You still need to choose tests that cover the actual risks. Automatic recovery reads project planning files only. Reading earlier session records requires an explicit request. [Choose a history source](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/reference.md#local-session-history) on shared installations.
 
 The skill works across 60+ agents through the Agent Skills standard. Native integrations include Claude Code, Codex CLI, Qoder CLI, Pi, Hermes Agent, OpenCode, and DeepSeek Harness.
 
@@ -94,23 +94,26 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="https://skills.sh/othmanadi/planning-with-files" title="Installs across this repository on skills.sh"><img src="https://skills.sh/b/othmanadi/planning-with-files" alt="Repository installs on skills.sh"></a>
   <a href="https://github.com/OthmanAdi/planning-with-files"><img src="https://img.shields.io/github/stars/OthmanAdi/planning-with-files?style=flat&amp;color=yellow" alt="GitHub stars"></a>
   <a href="https://github.com/OthmanAdi/planning-with-files/actions/workflows/tests.yml?query=branch%3Amaster"><img src="https://github.com/OthmanAdi/planning-with-files/actions/workflows/tests.yml/badge.svg?branch=master" alt="Test status on master"></a>
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/LICENSE"><img src="https://img.shields.io/github/license/OthmanAdi/planning-with-files?style=flat" alt="MIT license"></a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/LICENSE"><img src="https://img.shields.io/github/license/OthmanAdi/planning-with-files?style=flat" alt="MIT license"></a>
 </p>
 
 <p align="center">
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.1)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/installation.md">Full installation guide</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.2)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
 ## Contributors
 
-Code, documentation, and issue contributors. Select a portrait to open a GitHub profile or archived credit. [Full credits](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/CONTRIBUTORS.md).
+Code, documentation, and issue contributors. Select a portrait to open a GitHub profile or archived credit. [Full credits](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/CONTRIBUTORS.md).
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/gu-xionghong" title="@gu-xionghong"><img src="https://github.com/gu-xionghong.png?size=56" width="48" height="48" alt="@gu-xionghong"></a>
+  <a href="https://github.com/lutaria" title="@lutaria"><img src="https://github.com/lutaria.png?size=56" width="48" height="48" alt="@lutaria"></a>
+  <a href="https://github.com/ahad-hossin" title="@ahad-hossin"><img src="https://github.com/ahad-hossin.png?size=56" width="48" height="48" alt="@ahad-hossin"></a>
   <a href="https://github.com/johannesduman" title="@johannesduman"><img src="https://github.com/johannesduman.png?size=56" width="48" height="48" alt="@johannesduman"></a>
   <a href="https://github.com/Oscar-Williams" title="@Oscar-Williams"><img src="https://github.com/Oscar-Williams.png?size=56" width="48" height="48" alt="@Oscar-Williams"></a>
   <a href="https://github.com/0RAJA" title="@0RAJA"><img src="https://github.com/0RAJA.png?size=56" width="48" height="48" alt="@0RAJA"></a>
@@ -201,7 +204,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
   <a href="https://github.com/Skulli485" title="@Skulli485"><img src="https://github.com/Skulli485.png?size=56" width="48" height="48" alt="@Skulli485"></a>
   <a href="https://github.com/carterusedulm2-maker" title="@carterusedulm2-maker"><img src="https://github.com/carterusedulm2-maker.png?size=56" width="48" height="48" alt="@carterusedulm2-maker"></a>
   <a href="https://github.com/gauravvojha" title="@gauravvojha"><img src="https://github.com/gauravvojha.png?size=56" width="48" height="48" alt="@gauravvojha"></a>
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/CONTRIBUTORS.md" title="@CleanDev-Fix, archived credit"><img src="https://github.com/identicons/CleanDev-Fix.png" width="48" height="48" alt="@CleanDev-Fix"></a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/CONTRIBUTORS.md" title="@CleanDev-Fix, archived credit"><img src="https://github.com/identicons/CleanDev-Fix.png" width="48" height="48" alt="@CleanDev-Fix"></a>
   <a href="https://github.com/bmyury" title="@bmyury"><img src="https://github.com/bmyury.png?size=56" width="48" height="48" alt="@bmyury"></a>
   <a href="https://github.com/oaabahussain" title="@oaabahussain"><img src="https://github.com/oaabahussain.png?size=56" width="48" height="48" alt="@oaabahussain"></a>
   <a href="https://github.com/gavinlinasd" title="@gavinlinasd"><img src="https://github.com/gavinlinasd.png?size=56" width="48" height="48" alt="@gavinlinasd"></a>
@@ -234,7 +237,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
   <a href="https://github.com/Yigtwxx" title="@Yigtwxx"><img src="https://github.com/Yigtwxx.png?size=56" width="48" height="48" alt="@Yigtwxx"></a>
   <a href="https://github.com/RioTheGreat-ai" title="@RioTheGreat-ai"><img src="https://github.com/RioTheGreat-ai.png?size=56" width="48" height="48" alt="@RioTheGreat-ai"></a>
   <a href="https://github.com/kmichels" title="@kmichels"><img src="https://github.com/kmichels.png?size=56" width="48" height="48" alt="@kmichels"></a>
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/CONTRIBUTORS.md" title="@voidborne-d, archived credit"><img src="https://github.com/identicons/voidborne-d.png" width="48" height="48" alt="@voidborne-d"></a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/CONTRIBUTORS.md" title="@voidborne-d, archived credit"><img src="https://github.com/identicons/voidborne-d.png" width="48" height="48" alt="@voidborne-d"></a>
   <a href="https://github.com/Kiddo4993" title="@Kiddo4993"><img src="https://github.com/Kiddo4993.png?size=56" width="48" height="48" alt="@Kiddo4993"></a>
 </p>
 <!-- contributor-portraits:end -->
@@ -243,7 +246,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 ## Quick Install
 
-For the **Pi extension**, run `pi install npm:planning-with-files`. Use `/plan-status` to review the selected plan. Hooks stay passive until you approve it with `/plan-execute`. See the [Pi setup guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/pi-agent.md).
+For the **Pi extension**, run `pi install npm:planning-with-files`. Use `/plan-status` to review the selected plan. Hooks stay passive until you approve it with `/plan-execute`. See the [Pi setup guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/pi-agent.md).
 
 For the **standalone skill**, run
 
@@ -255,7 +258,7 @@ Ask your agent to use Planning with Files for a task. When you return, ask it to
 
 With the **Claude Code plugin**, start or resume with `/planning-with-files:plan`. Check progress with `/planning-with-files:status`. The standalone skill uses the same files without the plugin commands.
 
-[Installation by host](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/installation.md) · [Command guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/README.md#commands) · [Try a context reset](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/examples/file-only-recovery/README.md)
+[Installation by host](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/installation.md) · [Command guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/README.md#commands) · [Try a context reset](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/examples/file-only-recovery/README.md)
 
 ---
 
@@ -266,7 +269,7 @@ With the **Claude Code plugin**, start or resume with `/planning-with-files:plan
 After `/clear`, a new session can read the selected project files and continue from the last recorded step. Automatic recovery uses the project files alone. Reading local session records requires an explicit request.
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/media/pwf-context-story-v1.mp4"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.37.1/media/pwf-context-story-v1.gif" alt="Illustrated workflow: planning files preserve the task state through a context reset" width="760"></a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/media/pwf-context-story-v1.mp4"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/v3.37.2/media/pwf-context-story-v1.gif" alt="Illustrated workflow: planning files preserve the task state through a context reset" width="760"></a>
 </p>
 
 <a id="readme-nav-long-running"></a>
@@ -298,19 +301,19 @@ If you change the sample, the agent updates that line. Before replying, it check
 
 For one saved outcome, use `init-session.sh --quick "Task name"` or `init-session.ps1 -Quick "Task name"`. Both create one phase, an acceptance check and a next step. For work with dependencies or several handoffs, omit the quick flag.
 
-[Track a goal and verify outcomes](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/verification.md) when a task needs to survive a handoff. The owner records the original request once and adds confirmed corrections in order. A newer rule changes only the affected outcome. Other constraints remain active.
+[Track a goal and verify outcomes](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/verification.md) when a task needs to survive a handoff. The owner records the original request once and adds confirmed corrections in order. A newer rule changes only the affected outcome. Other constraints remain active.
 
 For example, “round each line before summing” changes how to verify totals. It leaves “keep this report private” in force. A green test of the old rounding rule cannot verify the new one. Add a case where the two calculations differ.
 
 For consequential work, choose a case that exercises two rules together before coding. Predict the exact result from the request. Compare both the test and the output with it. A green test can share the implementation's mistake.
 
-The optional [independent check](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/verification.md#independent-checks-from-the-start) uses a separate required outcome from the start. Pass `guard --independent ID` to require fresh evidence for the entire accepted scope. The host selects the check. It can run locally without another agent. Pass `--unresolved` on each review while a scope decision remains open.
+The optional [independent check](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/verification.md#independent-checks-from-the-start) uses a separate required outcome from the start. Pass `guard --independent ID` to require fresh evidence for the entire accepted scope. The host selects the check. It can run locally without another agent. Pass `--unresolved` on each review while a scope decision remains open.
 
-Use `verify-plan.py brief` to read the saved goal, `status` to inspect checks and `guard` to compare evidence with the independently confirmed scope. Only `check` runs an explicitly supplied command. The guard can recommend a bounded repair or recheck. An explicit stop, exhausted budget or stalled attempt calls for a handoff. See [optional Stop reminders](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/tracked-stop.md) for Claude Code and Codex.
+Use `verify-plan.py brief` to read the saved goal, `status` to inspect checks and `guard` to compare evidence with the independently confirmed scope. Only `check` runs an explicitly supplied command. The guard can recommend a bounded repair or recheck. An explicit stop, exhausted budget or stalled attempt calls for a handoff. See [optional Stop reminders](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/tracked-stop.md) for Claude Code and Codex.
 
-Try the [handoff exercise](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.
+Try the [handoff exercise](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/examples/check-handoff/README.md). A completed phase records progress. To establish that the current artifact passes, check the evidence for that version. The [experimental Linux profile](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/secure-planning/V5.md) has a separate operator-run verifier for selected GitHub Actions results.
 
-See the [benchmarks and their limits](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/README.md#benchmark-results) for historical comparisons.
+See the [benchmarks and their limits](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/README.md#benchmark-results) for historical comparisons.
 
 <div><a id="the-problem"></a><a id="the-solution-3-file-pattern"></a><a id="the-core-principle"></a><a id="why-this-skill"></a><a id="the-manus-principles"></a></div>
 
@@ -376,7 +379,7 @@ npx skills add OthmanAdi/planning-with-files --skill planning-with-files-zht -g
 
 These are real translations, not an English body with a translated description: the SKILL.md prose, the templates, and the user-facing output of `check-complete`, `init-session` and `session-catchup` are all localized. Use the phase headings and status fields in your chosen template. The completion checker reads statuses from those phase blocks and skips examples and notes outside them.
 
-Since v3.10.0 the variants also ship the full script surface: attestation, the Stop gate, the ledger, phase status and plan-doctor used to be canonical-only, which quietly made every non-English install a subset install. Full details, including what changed on the plugin route in v3.11.0, are in [docs/languages.md](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/languages.md).
+Since v3.10.0 the variants also ship the full script surface: attestation, the Stop gate, the ledger, phase status and plan-doctor used to be canonical-only, which quietly made every non-English install a subset install. Full details, including what changed on the plugin route in v3.11.0, are in [docs/languages.md](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/languages.md).
 
 They live under `skills/i18n/`, one directory deeper than the canonical skill. The install commands above are unchanged, because `npx skills add` resolves `--skill` by skill name across the whole repository. The Claude Code plugin scan reads `skills/*/SKILL.md` without recursing, so the plugin route registers the canonical skill alone and no longer carries five extra descriptions in every session's system prompt. On that route the `/plan-ar`, `/plan-de`, `/plan-es`, `/plan-zh` and `/plan-zht` commands read the translated skill from disk instead of invoking it by name.
 
@@ -387,19 +390,19 @@ They live under `skills/i18n/`, one directory deeper than the canonical skill. T
 
 | IDE | Installation Guide | Integration |
 |-----|-------------------|-------------|
-| Claude Code | [Installation](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/installation.md) | Plugin + SKILL.md + Hooks (CPython 3.6+ fast path, 3.8+ shell route) |
-| Cursor | [Cursor Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/cursor.md) | Skills + [hooks.json](https://cursor.com/docs/hooks) |
-| GitHub Copilot | [Copilot Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/copilot.md) | [Hooks](https://docs.github.com/en/copilot/reference/hooks-configuration) (incl. errorOccurred) |
-| Mastra Code | [Mastra Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/mastra.md) | Skills + [Hooks](https://mastra.ai/docs/mastra-code/configuration) |
-| Gemini CLI | [Gemini Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/gemini.md) | Skills + [Hooks](https://geminicli.com/docs/hooks/) |
-| Kiro | [Kiro Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/kiro.md) | [Agent Skills](https://kiro.dev/docs/skills/) |
-| Codex | [Codex Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/codex.md) | [Skills + Hooks](https://developers.openai.com/codex/skills) |
-| Qoder CLI | [Installation](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/installation.md#2-qoder-plugin) | Skill + seven lifecycle hooks; Bash and Python 3.10+ required |
-| Hermes Agent | [Hermes Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/hermes.md) | Skill + native plugin (tools, `/pwf`, `pre_llm_call`, `post_tool_call`, `pre_verify` gate), CLI and Desktop |
-| CodeBuddy | [CodeBuddy Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/codebuddy.md) | [Skills + Hooks](https://www.codebuddy.ai/docs/cli/skills) |
-| FactoryAI Droid | [Factory Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/factory.md) | [Skills + Hooks](https://docs.factory.ai/cli/configuration/skills) |
-| OpenCode | [OpenCode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/opencode.md) | Native plugin `opencode-planning-with-files` (`chat.message` injection, write reminders, compaction flush, `session.idle` gate, `pwf_*` tools, `/pwf` commands) + skill |
-| DeepSeek Harness | [DeepSeek Harness Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/deepseek-harness.md) | Native plugin `dsh-planning-with-files` (`agent/pre-step` injection, write reminders, post-compaction restore, `agent/turn-stopping` gate, `pwf_*` tools, `/pwf` commands) + skill |
+| Claude Code | [Installation](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/installation.md) | Plugin + SKILL.md + Hooks (CPython 3.6+ fast path, 3.8+ shell route) |
+| Cursor | [Cursor Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/cursor.md) | Skills + [hooks.json](https://cursor.com/docs/hooks) |
+| GitHub Copilot | [Copilot Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/copilot.md) | [Hooks](https://docs.github.com/en/copilot/reference/hooks-configuration) (incl. errorOccurred) |
+| Mastra Code | [Mastra Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/mastra.md) | Skills + [Hooks](https://mastra.ai/docs/mastra-code/configuration) |
+| Gemini CLI | [Gemini Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/gemini.md) | Skills + [Hooks](https://geminicli.com/docs/hooks/) |
+| Kiro | [Kiro Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/kiro.md) | [Agent Skills](https://kiro.dev/docs/skills/) |
+| Codex | [Codex Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/codex.md) | [Skills + Hooks](https://developers.openai.com/codex/skills) |
+| Qoder CLI | [Installation](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/installation.md#2-qoder-plugin) | Skill + seven lifecycle hooks; Bash and Python 3.10+ required |
+| Hermes Agent | [Hermes Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/hermes.md) | Skill + native plugin (tools, `/pwf`, `pre_llm_call`, `post_tool_call`, `pre_verify` gate), CLI and Desktop |
+| CodeBuddy | [CodeBuddy Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/codebuddy.md) | [Skills + Hooks](https://www.codebuddy.ai/docs/cli/skills) |
+| FactoryAI Droid | [Factory Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/factory.md) | [Skills + Hooks](https://docs.factory.ai/cli/configuration/skills) |
+| OpenCode | [OpenCode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/opencode.md) | Native plugin `opencode-planning-with-files` (`chat.message` injection, write reminders, compaction flush, `session.idle` gate, `pwf_*` tools, `/pwf` commands) + skill |
+| DeepSeek Harness | [DeepSeek Harness Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/deepseek-harness.md) | Native plugin `dsh-planning-with-files` (`agent/pre-step` injection, write reminders, post-compaction restore, `agent/turn-stopping` gate, `pwf_*` tools, `/pwf` commands) + skill |
 
 </details>
 
@@ -408,14 +411,14 @@ They live under `skills/i18n/`, one directory deeper than the canonical skill. T
 
 | IDE | Installation Guide | Skill Discovery Path |
 |-----|-------------------|---------------------|
-| Continue | [Continue Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/continue.md) | `.continue/skills/` + [.prompt files](https://docs.continue.dev/customize/deep-dives/prompts) |
-| Pi Agent | [Pi Agent Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/pi-agent.md) | `.pi/skills/` ([npm package](https://www.npmjs.com/package/planning-with-files)) |
-| OpenClaw | [OpenClaw Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/openclaw.md) | `.openclaw/skills/` ([docs](https://docs.openclaw.ai/tools/skills)) |
-| Autohand Code | [Autohand Code Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/autohand.md) | `~/.autohand/skills/` or `.autohand/skills/` |
-| AtomCode | [AtomCode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/atomcode.md) | `~/.agents/skills/` or `.agents/skills/`. The plugin adds plan context at startup and on each prompt. AtomCode 5.3.1 ignores Stop blocks. |
-| Antigravity | [Antigravity Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/antigravity.md) | `.agent/skills/` ([docs](https://codelabs.developers.google.com/getting-started-with-antigravity-skills)) |
-| Kilocode | [Kilocode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/kilocode.md) | `.kilocode/skills/` ([docs](https://kilo.ai/docs/agent-behavior/skills)) |
-| AdaL CLI (Sylph AI) | [AdaL Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/adal.md) | `.adal/skills/` ([docs](https://docs.sylph.ai/features/plugins-and-skills)) |
+| Continue | [Continue Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/continue.md) | `.continue/skills/` + [.prompt files](https://docs.continue.dev/customize/deep-dives/prompts) |
+| Pi Agent | [Pi Agent Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/pi-agent.md) | `.pi/skills/` ([npm package](https://www.npmjs.com/package/planning-with-files)) |
+| OpenClaw | [OpenClaw Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/openclaw.md) | `.openclaw/skills/` ([docs](https://docs.openclaw.ai/tools/skills)) |
+| Autohand Code | [Autohand Code Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/autohand.md) | `~/.autohand/skills/` or `.autohand/skills/` |
+| AtomCode | [AtomCode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/atomcode.md) | `~/.agents/skills/` or `.agents/skills/`. The plugin adds plan context at startup and on each prompt. AtomCode 5.3.1 ignores Stop blocks. |
+| Antigravity | [Antigravity Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/antigravity.md) | `.agent/skills/` ([docs](https://codelabs.developers.google.com/getting-started-with-antigravity-skills)) |
+| Kilocode | [Kilocode Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/kilocode.md) | `.kilocode/skills/` ([docs](https://kilo.ai/docs/agent-behavior/skills)) |
+| AdaL CLI (Sylph AI) | [AdaL Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/adal.md) | `.adal/skills/` ([docs](https://docs.sylph.ai/features/plugins-and-skills)) |
 
 > **Note:** If your IDE uses the legacy Rules system instead of Skills, see the [`legacy-rules-support`](https://github.com/OthmanAdi/planning-with-files/tree/legacy-rules-support) branch.
 
@@ -426,7 +429,7 @@ They live under `skills/i18n/`, one directory deeper than the canonical skill. T
 
 | Runtime | Status | Guide | Notes |
 |---------|--------|-------|-------|
-| BoxLite | ✅ Documented | [BoxLite Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/boxlite.md) | Run Claude Code + planning-with-files inside hardware-isolated micro-VMs |
+| BoxLite | ✅ Documented | [BoxLite Setup](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/boxlite.md) | Run Claude Code + planning-with-files inside hardware-isolated micro-VMs |
 
 > BoxLite is a sandbox runtime, not an IDE. Skills load via [ClaudeBox](https://github.com/boxlite-ai/claudebox), BoxLite's official Claude Code integration layer.
 
@@ -444,7 +447,7 @@ Save the current goal, each correction and the latest check before the session e
 
 ### Can Planning with Files prevent AI hallucinations?
 
-No. To catch a hallucinated fix, ask for the same test failing on the original code and passing on the current version. A missing test or an interrupted run leaves the fix unverified. [See how to check two fixes separately](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/skills/planning-with-files/verification.md#check-each-requested-fix).
+No. To catch a hallucinated fix, ask for the same test failing on the original code and passing on the current version. A missing test or an interrupted run leaves the fix unverified. [See how to check two fixes separately](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/skills/planning-with-files/verification.md#check-each-requested-fix).
 
 ### What is the best way to plan a long coding task with AI?
 
@@ -468,11 +471,11 @@ Use Claude Code’s plan mode to agree on the approach. Then ask the agent to re
 
 ### What happens to the plan files after a task is complete?
 
-The initializer preserves existing files. Start a named plan for a new task. Archive a finished named plan only when you choose to. Preview with `set-active-plan.sh --archive <slug>` or `--restore <slug>` and apply with `--yes`. Legacy root plans cannot be archived. See the [plan lifecycle](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/workflow.md#after-completion-what-happens-to-the-plan-files).
+The initializer preserves existing files. Start a named plan for a new task. Archive a finished named plan only when you choose to. Preview with `set-active-plan.sh --archive <slug>` or `--restore <slug>` and apply with `--yes`. Legacy root plans cannot be archived. See the [plan lifecycle](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/workflow.md#after-completion-what-happens-to-the-plan-files).
 
 ### How fast are the hooks?
 
-The v3.6.0 measurement was 289 ms for one hook invocation. Timing depends on the host, shell and project. Check your own install with [the planning doctor](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/docs/installation.md).
+The v3.6.0 measurement was 289 ms for one hook invocation. Timing depends on the host, shell and project. Check your own install with [the planning doctor](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/docs/installation.md).
 
 </details>
 
@@ -491,6 +494,7 @@ The v3.6.0 measurement was 289 ms for one hook invocation. Timing depends on the
 | [agentfund-skill](https://github.com/RioTheGreat-ai/agentfund-skill) | [@RioTheGreat-ai](https://github.com/RioTheGreat-ai) | Crowdfunding for AI agents with milestone-based escrow on Base |
 | [openclaw-github-repo-commander](https://github.com/wd041216-bit/openclaw-github-repo-commander) | [@wd041216-bit](https://github.com/wd041216-bit) | 7-stage GitHub repo audit, optimization, and cleanup workflow for OpenClaw |
 | [planning-with-sysspec](https://github.com/tianshan/planning-with-sysspec) | [@tianshan](https://github.com/tianshan) | Spec-first extension adding structured module specifications, spec deltas and validation matrices ([source](https://github.com/tianshan/planning-with-sysspec/blob/66ff12e1e9e06e3303e54f2b5f94780d9e81a357/README.md#L188-L194)) |
+| [pwf-interview](https://github.com/lutaria/pwf-interview) | [@lutaria](https://github.com/lutaria) | Resume a Codex requirements or design interview at the next open question in the same PWF plan ([source](https://github.com/lutaria/pwf-interview/blob/94dab072b18827e5e3690c071228fdda1cd7c8eb/README.md#how-a-saved-interview-works)) |
 
 ### Used in the Wild
 
@@ -518,11 +522,11 @@ The v3.6.0 measurement was 289 ms for one hook invocation. Timing depends on the
 
 *Built something? [Open an issue](https://github.com/OthmanAdi/planning-with-files/issues) to get listed!*
 
-Full list of everyone who made this project better: [CONTRIBUTORS.md](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/./CONTRIBUTORS.md).
+Full list of everyone who made this project better: [CONTRIBUTORS.md](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/./CONTRIBUTORS.md).
 
 </details>
 
-[Release history](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/CHANGELOG.md) · [Full guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/README.md#full-reference) · [Commands](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/README.md#commands) · [Contributing](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/CONTRIBUTING.md) · [MIT license](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.1/LICENSE)
+[Release history](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/CHANGELOG.md) · [Full guide](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/README.md#full-reference) · [Commands](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/README.md#commands) · [Contributing](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/CONTRIBUTING.md) · [MIT license](https://github.com/OthmanAdi/planning-with-files/blob/v3.37.2/LICENSE)
 
 
 ## Star History
