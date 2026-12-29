@@ -117,12 +117,15 @@ class CopilotSessionStartPlanMixin:
         self.assertIn("Multiple plans are available", context)
         self.assertNotIn("Ship", context)
 
-    def test_silent_refusal_asks_for_the_plan_instead_of_showing_the_root(self) -> None:
-        self.write_plan(self.cwd, "root")
+    def test_silent_refusal_asks_for_the_plan_instead_of_guessing(self) -> None:
         (self.cwd / ".planning" / ".active_plan").mkdir(parents=True)
-        context = self.start()
-        self.assertIn("Resolve the selected task", context)
-        self.assertNotIn("Ship root", context)
+        for folder in (self.cwd / ".planning" / "alpha", self.cwd):
+            with self.subTest(folder=folder.name):
+                self.write_plan(folder, "refused")
+                context = self.start()
+                self.assertIn("Resolve the selected task", context)
+                self.assertNotIn("Ship refused", context)
+                (folder / "task_plan.md").unlink()
 
     def test_skill_guide_is_injected_only_without_a_plan(self) -> None:
         self.assertIn("name: planning-with-files", self.start())

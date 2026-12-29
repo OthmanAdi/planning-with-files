@@ -23,11 +23,12 @@ CONTEXT=""
 INJECT_PLAN="$SKILL_DIR/scripts/inject-plan.py"
 if [ -n "$PYTHON" ] && [ -f "$INJECT_PLAN" ] &&
     CONTEXT=$($PYTHON -I -X utf8 -B "$INJECT_PLAN" --context=userprompt 2>/dev/null); then
-    if [ -z "$CONTEXT" ] && [ -f "$PLAN_FILE" ]; then
+    # A plan exists, but the injector refused it without a message.
+    if [ -z "$CONTEXT" ] && [ -n "$(ls "$PLAN_FILE" .planning/*/task_plan.md 2>/dev/null)" ]; then
         CONTEXT="[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
     fi
 elif [ -f "$PLAN_FILE" ]; then
-    # Older skill copy or unusable Python: read the plan header.
+    # Older skill copy: read the plan header.
     CONTEXT=$(head -5 "$PLAN_FILE" 2>/dev/null || echo "")
 fi
 

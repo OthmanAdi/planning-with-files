@@ -37,10 +37,13 @@ if (Test-Path $Injector) {
         }
     }
 }
-if (-not $Context -and (Test-Path $PlanFile)) {
+if (-not $Context) {
     if ($Injected) {
-        $Context = "[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
-    } else {
+        # A plan exists, but the injector refused it without a message.
+        if ((Test-Path $PlanFile) -or (Test-Path ".planning/*/task_plan.md")) {
+            $Context = "[planning-with-files] Resolve the selected task and read its task_plan.md, progress.md and findings.md before proceeding."
+        }
+    } elseif (Test-Path $PlanFile) {
         # Older skill copy or unusable Python: read the plan header.
         $Context = (Get-Content $PlanFile -TotalCount 5 -Encoding UTF8 -ErrorAction SilentlyContinue) -join "`n"
     }
