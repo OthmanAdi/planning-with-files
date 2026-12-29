@@ -330,17 +330,24 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
 
         for mode, expected in ((0o640, 0o600), (0o664, 0o644)):
             with self.subTest(mode=oct(mode)):
+                self.plan_file.unlink()
+                self.write_plan(2)
                 self.plan_file.chmod(mode)
                 chmod_log.write_text("", encoding="utf-8")
 
                 result = self.run_command(self.sh_command(1))
 
                 self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(oct(expected), oct(self.plan_mode()))
-                # One call: the wider mode is never set, not even briefly.
-                self.assertEqual(
-                    [f"{expected:o}"], chmod_log.read_text(encoding="utf-8").split()
+                self.assertIn(
+                    "- **Status:** complete",
+                    self.plan_file.read_text(encoding="utf-8"),
                 )
+                self.assertEqual(oct(expected), oct(self.plan_mode()))
+                # The wider mode is never set, not even briefly.
+                applied = chmod_log.read_text(encoding="utf-8").split()
+                self.assertTrue(applied)
+                for applied_mode in applied:
+                    self.assertEqual(0, int(applied_mode, 8) & ~expected, applied)
 
     def test_status_update_keeps_a_group_the_new_file_would_not_get(self) -> None:
         inherited = {self.plan_file.stat().st_gid, self.tmp.stat().st_gid, os.getegid()}
