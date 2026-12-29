@@ -29,3 +29,15 @@ it("preserves case-insensitive phase and status labels in Pi", () => {
     expect(isAllPhasesComplete(readPlanStatus(root))).toBe(true);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+it("handles many unmatched backticks before a hidden status (#432)", () => {
+  // Escaping the first tick of each pair leaves a possible single opener,
+  // but there is no isolated closing tick anywhere in the rest of the line.
+  const line = "- [x] `" + "\\``".repeat(80_000) + " <!-- was [pending] -->";
+  const plan = "### Phase 1: Parse\n" + line + "\n**Status:** complete\n";
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pwf-phase-counts-"));
+  try {
+    fs.writeFileSync(path.join(root, "task_plan.md"), plan);
+    expect(isAllPhasesComplete(readPlanStatus(root))).toBe(true);
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+});

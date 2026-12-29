@@ -335,5 +335,32 @@
     "in_progress": 0,
     "pending": 0,
     "valid": true
+  },
+  {
+    "name": "paired_ticks_keep_comment_opener_literal",
+    "plan": "### Phase 1: Parser\n- [x] Use `` a ` <!-- marker `` for the example\n**Status:** complete\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "unequal_tick_runs_before_html_comment",
+    "plan": "### Phase 1: Parser\n- [x] Compare ` with `` <!-- was [pending] -->\n**Status:** complete\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
+  },
+  {
+    "name": "backslash_in_code_before_closing_tick",
+    "plan": "### Phase 1: Parser\n- [x] Document `C:\\` <!-- was [pending] -->\n**Status:** complete\n",
+    "total": 1,
+    "complete": 1,
+    "in_progress": 0,
+    "pending": 0,
+    "valid": true
   }
 ]

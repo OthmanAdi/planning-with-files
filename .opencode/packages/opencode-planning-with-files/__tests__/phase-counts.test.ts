@@ -19,3 +19,11 @@ it("keeps the active phase name without the heading separator (#420)", () => {
   const plan = "### Phase 1: Export [complete]\n  ### \t Phase 2: Verify\n- **Status:** in_progress\n"
   expect(firstInProgressPhase(plan)).toBe("Phase 2: Verify")
 })
+
+it("handles many unmatched backticks before a hidden status (#432)", () => {
+  // Escaping the first tick of each pair leaves a possible single opener,
+  // but there is no isolated closing tick anywhere in the rest of the line.
+  const line = "- [x] `" + "\\``".repeat(80_000) + " <!-- was [pending] -->"
+  const plan = "### Phase 1: Parse\n" + line + "\n**Status:** complete\n"
+  expect(gateCounts(plan)).toEqual({ total: 1, complete: 1, in_progress: 0, pending: 0 })
+})
