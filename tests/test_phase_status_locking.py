@@ -317,16 +317,49 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
         fake_chgrp = fake_bin / "chgrp"
         fake_chgrp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         fake_chgrp.chmod(0o755)
+        chmod_log = self.tmp / "chmod.log"
+        fake_chmod = fake_bin / "chmod"
+        fake_chmod.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' \"$1\" >> '{chmod_log}'\n"
+            f"exec '{shutil.which('chmod')}' \"$@\"\n",
+            encoding="utf-8",
+        )
+        fake_chmod.chmod(0o755)
         self.env["PATH"] = f"{fake_bin}{os.pathsep}{self.env['PATH']}"
 
         for mode, expected in ((0o640, 0o600), (0o664, 0o644)):
             with self.subTest(mode=oct(mode)):
                 self.plan_file.chmod(mode)
+                chmod_log.write_text("", encoding="utf-8")
 
                 result = self.run_command(self.sh_command(1))
 
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual(oct(expected), oct(self.plan_mode()))
+                # One call: the wider mode is never set, not even briefly.
+                self.assertEqual(
+                    [f"{expected:o}"], chmod_log.read_text(encoding="utf-8").split()
+                )
+
+    def test_status_update_keeps_a_group_the_new_file_would_not_get(self) -> None:
+        inherited = {self.plan_file.stat().st_gid, self.tmp.stat().st_gid, os.getegid()}
+        for group in os.getgroups():
+            if group in inherited:
+                continue
+            try:
+                os.chown(self.plan_file, -1, group)
+            except OSError:
+                continue
+            break
+        else:
+            self.skipTest("no supplementary group to give the plan")
+        self.plan_file.chmod(0o640)
+
+        result = self.run_command(self.sh_command(1))
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(group, self.plan_file.stat().st_gid)
+        self.assertEqual(oct(0o640), oct(self.plan_mode()))
 
 
 @unittest.skipUnless(POWERSHELL and os.name == "nt", "Windows PowerShell unavailable")
