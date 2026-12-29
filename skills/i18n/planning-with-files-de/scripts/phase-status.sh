@@ -293,6 +293,20 @@ TMP_FILE="$(mktemp "${PLAN_FILE}.tmp.XXXXXXXX")" || {
     exit 1
 }
 
+# mktemp creates the file 0600 and the rename would leave the plan that way.
+# Give the replacement the plan's own group and mode. If the group cannot be
+# restored, limit the new group to the access that others already have.
+# Failures keep the private mode and never block the status update.
+copy_plan_mode() {
+    plan_attrs="$(stat -c '%g %a' "${PLAN_FILE}" 2>/dev/null ||
+        stat -f '%g %Lp' "${PLAN_FILE}" 2>/dev/null)" || return 0
+    if chgrp "${plan_attrs% *}" "${TMP_FILE}" 2>/dev/null; then
+        chmod "${plan_attrs#* }" "${TMP_FILE}" 2>/dev/null || true
+    elif chmod "${plan_attrs#* }" "${TMP_FILE}" 2>/dev/null; then
+        chmod g=o "${TMP_FILE}" 2>/dev/null || true
+    fi
+}
+
 do_write() {
     rewrite "${PLAN_FILE}" "${TMP_FILE}" || {
         rewrite_status=$?
@@ -301,6 +315,7 @@ do_write() {
         fi
         return 1
     }
+    copy_plan_mode
     mv -f "${TMP_FILE}" "${PLAN_FILE}"
 }
 

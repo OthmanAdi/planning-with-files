@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -283,6 +284,49 @@ class ShellPhaseStatusLockTests(PhaseStatusLockFixture):
         plan = self.plan_file.read_text(encoding="utf-8")
         self.assertEqual(2, plan.count("- **Status:** complete"))
         self.assertFalse(self.lock_dir.exists())
+
+
+@unittest.skipUnless(SH and os.name == "posix", "POSIX file modes unavailable")
+class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
+    def plan_mode(self) -> int:
+        return stat.S_IMODE(self.plan_file.stat().st_mode)
+
+    def test_status_update_keeps_the_plan_file_mode(self) -> None:
+        for mode in (0o644, 0o664, 0o640, 0o600, 0o444):
+            with self.subTest(mode=oct(mode)):
+                self.plan_file.unlink()
+                self.write_plan(2)
+                self.plan_file.chmod(mode)
+                group = self.plan_file.stat().st_gid
+
+                result = self.run_command(self.sh_command(1))
+
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn(
+                    "- **Status:** complete",
+                    self.plan_file.read_text(encoding="utf-8"),
+                )
+                self.assertEqual(oct(mode), oct(self.plan_mode()))
+                self.assertEqual(group, self.plan_file.stat().st_gid)
+
+    def test_group_access_is_not_moved_to_another_group(self) -> None:
+        # When the original group cannot be restored, the replacement belongs
+        # to a different group. That group gets no more access than others had.
+        fake_bin = self.tmp / "no-chgrp-bin"
+        fake_bin.mkdir()
+        fake_chgrp = fake_bin / "chgrp"
+        fake_chgrp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        fake_chgrp.chmod(0o755)
+        self.env["PATH"] = f"{fake_bin}{os.pathsep}{self.env['PATH']}"
+
+        for mode, expected in ((0o640, 0o600), (0o664, 0o644)):
+            with self.subTest(mode=oct(mode)):
+                self.plan_file.chmod(mode)
+
+                result = self.run_command(self.sh_command(1))
+
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual(oct(expected), oct(self.plan_mode()))
 
 
 @unittest.skipUnless(POWERSHELL and os.name == "nt", "Windows PowerShell unavailable")
