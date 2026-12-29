@@ -300,8 +300,12 @@ TMP_FILE="$(mktemp "${PLAN_FILE}.tmp.XXXXXXXX")" || {
 copy_plan_mode() {
     plan_attrs="$(stat -c '%g %a' "${PLAN_FILE}" 2>/dev/null ||
         stat -f '%g %Lp' "${PLAN_FILE}" 2>/dev/null)" || return 0
+    plan_group="${plan_attrs% *}"
     plan_mode="${plan_attrs#* }"
-    if ! chgrp "${plan_attrs% *}" "${TMP_FILE}" 2>/dev/null; then
+    tmp_group="$(stat -c '%g' "${TMP_FILE}" 2>/dev/null ||
+        stat -f '%g' "${TMP_FILE}" 2>/dev/null)" || tmp_group=""
+    if [ "${tmp_group}" != "${plan_group}" ] &&
+        ! chgrp "${plan_group}" "${TMP_FILE}" 2>/dev/null; then
         # Work the mode out first: the new group must not get the plan's group
         # access even for a moment.
         plan_mode="$(printf '%o' "$(( (0${plan_mode} & ~070) | ((0${plan_mode} & 07) << 3) ))")"
