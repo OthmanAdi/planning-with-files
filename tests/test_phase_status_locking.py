@@ -326,7 +326,8 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
             encoding="utf-8",
         )
         fake_chmod.chmod(0o755)
-        self.env["PATH"] = f"{fake_bin}{os.pathsep}{self.env['PATH']}"
+        # Relative to the working directory: TMPDIR may hold a PATH separator.
+        self.env["PATH"] = f"{fake_bin.name}{os.pathsep}{self.env['PATH']}"
 
         for mode, expected in ((0o640, 0o600), (0o664, 0o644)):
             with self.subTest(mode=oct(mode)):
