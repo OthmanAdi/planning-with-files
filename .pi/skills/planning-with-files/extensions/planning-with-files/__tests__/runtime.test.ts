@@ -1021,13 +1021,14 @@ describe("Pi parity visible-view delivery", () => {
 		expect(pi.sendMessage).toHaveBeenCalledTimes(1);
 	});
 
-	it("invalidates on an aborted operation signal even without an aborted assistant entry", async () => {
+	it("invalidates delivery and suppresses auto-continue on an aborted operation signal", async () => {
 		const pi = loadExtension();
 		const ctx = createContext(makeWorkspace());
 		await approvePlan(pi, ctx);
 		await deliverStart(pi, ctx);
 		ctx.signal = AbortSignal.abort();
 		await emit(pi, "agent_end", agentEndEvent("toolUse"), ctx);
+		expect(pi.sendUserMessage).not.toHaveBeenCalled();
 		ctx.signal = undefined;
 		await readTool(pi, ctx);
 		expect(pi.sendMessage).toHaveBeenCalledTimes(1);
