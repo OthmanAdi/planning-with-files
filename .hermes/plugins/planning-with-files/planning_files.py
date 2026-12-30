@@ -196,7 +196,9 @@ def init_plan(
     if normalized_mode not in {"", "autonomous", "gated"}:
         return {"ok": False, "error": f"unknown mode: {mode}", "project_dir": str(project_dir)}
 
-    slug = slugify(name) if name else ""
+    # Match init-session.sh when a name leaves no ASCII characters for the slug.
+    name = (name or "").strip()
+    slug = (slugify(name) or f"untitled-{secrets.token_hex(4)}") if name else ""
     if slug:
         planning_root = project_dir / ".planning"
         planning_root.mkdir(parents=True, exist_ok=True)
