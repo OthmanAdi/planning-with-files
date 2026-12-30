@@ -1054,9 +1054,17 @@ export function extractCurrentPhase(text: string): string {
   const lines = text.split(/\r?\n/)
   const idx = lines.findIndex((line) => line.trim().toLowerCase() === "## current phase")
   if (idx >= 0) {
-    for (const line of lines.slice(idx + 1)) {
-      const candidate = line.trim()
-      if (!candidate || candidate.startsWith("<!--")) continue
+    let inComment = false
+    for (let line of lines.slice(idx + 1)) {
+      if (inComment) {
+        const close = line.indexOf("-->")
+        if (close < 0) continue
+        line = line.slice(close + 3)
+      }
+      const visible = stripHtmlComments(line)
+      inComment = visible.open
+      const candidate = visible.text.trim()
+      if (!candidate) continue
       // Both shipped templates put this instruction before the phase value.
       if (candidate === "Name the phase currently being worked on.") continue
       if (/^#{1,6}(?:[ \t]|$)/.test(candidate)) break
