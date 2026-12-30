@@ -978,6 +978,22 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertEqual("autonomous gate", status["mode"])
             self.assertTrue(status["attested"])
 
+    def test_init_plan_keeps_a_name_without_ascii_slug_out_of_the_root_plan(self) -> None:
+        with self._workspace() as root:
+            initial = planning_module.init_plan(root, name="  ", mode="autonomous")
+            self.assertEqual("root", initial["plan_id"], "a blank name still selects root")
+            files = ["task_plan.md", "findings.md", "progress.md", ".mode", ".nonce", ".plan-attestation"]
+            before = [(root / file).read_bytes() for file in files]
+            for name in ("修复文档", "مراجعة"):
+                with self.subTest(name=name):
+                    named = planning_module.init_plan(root, name=name, mode="gated")
+                    self.assertRegex(named["plan_id"], r"^\d{4}-\d{2}-\d{2}-untitled-[0-9a-f]{8}$")
+                    plan_dir = root / ".planning" / named["plan_id"]
+                    self.assertEqual(str(plan_dir), named["plan_dir"])
+                    self.assertEqual(["task_plan.md", "findings.md", "progress.md"], named["created"])
+                    self.assertEqual("autonomous gate", (plan_dir / ".mode").read_text(encoding="ascii").strip())
+                    self.assertEqual(before, [(root / file).read_bytes() for file in files])
+
     def test_init_plan_refuses_hard_linked_active_pointer(self) -> None:
         with self._workspace() as root:
             planning = root / ".planning"

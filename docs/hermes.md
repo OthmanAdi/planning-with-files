@@ -143,6 +143,8 @@ The adapter also selects a plan after these successful operations:
 - `read_file` of a named plan's `task_plan.md` selects it only when that session has no selection. Reading another plan for reference leaves an existing selection in place.
 - `write_file` or `patch` inside one named plan can switch the selection. Failed operations and patches spanning several plans do not select one.
 
+A name such as `修复文档` that leaves no letters or digits in the ASCII slug gets an ID like `2026-12-28-untitled-24a4b7f1`. Save the returned ID and use `planning_with_files_select` to resume. Calling `planning_with_files_init` with that name again starts another plan. A blank name still uses the project root.
+
 Selection uses the session identity supplied by Hermes, never a session ID from model arguments or a process-wide `HERMES_SESSION_ID`. A host call without trusted session identity cannot save a selection. Slash-command identity support varies by Hermes version; use the tools when a command dispatch does not carry that context.
 
 Each selected conversation has an atomically replaced record under `<HERMES_HOME>/planning-with-files/sessions/`, named by a hash of its session ID. Records survive adapter reloads and backend restarts until explicitly cleared. Separate profiles use separate directories. The adapter applies the selected root and slug through request-local context; it never rewrites `os.environ` or uses `.planning/.active_plan` as conversation identity.
