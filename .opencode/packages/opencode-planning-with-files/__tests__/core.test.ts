@@ -593,6 +593,18 @@ describe("init and status", () => {
     expect(extractCurrentPhase(hint + "#123 follow-up\n" + phases)).toBe("#123 follow-up")
   })
 
+  it("reads the phase after the multiline guidance in older plans", () => {
+    const plan = "## Current Phase\n<!--\n  WHAT: Which phase you're working on.\n-->\nPhase 1\n"
+    fs.writeFileSync(path.join(root, "task_plan.md"), plan)
+    expect(summarizeStatus(root, env).current_phase).toBe("Phase 1")
+  })
+
+  it("keeps visible text after a comment and stops at the next section", () => {
+    const hint = "## Current Phase\r\n<!--\r\n## Hidden heading\r\n-->"
+    expect(extractCurrentPhase(hint + " Phase 2\r\n")).toBe("Phase 2")
+    expect(extractCurrentPhase(hint + "\r\n## Notes\r\nUnrelated")).toBe("No phase found")
+  })
+
   it.each(["default", "analytics"])("reports the phase from the shipped %s template", (template) => {
     const skill = fileURLToPath(new URL("../../../../skills/planning-with-files", import.meta.url))
     env.PLANNING_WITH_FILES_SKILL_ROOT = skill
