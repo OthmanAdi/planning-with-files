@@ -71,6 +71,28 @@ def test_writer_ignores_example_tasks_and_other_phases(tmp_path, run_script):
     assert "1/2 phases complete" in run_script("check-complete").stdout
 
 
+def test_status_change_keeps_the_text_after_the_value(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    plan = (
+        "### Phase 1: Deploy\n- **Status:** in_progress (blocked: staging key, ask Dana)\n"
+        "### Phase 2: Docs\n**Status:** pending <!-- after\n### Phase 9: Old -->\n"
+        "### Phase 3: Review\n**Status:** <!-- pending | in_progress | complete -->\n"
+        "### Phase 4: Ship\n**Status:** not started\n"
+    )
+    expected = (
+        plan.replace("in_progress (blocked", "complete (blocked")
+        .replace("pending <!-- after", "complete <!-- after")
+        .replace("**Status:** <!--", "**Status:** complete <!--")
+        .replace("not started", "complete")
+    )
+    path.write_text(plan, encoding="utf-8")
+    for phase in "1234":
+        result = run_script("phase-status", phase, "complete")
+        assert result.returncode == 0, result.stderr
+    assert path.read_text(encoding="utf-8-sig") == expected
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "4 4"
+
+
 def test_numeric_report_is_silent_without_a_trackable_plan(tmp_path, run_script):
     assert run_script("check-complete", "--phase-counts").stdout == ""
     path = tmp_path / "task_plan.md"
