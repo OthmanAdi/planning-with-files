@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.3] - 2026-12-31
+
+### Fixed
+
+- Canceling a Pi run now stops it from queuing another prompt, even when the last assistant message looks successful. A canceled turn leaves the remaining auto-continue allowance intact ([#436](https://github.com/OthmanAdi/planning-with-files/pull/436)).
+- Hermes gives names such as `修复文档` and `مراجعة` a new plan ID. Previously they could change the root plan’s mode and attestation. Save the returned ID to resume that task. A blank name still selects the root ([#437](https://github.com/OthmanAdi/planning-with-files/pull/437)).
+- Shell hooks and `plan-doctor.sh` now find an installed Python behind a WindowsApps alias. They skip relative paths and keep explicit interpreter settings first ([#438](https://github.com/OthmanAdi/planning-with-files/pull/438)).
+- The OpenCode and DeepSeek Harness source builds and the Hermes adapter now show the visible current phase. A heading or instruction inside an HTML comment or fenced example can no longer supply the label ([#439](https://github.com/OthmanAdi/planning-with-files/pull/439)).
+- Codex and Hermes now apply the project’s `.mode` requirements to named plans before showing their contents. A plan that requires attestation stays hidden until its digest matches. Direct Codex tool previews also respect the pinned project and its session check ([#440](https://github.com/OthmanAdi/planning-with-files/pull/440)).
+- OpenCode catch-up now uses the part ID to order entries that share the planning write’s timestamp. Explicit `--metadata` and `--replay` requests include later entries from that instant exactly once. Automatic recovery still reads only project planning files ([#441](https://github.com/OthmanAdi/planning-with-files/pull/441)).
+- Updating a phase in sh or PowerShell preserves notes, HTML comments and line endings. On Windows, a sharing violation during replacement now leaves the original plan intact ([#442](https://github.com/OthmanAdi/planning-with-files/pull/442)).
+
+### Thanks
+
+- [@fireheartjerry](https://github.com/fireheartjerry) fixed Pi’s handling of a canceled operation ([#436](https://github.com/OthmanAdi/planning-with-files/pull/436)).
+- [@iskhakovzak](https://github.com/iskhakovzak) kept Hermes from reusing the root plan when a name has no ASCII slug ([#437](https://github.com/OthmanAdi/planning-with-files/pull/437)).
+- [@kami-io](https://github.com/kami-io) fixed shell interpreter discovery and tested it in Git Bash ([#438](https://github.com/OthmanAdi/planning-with-files/pull/438)).
+- [@tryu-ai](https://github.com/tryu-ai) reproduced the hidden phase label with an older template and fixed both plugin readers ([#439](https://github.com/OthmanAdi/planning-with-files/pull/439)).
+- [@TanmayShah29](https://github.com/TanmayShah29) checked the phase display on Linux and identified extra cases for inline and unclosed comments ([#439 review](https://github.com/OthmanAdi/planning-with-files/pull/439#pullrequestreview-6571633891)).
+- [@zhengqiuyang](https://github.com/zhengqiuyang) fixed root policy enforcement in Codex and Hermes and the timestamp boundary in OpenCode recovery ([#440](https://github.com/OthmanAdi/planning-with-files/pull/440), [#441](https://github.com/OthmanAdi/planning-with-files/pull/441)).
+- [@mmoore950](https://github.com/mmoore950) preserved the text after a phase status in both writers and tested the UTF-8 byte order mark in sh ([#442](https://github.com/OthmanAdi/planning-with-files/pull/442)).
+
 ## [3.37.2] - 2026-12-29
 
 ### Fixed
