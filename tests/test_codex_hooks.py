@@ -411,6 +411,67 @@ class CodexHooksTests(unittest.TestCase):
             self.assertEqual(0, result.returncode, result.stderr)
             self.assertEqual("", result.stdout.strip())
 
+    def test_codex_slug_plan_inherits_root_mode_attestation_floor(self) -> None:
+        if os.name == "nt":
+            sys.path.insert(0, str(HOOKS_DIR))
+            try:
+                import codex_hook_adapter as adapter
+                sh_path, _ = adapter._windows_git_bash()
+            finally:
+                sys.path.pop(0)
+            if sh_path is None:
+                self.skipTest("Git for Windows sh.exe not resolvable on this runner")
+        elif shutil.which("sh") is None:
+            self.skipTest("POSIX sh is unavailable")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            slug_dir = root / ".planning" / "2026-09-02-arbtask"
+            slug_dir.mkdir(parents=True)
+            (root / ".planning" / ".active_plan").write_text("2026-09-02-arbtask\n", encoding="utf-8")
+            (root / ".mode").write_text("autonomous gate\n", encoding="ascii")
+            plan = slug_dir / "task_plan.md"
+            plan.write_text("# Secret Slug Plan\n\n## Goal\nRoot mode floor\n", encoding="utf-8")
+
+            blocked_prompt = self.run_shell_front_door("user-prompt-submit.sh", {"cwd": str(root)}, root)
+            self.assertEqual(0, blocked_prompt.returncode, blocked_prompt.stderr)
+            blocked_ctx = json.loads(blocked_prompt.stdout)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("requires attested plan", blocked_ctx)
+            self.assertNotIn("Secret Slug Plan", blocked_ctx)
+
+            # pre-tool-use.sh must treat the inherited v3 mode as autonomous/gated and stay silent on stderr.
+            sh_exe = sh_path if os.name == "nt" else shutil.which("sh")
+            env = os.environ.copy()
+            env["PWF_TRUSTED_PYTHON"] = sys.executable
+            pre_tool = subprocess.run(
+                [str(sh_exe), str(HOOKS_DIR / "pre-tool-use.sh")],
+                cwd=str(root), env=env, capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, pre_tool.returncode, pre_tool.stderr)
+            self.assertEqual('{"decision": "allow"}', pre_tool.stdout.strip())
+            self.assertEqual("", pre_tool.stderr.strip())
+
+            # Direct pre-tool-use.sh invocation with PWF_PLAN_ROOT must read the pinned root's .mode, not cwd's.
+            outer = root.parent
+            pinned_env = env.copy()
+            pinned_env["PWF_PLAN_ROOT"] = str(root)
+            pinned_pre_tool = subprocess.run(
+                [str(sh_exe), str(HOOKS_DIR / "pre-tool-use.sh")],
+                cwd=str(outer), env=pinned_env, capture_output=True, text=True, encoding="utf-8", check=False,
+            )
+            self.assertEqual(0, pinned_pre_tool.returncode, pinned_pre_tool.stderr)
+            self.assertEqual('{"decision": "allow"}', pinned_pre_tool.stdout.strip())
+            self.assertEqual("", pinned_pre_tool.stderr.strip())
+
+            import hashlib
+            (slug_dir / ".attestation").write_text(
+                hashlib.sha256(plan.read_bytes()).hexdigest() + "\n", encoding="ascii"
+            )
+            admitted_prompt = self.run_shell_front_door("user-prompt-submit.sh", {"cwd": str(root)}, root)
+            self.assertEqual(0, admitted_prompt.returncode, admitted_prompt.stderr)
+            admitted_ctx = json.loads(admitted_prompt.stdout)["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("Secret Slug Plan", admitted_ctx)
+
     @unittest.skipUnless(
         os.name == "nt",
         "Windows-shaped path; System32 comparison only meaningful on Windows",

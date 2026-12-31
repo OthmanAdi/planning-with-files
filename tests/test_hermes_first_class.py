@@ -800,6 +800,26 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertIn("context blocked", blocked["context"])
             self.assertNotIn("Build the adapter", blocked["context"])
 
+    def test_slug_plan_injection_inherits_root_mode_attestation_floor(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-02-arbtask", pointer=True)
+            (root / ".mode").write_text("autonomous gate\n", encoding="ascii")
+            os.chdir(root)
+
+            blocked = self._pre_llm()
+            assert blocked is not None
+            self.assertIn("context blocked", blocked["context"])
+            self.assertIn("requires attested plan", blocked["context"])
+            self.assertNotIn("Build the adapter", blocked["context"])
+
+            (plan_dir / ".attestation").write_text(
+                _sha(plan_dir / "task_plan.md") + "\n", encoding="ascii"
+            )
+            admitted = self._pre_llm()
+            assert admitted is not None
+            self.assertIn("[planning-with-files] plan: 2026-09-02-arbtask", admitted["context"])
+            self.assertIn("Build the adapter", admitted["context"])
+
     def test_legacy_root_injection_shape_is_unchanged(self) -> None:
         with self._workspace() as root:
             (root / "task_plan.md").write_text("# Plan\n- **Status:** in_progress\n", encoding="utf-8")
