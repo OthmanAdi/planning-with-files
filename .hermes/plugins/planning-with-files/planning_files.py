@@ -290,23 +290,29 @@ def count_error_rows(task_plan: str) -> int:
 
 
 def extract_current_phase(task_plan: str) -> str:
-    lines = task_plan.splitlines()
-    for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.lower() == "## current phase":
-            for next_line in lines[idx + 1 :]:
-                candidate = next_line.strip()
-                if not candidate or candidate.startswith("<!--"):
-                    continue
-                # Both shipped templates put this instruction before the phase value.
-                if candidate == "Name the phase currently being worked on.":
-                    continue
-                if re.match(r"^#{1,6}(?:[ \t]|$)", candidate):
-                    break
-                if candidate.endswith("-->") or candidate.startswith("WHAT:") or candidate.startswith("WHY:") or candidate.startswith("EXAMPLE:"):
-                    continue
-                return candidate
+    markdown = _MarkdownLists()
+    in_section = False
+    for line in task_plan.lstrip("\ufeff").splitlines():
+        if markdown.comment:
+            # Remove the closing marker before checking indentation. Masking
+            # "--> " with four spaces would turn the label into a code block.
+            _, close, line = line.partition("-->")
+            if not close:
+                continue
+            markdown.comment = False
+        if markdown.task_state(line) is None:
+            continue
+        candidate = markdown.visible.strip()
+        if not in_section:
+            in_section = candidate.lower() == "## current phase"
+            continue
+        if not candidate or candidate == "Name the phase currently being worked on.":
+            continue
+        if re.match(r"^#{1,6}(?:[ \t]|$)", candidate):
             break
+        if candidate.endswith("-->") or candidate.startswith(("WHAT:", "WHY:", "EXAMPLE:")):
+            continue
+        return candidate
     visible, tasks, _ = _unfenced_lines(task_plan)
     phases = _plan_phases(visible, tasks, ignore_case=True)
     if phases:
