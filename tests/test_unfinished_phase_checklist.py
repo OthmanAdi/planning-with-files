@@ -93,12 +93,14 @@ def test_status_change_keeps_the_text_after_the_value(tmp_path, run_script):
     assert run_script("check-complete", "--phase-counts").stdout.strip() == "4 4"
 
 
-def test_status_change_on_a_first_line_with_a_bom(tmp_path, run_script):
+def test_status_change_on_a_first_line_with_a_bom(tmp_path, run_script, request):
     path = tmp_path / "task_plan.md"
     path.write_text("### Phase 1: A **Status:** pending (note)\n", encoding="utf-8-sig")
     result = run_script("phase-status", "1", "complete")
     assert result.returncode == 0, result.stderr
     assert path.read_text(encoding="utf-8-sig") == "### Phase 1: A **Status:** complete (note)\n"
+    if "[sh]" in request.node.name:  # PowerShell writes the plan without a BOM
+        assert path.read_bytes().startswith(b"\xef\xbb\xbf")
 
 
 def test_numeric_report_is_silent_without_a_trackable_plan(tmp_path, run_script):
