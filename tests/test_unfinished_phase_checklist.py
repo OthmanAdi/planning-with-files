@@ -101,6 +101,33 @@ def test_status_change_on_a_first_line_with_a_bom(tmp_path, run_script, request)
     assert path.read_text(encoding="utf-8-sig") == "### Phase 1: A **Status:** complete (note)\n"
     if "[sh]" in request.node.name:  # PowerShell writes the plan without a BOM
         assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+    else:
+        assert not path.read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_status_change_preserves_comments_and_original_record_endings(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = (
+        "### Phase 1: Release\n"
+        "<!-- **Status:** complete --> **Status:**\t<!-- 旧 --> in_progress  (تحقق)\t\r\n"
+        "- [x] Verified"
+    ).encode()
+    path.write_bytes(original)
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == original.replace(b"in_progress", b"complete")
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "1 1"
+
+
+def test_status_change_keeps_ambiguous_second_status_visible(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = b"### Phase 1: Verify\n**Status:** in_progress (see [pending] deployment)"
+    path.write_bytes(original)
+    assert run_script("check-complete", "--phase-counts").stdout == ""
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == original.replace(b"in_progress", b"complete")
+    assert run_script("check-complete", "--phase-counts").stdout == ""
 
 
 def test_numeric_report_is_silent_without_a_trackable_plan(tmp_path, run_script):
