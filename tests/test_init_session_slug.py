@@ -91,6 +91,22 @@ class InitSessionSlugTests(unittest.TestCase):
                 dirs = [p.name for p in (root / ".planning").iterdir() if p.is_dir()]
                 self.assertEqual([f"{date.today().isoformat()}-{slug}"], dirs)
 
+    def test_equivalent_vietnamese_names_use_the_same_slug_and_keep_existing_plans(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            planning = root / ".planning"
+            plan_id = f"{date.today().isoformat()}-tieng-viet"
+            first = self.run_init(root, "Ti\u1ebfng Vi\u1ec7t")
+            self.assertEqual(0, first.returncode, first.stderr)
+            original = planning / plan_id / "task_plan.md"
+            self.assertTrue(original.is_file())
+            original.write_bytes(b"Keep this plan.\n")
+            second = self.run_init(root, "Tie\u0302\u0301ng Vie\u0323\u0302t")
+            self.assertEqual(0, second.returncode, second.stderr)
+            self.assertEqual(b"Keep this plan.\n", original.read_bytes())
+            self.assertTrue((planning / f"{plan_id}-2" / "task_plan.md").is_file())
+            self.assertEqual(f"{plan_id}-2", (planning / ".active_plan").read_text(encoding="utf-8").strip())
+
     def test_slug_collision_appends_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
