@@ -115,6 +115,9 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Other Contributors
 
+- **[Marcello Zamproni (@Marcello00921)](https://github.com/Marcello00921)**, [PR #443](https://github.com/OthmanAdi/planning-with-files/pull/443)
+  - Kept the base letters of accented names in plan IDs across sh, PowerShell, Hermes, OpenCode and DeepSeek Harness.
+
 - **[@fireheartjerry](https://github.com/fireheartjerry)**, [PR #436](https://github.com/OthmanAdi/planning-with-files/pull/436)
   - Stopped Pi from queuing an automatic follow-up when the operation was canceled.
 
@@ -650,6 +653,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 150 (149 community contributors plus the maintainer)
+**Total Contributors:** 151 (150 community contributors plus the maintainer)
 
 *Last updated: 2026-12-31*

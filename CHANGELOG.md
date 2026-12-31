@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.4] - 2026-12-31
+
+### Fixed
+
+- New plan IDs keep the base letters of accented Latin names in sh, PowerShell, Hermes and the OpenCode and DeepSeek Harness source builds. For example, `Relatório de Inspeção` now gives `relatorio-de-inspecao`. Existing directories keep their IDs ([#443](https://github.com/OthmanAdi/planning-with-files/pull/443)).
+- `Resume` and `Résumé` can now share a spelling in an ID. If the first plan already exists, the second gets a suffix such as `resume-2`. An empty `.generated-id` marker protects both folded names and generated suffixes, so starting `Resume 2` later also leaves that plan intact. To reopen an accented plan, use its returned ID. Initializing it again creates a fresh plan.
+- PowerShell now falls back to the original ASCII conversion when .NET rejects a name during Unicode normalization.
+
+### Thanks
+
+- [Marcello Zamproni (@Marcello00921)](https://github.com/Marcello00921) found the dropped letters in Portuguese names, fixed all five initializers and added regression tests ([#443](https://github.com/OthmanAdi/planning-with-files/pull/443)).
+
 ## [3.37.3] - 2026-12-31
 
 ### Fixed
