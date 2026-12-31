@@ -424,6 +424,25 @@ class ShellPhaseStatusFileModeTests(PhaseStatusLockFixture):
 
 @unittest.skipUnless(POWERSHELL and os.name == "nt", "Windows PowerShell unavailable")
 class PowerShellPhaseStatusLockTests(PhaseStatusLockFixture):
+    def test_locked_temporary_file_does_not_remove_original_plan(self) -> None:
+        # Simulate another process opening the completed temp file before publication.
+        script = self.tmp / PHASE_PS1.name
+        shutil.copyfile(SCRIPT_DIR / "resolve-plan-dir.ps1", self.tmp / "resolve-plan-dir.ps1")
+        source = PHASE_PS1.read_text(encoding="utf-8")
+        closed = "} finally { $stream.Dispose() }"
+        self.assertEqual(source.count(closed), 1)
+        script.write_text(source.replace(
+            closed, closed + '\n    $held = [IO.File]::OpenRead($tmpFile)\n    Write-Output "temp held"'
+        ), encoding="utf-8")
+        command = self.ps_command(1)
+        command[command.index(str(PHASE_PS1))] = str(script)
+        before = self.plan_file.read_bytes()
+        result = self.run_command(command)
+        self.assertIn("temp held", result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(before, self.plan_file.read_bytes())
+        self.assertFalse(self.lock_dir.exists())
+
     def test_held_shell_compatible_lock_fails_closed(self) -> None:
         self.lock_dir.mkdir(parents=True)
         owner = self.lock_dir / ".owner"

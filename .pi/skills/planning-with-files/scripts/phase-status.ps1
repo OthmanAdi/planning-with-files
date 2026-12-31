@@ -323,7 +323,6 @@ try {
     $valueLength = if ($oldValue -match '^[ \t]*(?:pending|in_progress|complete)(?![A-Za-z0-9_])') { $Matches[0].Length } else { $oldValue.TrimEnd(' ', "`t").Length }
     $statusLine = $out[$statusIndex]
     $out[$statusIndex] = $statusLine.Substring(0, $valueColumn) + ' ' + $Status + $statusLine.Substring($valueColumn + $valueLength)
-    # Atomic-enough swap: write temp, then move over the target.
     # Write BOM-less UTF-8 (platform-major): Set-Content -Encoding utf8 on
     # Windows PowerShell 5.1 prepends a UTF-8 BOM (EF BB BF). The temp file
     # then replaces task_plan.md, so every phase-status call from PS 5.1
@@ -341,7 +340,12 @@ try {
         try { foreach ($line in $out) { $output.WriteLine($line) } }
         finally { $output.Dispose() }
     } finally { $stream.Dispose() }
-    Move-Item -LiteralPath $tmpFile -Destination $planFile -Force
+    if ($windowsHost) {
+        # Move-Item -Force can delete the original before a sharing violation.
+        [IO.File]::Replace($tmpFile, $planFile, [NullString]::Value)
+    } else {
+        Move-Item -LiteralPath $tmpFile -Destination $planFile -Force
+    }
     $tmpFile = $null
 } catch {
     [Console]::Error.WriteLine("[phase-status] " + $_.Exception.Message)
