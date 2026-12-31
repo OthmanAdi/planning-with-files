@@ -84,6 +84,8 @@ The command answers with the created files, the plan id (`YYYY-MM-DD-my-task`) a
 
 In the 1.1.1 source build, a name such as `مراجعة` that leaves no letters or digits in the ASCII slug gets an ID like `2026-12-28-untitled-24a4b7f1`. Save the returned ID and set `PLAN_ID` to resume. Calling `pwf_init` with that name again starts another plan. A blank name still uses the project root.
 
+For new IDs, `Résumé` becomes `resume` and `Tiếng Việt` becomes `tieng-viet`. Existing directories keep their IDs. If `Resume` and `Résumé` would use the same directory, the second plan gets a numeric suffix such as `resume-2`. An empty `.generated-id` file marks IDs created by removing accents or adding a suffix. Starting a plan called `Resume 2` later cannot reset the second plan’s mode or attestation. Initializing the accented name again creates another plan. Use the returned ID to resume.
+
 Every event resolves the plan again from the session's working directory (the `cwd` on the session header), in this order:
 
 1. `PLAN_ID=<slug>` in the dsh process environment binds one plan. A slug that names no plan ends resolution: nothing is injected, and neither the pointer nor the root plan is used instead.

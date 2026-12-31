@@ -642,6 +642,27 @@ describe("init and status", () => {
     expect(result.plan_id).toMatch(/^\d{4}-\d{2}-\d{2}-relatorio-de-inspecao$/)
   })
 
+  it.each([["Resume", "Résumé"], ["Résumé", "Resume"], ["Résumé", "Re\u0301sume\u0301"], ["Cafe", "Cafe\u0301"]])(
+    "keeps %s intact when %s folds to the same ID",
+    (first, second) => {
+      const prior = initPlan(root, { name: first, mode: "autonomous" }, env)
+      const dir = prior.plan_dir!
+      fs.writeFileSync(path.join(dir, "task_plan.md"), "Unreviewed edit\n")
+      const snapshot = () => fs.readdirSync(dir).sort().map(file => [file, fs.readFileSync(path.join(dir, file))])
+      const before = snapshot()
+      const fresh = initPlan(root, { name: second, mode: "gated" }, env)
+      expect(fresh.plan_id).toBe(prior.plan_id + "-2")
+      expect(snapshot()).toEqual(before)
+      expect(fs.readFileSync(path.join(root, ".planning", ".active_plan"), "utf8").trim()).toBe(fresh.plan_id)
+      expect(fresh.marker).toBe("autonomous gate")
+      const marker = fs.readFileSync(path.join(fresh.plan_dir!, ".nonce"))
+      const numbered = first === "Cafe" ? "Cafe 2" : "Resume 2"
+      const third = initPlan(root, { name: numbered, mode: "autonomous" }, env)
+      expect(third.plan_id).toBe(fresh.plan_id + "-2")
+      expect(fs.readFileSync(path.join(fresh.plan_dir!, ".nonce"))).toEqual(marker)
+    },
+  )
+
   it("keeps a blank name at root and protects its existing mode from a named plan", () => {
     const initial = initPlan(root, { name: "  ", mode: "autonomous" }, env)
     expect(initial.plan_id).toBe("root")

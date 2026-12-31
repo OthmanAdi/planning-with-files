@@ -790,10 +790,12 @@ export function evaluateGate(root: string, planDir: string, env: Env): string | 
 // init and status (parity with init-session.sh)
 // ---------------------------------------------------------------------------
 
+function foldAccents(name: string): string {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
+}
+
 export function slugify(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+  return foldAccents(name)
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "-")
     .replace(/-{2,}/g, "-")
@@ -1010,17 +1012,32 @@ export function initPlan(
   const templatesDir = skillRoot ? path.join(skillRoot, "templates") : null
   // Match init-session.sh when a name leaves no ASCII characters for the slug.
   const name = opts.name?.trim()
-  const slug = name ? slugify(name) || `untitled-${crypto.randomBytes(4).toString("hex")}` : ""
+  const slug = name ? slugify(name) : ""
   let planDir = root
   let planId = "root"
-  if (slug) {
+  if (name) {
     const planningRoot = path.join(root, ".planning")
     fs.mkdirSync(planningRoot, { recursive: true })
-    planId = `${new Date().toISOString().slice(0, 10)}-${slug}`
-    planDir = path.join(planningRoot, planId)
     const pointerError = activePlanPointerError(planningRoot)
     if (pointerError) return { ok: false, error: pointerError, project_dir: root }
-    fs.mkdirSync(planDir, { recursive: true })
+    // Only ordinary names may reuse the unmarked daily ID. Folding can
+    // otherwise re-attest a different plan in either creation order.
+    const folded = !!slug && foldAccents(name) !== name
+    const base = `${new Date().toISOString().slice(0, 10)}-${slug || "untitled-" + crypto.randomBytes(4).toString("hex")}`
+    for (let counter = 1; ; counter++) {
+      planId = counter === 1 ? base : `${base}-${counter}`
+      planDir = path.join(planningRoot, planId)
+      try {
+        fs.mkdirSync(planDir)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+        if (counter === 1 && slug && !folded && slugPlanDir(planningRoot, base)
+          && !lstatSafe(path.join(planDir, ".generated-id"))) break
+        continue
+      }
+      if (folded || counter > 1) fs.writeFileSync(path.join(planDir, ".generated-id"), "", { flag: "wx" })
+      break
+    }
     const writeError = writeActivePlan(planningRoot, planId)
     if (writeError) return { ok: false, error: writeError, project_dir: root }
   }

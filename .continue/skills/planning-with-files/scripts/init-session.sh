@@ -196,11 +196,11 @@ fold_accents() {
 }
 
 slugify() {
-    # Lowercase, accents off, non-alphanumerics → '-', collapse repeats, trim leading/trailing '-'
+    # Lowercase, non-alphanumerics → '-', collapse repeats, trim leading/trailing '-'
     printf '%s' "$1" \
         | LC_ALL=C tr '[:upper:]' '[:lower:]' \
         | LC_ALL=C tr '\r\n' '--' \
-        | LC_ALL=C sed -e "$(fold_accents)" -e 's/[^a-z0-9]/-/g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//' \
+        | LC_ALL=C sed -e 's/[^a-z0-9]/-/g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//' \
         | cut -c1-40
 }
 
@@ -835,8 +835,12 @@ publish_named_plan() (
         # The source can be on a different filesystem. Copy privately first,
         # then publish local files by rename. The resolver discovers the plan
         # only when the complete task_plan.md arrives last.
+        # A plugin must not reuse a generated ID for a literal name like "Resume 2".
+        if [ "$folded" != "$PROJECT_NAME" ] || [ "$PLAN_ID" != "$BASE_ID" ]; then
+            : > "$staged_plan/.generated-id"
+        fi
         cp -R "$staged_plan" "$pending/ready"
-        for file in findings.md progress.md .mode .nonce .stop_blocks .attestation task_plan.md; do
+        for file in findings.md progress.md .generated-id .mode .nonce .stop_blocks .attestation task_plan.md; do
             source_file="$pending/ready/$file"
             [ -f "$source_file" ] || continue
             if ! mv -i "$source_file" . </dev/null || [ -e "$source_file" ]; then
@@ -855,7 +859,10 @@ publish_named_plan() (
 )
 
 if [ "$SLUG_MODE" -eq 1 ]; then
-    SLUG="$(slugify "$PROJECT_NAME")"
+    # Keep trailing newlines through command substitution until slugify maps them.
+    folded="$(printf '%s.' "$PROJECT_NAME" | LC_ALL=C sed -e "$(fold_accents)")"
+    folded="${folded%.}"
+    SLUG="$(slugify "$folded")"
     if [ -z "$SLUG" ]; then
         SLUG="untitled-$(short_uuid)"
     fi

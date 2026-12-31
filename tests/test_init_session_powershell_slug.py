@@ -131,6 +131,8 @@ class InitSessionPowerShellSlugTests(unittest.TestCase):
             today = date.today().isoformat()
             self.assertTrue((root / ".planning" / f"{today}-same-name").is_dir())
             self.assertTrue((root / ".planning" / f"{today}-same-name-2").is_dir())
+            self.assertFalse((root / ".planning" / f"{today}-same-name" / ".generated-id").exists())
+            self.assertEqual(b"", (root / ".planning" / f"{today}-same-name-2" / ".generated-id").read_bytes())
 
     def test_slug_plan_inherits_root_gated_mode_and_is_attested(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -566,6 +568,8 @@ exit $LASTEXITCODE
                 self.assertEqual(0, result.returncode, result.stderr)
                 dirs = [p.name for p in (root / ".planning").iterdir() if p.is_dir()]
                 self.assertEqual([f"{date.today().isoformat()}-{slug}"], dirs)
+                # Plugins use this empty marker to avoid reusing the plan under its ASCII spelling.
+                self.assertEqual(b"", (root / ".planning" / dirs[0] / ".generated-id").read_bytes())
 
     def test_rejected_normalization_still_creates_a_selectable_plan(self) -> None:
         for host in filter(None, (POWERSHELL, PWSH)):

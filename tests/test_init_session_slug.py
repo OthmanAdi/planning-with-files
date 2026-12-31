@@ -90,6 +90,8 @@ class InitSessionSlugTests(unittest.TestCase):
                 self.assertEqual(0, result.returncode, result.stderr)
                 dirs = [p.name for p in (root / ".planning").iterdir() if p.is_dir()]
                 self.assertEqual([f"{date.today().isoformat()}-{slug}"], dirs)
+                # Plugins use this empty marker to avoid reusing the plan under its ASCII spelling.
+                self.assertEqual(b"", (root / ".planning" / dirs[0] / ".generated-id").read_bytes())
 
     def test_equivalent_vietnamese_names_use_the_same_slug_and_keep_existing_plans(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -116,6 +118,8 @@ class InitSessionSlugTests(unittest.TestCase):
             today = date.today().isoformat()
             self.assertTrue((root / ".planning" / f"{today}-same-name").is_dir())
             self.assertTrue((root / ".planning" / f"{today}-same-name-2").is_dir())
+            self.assertFalse((root / ".planning" / f"{today}-same-name" / ".generated-id").exists())
+            self.assertEqual(b"", (root / ".planning" / f"{today}-same-name-2" / ".generated-id").read_bytes())
 
     def test_plan_dir_flag_default_slug(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

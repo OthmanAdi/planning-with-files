@@ -1040,6 +1040,25 @@ class HermesFirstClassTests(unittest.TestCase):
             plan_dir = Path(result["plan_dir"])
             self.assertTrue(plan_dir.name.endswith("-relatorio-de-inspecao"), plan_dir.name)
 
+    def test_accent_collision_keeps_the_other_plans_contents_and_mode(self) -> None:
+        for first, second in (("Resume", "Résumé"), ("Résumé", "Resume"), ("Résumé", "Re\u0301sume\u0301"), ("Cafe", "Cafe\u0301")):
+            with self.subTest(first=first, second=second), self._workspace() as root:
+                original = planning_module.init_plan(root, name=first, mode="autonomous")
+                folder = Path(original["plan_dir"])
+                (folder / "task_plan.md").write_bytes(b"Unreviewed edit\n")
+                before = {p.name: p.read_bytes() for p in folder.iterdir()}
+                fresh = planning_module.init_plan(root, name=second, mode="gated")
+                self.assertEqual(original["plan_id"] + "-2", fresh["plan_id"])
+                self.assertEqual(before, {p.name: p.read_bytes() for p in folder.iterdir()})
+                self.assertEqual(fresh["plan_id"], (root / ".planning/.active_plan").read_text().strip())
+                self.assertEqual("autonomous gate", fresh["marker"])
+                new_dir = Path(fresh["plan_dir"])
+                current = {p.name: p.read_bytes() for p in new_dir.iterdir()}
+                numbered = "Cafe 2" if first == "Cafe" else "Resume 2"
+                third = planning_module.init_plan(root, name=numbered, mode="autonomous")
+                self.assertEqual(fresh["plan_id"] + "-2", third["plan_id"])
+                self.assertEqual(current, {p.name: p.read_bytes() for p in new_dir.iterdir()})
+
     def test_init_plan_refuses_hard_linked_active_pointer(self) -> None:
         with self._workspace() as root:
             planning = root / ".planning"

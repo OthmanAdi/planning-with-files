@@ -175,16 +175,18 @@ function Initialize-ModeFiles([string]$Directory, [string]$MarkerText) {
     }
 }
 
-function Get-PlanSlug([string]$Name) {
+function Get-PlanSlug([string]$Name, [ref]$Folded) {
     # -creplace: the case-insensitive -replace lets letters that .NET folds to
     # ASCII (a dotted capital I, the Kelvin sign) survive into the plan id.
     # Accented letters keep their base letter, as in init-session.sh.
     try {
         $slug = $Name.Normalize([Text.NormalizationForm]::FormD) -creplace '[\u0300-\u036f]', ''
+        $slug = $slug.Normalize([Text.NormalizationForm]::FormC)
     } catch [ArgumentException] {
         # Invalid Unicode still goes through the original ASCII sanitizer.
         $slug = $Name
     }
+    $Folded.Value = -not [string]::Equals($Name, $slug, [StringComparison]::Ordinal)
     $slug = $slug.ToLowerInvariant() -creplace '[^a-z0-9]', '-'
     $slug = $slug -creplace '-{2,}', '-'
     $slug = $slug.Trim('-')
@@ -328,8 +330,9 @@ if ($UsePlanDir) {
         exit 1
     }
 
+    $Folded = $false
     if ($NamedPlan) {
-        $Slug = Get-PlanSlug $ProjectName
+        $Slug = Get-PlanSlug $ProjectName ([ref]$Folded)
     } else {
         $Slug = ""
         $ProjectName = "untitled"
@@ -391,6 +394,11 @@ if ($UsePlanDir) {
 }
 
 try {
+# A plugin must not reuse a generated ID for a literal name like "Resume 2".
+if ($UsePlanDir -and ($Folded -or $Counter -gt 1)) {
+    $marker = Join-Path $TargetDir '.generated-id'
+    [IO.File]::Open($marker, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write).Dispose()
+}
 # Create task_plan.md if it doesn't exist
 if (-not (Test-Path -LiteralPath $TaskPlanPath)) {
     $AnalyticsPlan = Join-Path $TemplateDir "analytics_task_plan.md"
