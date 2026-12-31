@@ -688,11 +688,12 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
 
     update_sid = None
     update_time = None
+    update_part_id = None
     update_idx = -1
     for idx, (sid, _) in enumerate(previous_sessions):
         cur.execute(
             """
-            SELECT time_created, data FROM part
+            SELECT id, time_created, data FROM part
             WHERE session_id = ?
               AND json_valid(data)
               AND json_extract(data, '$.type') = 'tool'
@@ -714,7 +715,7 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
         # Iterate lazily: write parts carry whole file bodies, and fetchall
         # would materialize every planning write of the session before the
         # first validated row ends the loop.
-        for candidate_time, data_str in cur:
+        for candidate_id, candidate_time, data_str in cur:
             data = json_loads(data_str)
             if not isinstance(data, dict):
                 continue
@@ -724,6 +725,7 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
             if planning_file_from_path(file_path):
                 update_sid = sid
                 update_time = candidate_time
+                update_part_id = candidate_id
                 update_idx = idx
                 break
         if update_sid:
@@ -740,10 +742,20 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
     parts = []
     for sid, _ in [(update_sid, update_time)] + newer_sessions:
         if sid == update_sid:
-            cur.execute(
-                "SELECT data FROM part WHERE session_id = ? AND time_created > ? ORDER BY time_created ASC, id ASC",
-                (sid, update_time),
-            )
+            if update_time is None:
+                cur.execute(
+                    "SELECT data FROM part WHERE session_id = ? "
+                    "AND (time_created IS NOT NULL OR id > ?) "
+                    "ORDER BY time_created ASC, id ASC",
+                    (sid, update_part_id),
+                )
+            else:
+                cur.execute(
+                    "SELECT data FROM part WHERE session_id = ? "
+                    "AND (time_created > ? OR (time_created = ? AND id > ?)) "
+                    "ORDER BY time_created ASC, id ASC",
+                    (sid, update_time, update_time, update_part_id),
+                )
         else:
             cur.execute(
                 "SELECT data FROM part WHERE session_id = ? ORDER BY time_created ASC, id ASC",
