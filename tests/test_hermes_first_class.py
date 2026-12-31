@@ -977,27 +977,6 @@ class HermesFirstClassTests(unittest.TestCase):
 
     # -- init and tools -------------------------------------------------------
 
-    def test_init_plan_slug_mode_writes_pointer_and_v3_markers(self) -> None:
-        with self._workspace() as root:
-            result = planning_module.init_plan(root, name="Hermes Night Run", mode="gated")
-            plan_dir = Path(result["plan_dir"])
-            self.assertTrue(plan_dir.name.endswith("-hermes-night-run"), plan_dir.name)
-            self.assertEqual(plan_dir.name, (root / ".planning" / ".active_plan").read_text(encoding="utf-8").strip())
-            self.assertEqual(["task_plan.md", "findings.md", "progress.md"], result["created"])
-            self.assertEqual("gated", result["mode"])
-            self.assertEqual("autonomous gate", result["marker"])
-            self.assertEqual("autonomous gate", (plan_dir / ".mode").read_text(encoding="ascii").strip())
-            self.assertRegex((plan_dir / ".nonce").read_text(encoding="ascii").strip(), r"^[0-9a-f]{16}$")
-            self.assertEqual("0", (plan_dir / ".stop_blocks").read_text(encoding="ascii").strip())
-            self.assertEqual(_sha(plan_dir / "task_plan.md"), (plan_dir / ".attestation").read_text(encoding="ascii").strip())
-            self.assertEqual(result["attestation"], _sha(plan_dir / "task_plan.md"))
-            again = planning_module.init_plan(root, name="Hermes Night Run", mode="gated")
-            self.assertEqual([], again["created"], "existing files are never overwritten")
-            status = json.loads(tools_module.planning_with_files_status(cwd=str(root)))
-            self.assertEqual(plan_dir.name, status["plan_id"])
-            self.assertEqual("autonomous gate", status["mode"])
-            self.assertTrue(status["attested"])
-
     def test_init_plan_keeps_a_name_without_ascii_slug_out_of_the_root_plan(self) -> None:
         with self._workspace() as root:
             initial = planning_module.init_plan(root, name="  ", mode="autonomous")
@@ -1033,6 +1012,27 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertEqual("2026-12-31-untitled-89abcdef", fresh["plan_id"])
             self.assertEqual(fresh["plan_id"], pointer.read_text(encoding="utf-8").strip())
             self.assertEqual(before, {path.name: path.read_bytes() for path in folder.iterdir()})
+
+    def test_init_plan_slug_mode_writes_pointer_and_v3_markers(self) -> None:
+        with self._workspace() as root:
+            result = planning_module.init_plan(root, name="Hermes Night Run", mode="gated")
+            plan_dir = Path(result["plan_dir"])
+            self.assertTrue(plan_dir.name.endswith("-hermes-night-run"), plan_dir.name)
+            self.assertEqual(plan_dir.name, (root / ".planning" / ".active_plan").read_text(encoding="utf-8").strip())
+            self.assertEqual(["task_plan.md", "findings.md", "progress.md"], result["created"])
+            self.assertEqual("gated", result["mode"])
+            self.assertEqual("autonomous gate", result["marker"])
+            self.assertEqual("autonomous gate", (plan_dir / ".mode").read_text(encoding="ascii").strip())
+            self.assertRegex((plan_dir / ".nonce").read_text(encoding="ascii").strip(), r"^[0-9a-f]{16}$")
+            self.assertEqual("0", (plan_dir / ".stop_blocks").read_text(encoding="ascii").strip())
+            self.assertEqual(_sha(plan_dir / "task_plan.md"), (plan_dir / ".attestation").read_text(encoding="ascii").strip())
+            self.assertEqual(result["attestation"], _sha(plan_dir / "task_plan.md"))
+            again = planning_module.init_plan(root, name="Hermes Night Run", mode="gated")
+            self.assertEqual([], again["created"], "existing files are never overwritten")
+            status = json.loads(tools_module.planning_with_files_status(cwd=str(root)))
+            self.assertEqual(plan_dir.name, status["plan_id"])
+            self.assertEqual("autonomous gate", status["mode"])
+            self.assertTrue(status["attested"])
 
     def test_init_plan_refuses_hard_linked_active_pointer(self) -> None:
         with self._workspace() as root:
