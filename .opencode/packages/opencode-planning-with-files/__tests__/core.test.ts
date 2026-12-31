@@ -605,6 +605,22 @@ describe("init and status", () => {
     expect(extractCurrentPhase(hint + "\r\n## Notes\r\nUnrelated")).toBe("No phase found")
   })
 
+  it("uses the first visible current-phase section, ignoring examples and hidden headings", () => {
+    const hidden = "## Current Phase\nHidden label\n"
+    const plan = "<!--\n" + hidden + "-->\n~~~md\n" + hidden + "<!--\n~~~\n## Current Phase\nPhase 3"
+    fs.writeFileSync(path.join(root, "task_plan.md"), plan)
+    expect(summarizeStatus(root, env).current_phase).toBe("Phase 3")
+  })
+
+  it("keeps literal markers and visible phase text while skipping comments", () => {
+    const title = "## Current Phase\n"
+    expect(extractCurrentPhase(title + "<!-- note --> Phase 3\n")).toBe("Phase 3")
+    expect(extractCurrentPhase(title + "Phase 7 <!-- note -->\n")).toBe("Phase 7")
+    expect(extractCurrentPhase(title + "<!--\nPhase 1\n")).toBe("No phase found")
+    expect(extractCurrentPhase(title + "Use `<!--` here <!-- hidden -->")).toBe("Use `<!--` here")
+    expect(extractCurrentPhase(title + "<!-- one --> <!-- two\nHidden\n--> Phase 2")).toBe("Phase 2")
+  })
+
   it.each(["default", "analytics"])("reports the phase from the shipped %s template", (template) => {
     const skill = fileURLToPath(new URL("../../../../skills/planning-with-files", import.meta.url))
     env.PLANNING_WITH_FILES_SKILL_ROOT = skill

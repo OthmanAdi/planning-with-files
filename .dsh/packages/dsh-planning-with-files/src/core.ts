@@ -526,7 +526,7 @@ function stripHtmlComments(line: string): { text: string; open: boolean } {
   return { text: text + line.slice(from), open: false }
 }
 
-function planPhases(text: string) {
+function planPhases(text: string, onVisibleLine?: (line: string) => void) {
   const phases: { heading: string; statuses: string[]; firstUncheckedLine?: number }[] = []
   let phase: (typeof phases)[number] | null = null
   const listColumns: number[] = []
@@ -587,6 +587,7 @@ function planPhases(text: string) {
       inComment = visible.open
       line = visible.text
     }
+    onVisibleLine?.(line)
     if (/^ {0,3}#{1,3}(?:[ \t]|$)/.test(line)) listColumns.length = 0
     if (/^ {0,3}###[ \t]+Phase(?:[ \t]|$)/.test(line)) {
       phase = { heading: line.replace(/^ {0,3}###[ \t]+/, ""), statuses: [] }
@@ -1050,28 +1051,28 @@ export type StatusResult = {
   conflicts?: string[]
 }
 
-export function extractCurrentPhase(text: string): string {
-  const lines = text.split(/\r?\n/)
-  const idx = lines.findIndex((line) => line.trim().toLowerCase() === "## current phase")
-  if (idx >= 0) {
-    let inComment = false
-    for (let line of lines.slice(idx + 1)) {
-      if (inComment) {
-        const close = line.indexOf("-->")
-        if (close < 0) continue
-        line = line.slice(close + 3)
-      }
-      const visible = stripHtmlComments(line)
-      inComment = visible.open
-      const candidate = visible.text.trim()
-      if (!candidate) continue
-      // Both shipped templates put this instruction before the phase value.
-      if (candidate === "Name the phase currently being worked on.") continue
-      if (/^#{1,6}(?:[ \t]|$)/.test(candidate)) break
-      return candidate
+// Use the same visible lines for the section heading, its value and the
+// in-progress fallback. A commented or fenced example can contain all three.
+function phaseStatus(text: string) {
+  let inSection = false
+  let label: string | undefined
+  const plan = planPhases(text, (line) => {
+    if (label !== undefined) return
+    const candidate = line.trim()
+    if (!inSection) {
+      inSection = candidate.toLowerCase() === "## current phase"
+      return
     }
-  }
-  return firstInProgressPhase(text) || "No phase found"
+    // Both shipped templates put this instruction before the phase value.
+    if (!candidate || candidate === "Name the phase currently being worked on.") return
+    // An empty label ends the search at the next heading and selects the fallback.
+    label = /^#{1,6}(?:[ \t]|$)/.test(candidate) ? "" : candidate
+  })
+  return { current_phase: label || activePhaseHeading(plan) || "No phase found", counts: countPhases(plan) }
+}
+
+export function extractCurrentPhase(text: string): string {
+  return phaseStatus(text).current_phase
 }
 
 export function summarizeStatus(root: string, env: Env, resolved = resolvePlan(root, { explicit: true }, env)): StatusResult {
@@ -1094,8 +1095,7 @@ export function summarizeStatus(root: string, env: Env, resolved = resolvePlan(r
     mode: tokens && tokens.length ? tokens.join(" ") : tokens === null ? "invalid" : "legacy",
     attested,
     attestationValid: verified !== null && verified.ok && verified.attestationValid,
-    current_phase: extractCurrentPhase(text),
-    counts: gateCounts(text),
+    ...phaseStatus(text),
     conflicts,
   }
 }
