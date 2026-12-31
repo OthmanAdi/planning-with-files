@@ -189,7 +189,8 @@ def build_user_prompt_context(project_dir: Path, plan_dir: Path | None = None) -
     Legacy root plans use the same frame as named plans without a plan label.
     Slug plans (``.planning/<id>/``) add one line naming the resolved plan so
     slug-over-root shadowing stays visible, read their attestation from
-    ``<id>/.attestation`` and their mode marker from ``<id>/.mode``.
+    ``<id>/.attestation``, and enforce the project root ``.mode`` floor
+    alongside ``<id>/.mode``.
     """
     if plan_dir is None:
         plan_dir = resolve_plan_dir(project_dir) or project_dir
@@ -204,6 +205,7 @@ def build_user_prompt_context(project_dir: Path, plan_dir: Path | None = None) -
                 task_plan,
                 attestation=attestation_path_for(project_dir, plan_dir),
                 mode=plan_dir / ".mode",
+                root_mode=project_dir / ".mode" if plan_dir != project_dir else None,
                 head=READ_PREVIEW_LINES,
             )
         )
