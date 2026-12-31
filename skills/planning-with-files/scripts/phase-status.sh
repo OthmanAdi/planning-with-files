@@ -256,7 +256,7 @@ rewrite() {
         }
         {
             line = $0
-            if (NR == 1) sub(/^\357\273\277/, "", line)
+            bom = (NR == 1 && sub(/^\357\273\277/, "", line)) ? 3 : 0
             sub(/\r$/, "", line)
             if (scan_plan_line(line)) { print; next }
             line = visible_line
@@ -270,6 +270,7 @@ rewrite() {
                 # the original record retains any BOM and original line ending.
                 value_at = RSTART + RLENGTH
                 old_value = tolower(substr(line, value_at))
+                value_at += bom
                 if (match(old_value, /^[ \t]*(pending|in_progress|complete)([^a-z0-9_]|$)/)) {
                     match(old_value, /^[ \t]*[a-z_]+/)
                     old_value = substr(old_value, 1, RLENGTH)
