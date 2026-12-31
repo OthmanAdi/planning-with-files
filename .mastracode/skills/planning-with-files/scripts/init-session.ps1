@@ -179,7 +179,12 @@ function Get-PlanSlug([string]$Name) {
     # -creplace: the case-insensitive -replace lets letters that .NET folds to
     # ASCII (a dotted capital I, the Kelvin sign) survive into the plan id.
     # Accented letters keep their base letter, as in init-session.sh.
-    $slug = $Name.Normalize([Text.NormalizationForm]::FormD) -creplace '[\u0300-\u036f]', ''
+    try {
+        $slug = $Name.Normalize([Text.NormalizationForm]::FormD) -creplace '[\u0300-\u036f]', ''
+    } catch [ArgumentException] {
+        # Invalid Unicode still goes through the original ASCII sanitizer.
+        $slug = $Name
+    }
     $slug = $slug.ToLowerInvariant() -creplace '[^a-z0-9]', '-'
     $slug = $slug -creplace '-{2,}', '-'
     $slug = $slug.Trim('-')

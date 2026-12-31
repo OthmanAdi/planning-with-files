@@ -567,6 +567,18 @@ exit $LASTEXITCODE
                 dirs = [p.name for p in (root / ".planning").iterdir() if p.is_dir()]
                 self.assertEqual([f"{date.today().isoformat()}-{slug}"], dirs)
 
+    def test_rejected_normalization_still_creates_a_selectable_plan(self) -> None:
+        for host in filter(None, (POWERSHELL, PWSH)):
+            with self.subTest(host=host), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                result = self.run_init(root, "A\ufffeB", shell=host)
+                self.assertEqual(0, result.returncode, result.stderr)
+                plan_id = f"{date.today().isoformat()}-a-b"
+                self.assertIn(f"PLAN_ID={plan_id}", result.stdout)
+                self.assertTrue((root / ".planning" / plan_id / "task_plan.md").is_file())
+                pointer = root / ".planning" / ".active_plan"
+                self.assertEqual(plan_id, pointer.read_text(encoding="utf-8-sig").strip())
+
     def test_empty_positional_name_stays_in_root_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
