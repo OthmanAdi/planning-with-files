@@ -842,6 +842,42 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(b"REAL_TWIN\n", result.stdout.replace(b"\r\n", b"\n"))
 
+    def test_shell_and_doctor_find_python_past_excluded_path_entries(self):
+        aliases = self.base / "Microsoft" / "WindowsApps"
+        for directory in (aliases, self.project / "rel", self.project):
+            for name in ("python3", "python"):
+                write(directory / name, "#!/bin/sh\n: > EXCLUDED_RAN\nexit 1\n")
+                (directory / name).chmod(0o755)
+        # MSYS drops empty entries while converting PATH, but keeps ".".
+        path = os.pathsep.join([str(aliases), "rel", ".", "", self.env["PATH"]])
+        hook = self.run_hook("user-prompt-submit", PATH=path, PWF_FAST_PATH="0")
+        doctor = subprocess.run(
+            [SH, str(self.plugin / "scripts" / "plan-doctor.sh")],
+            cwd=self.project, env=dict(self.env, PATH=path),
+            capture_output=True, timeout=240, check=True,
+        )
+        self.assertFalse((self.project / "EXCLUDED_RAN").exists())
+        self.assertEqual(0, hook.returncode, hook.stderr)
+        self.assertIn(b"ACTIVE PLAN", hook.stdout)
+        self.assertIn(b"PASS  interpreter:", doctor.stdout)
+        self.assertIn(b"PASS  injection: emits plan context", doctor.stdout)
+
+    def test_shell_does_not_probe_shadowed_copies_after_a_failed_version_check(self):
+        first, later = self.base / "first", self.base / "later"
+        for name in ("python3", "python"):
+            write(first / name, "#!/bin/sh\nexit 1\n")
+            write(later / name, "#!/bin/sh\n: > SHADOWED_RAN\nexit 1\n")
+            for directory in (first, later):
+                (directory / name).chmod(0o755)
+        path = os.pathsep.join([str(first), str(later), self.env["PATH"]])
+        result = subprocess.run(
+            [SH, str(self.plugin / "scripts" / "inject-plan.sh"), "--context=userprompt"],
+            cwd=self.project, env=dict(self.env, PATH=path),
+            capture_output=True, timeout=240, check=True,
+        )
+        self.assertFalse((self.project / "SHADOWED_RAN").exists())
+        self.assertIn(b"no usable interpreter was found", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

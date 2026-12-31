@@ -103,15 +103,16 @@ class InitPublicationTests(unittest.TestCase):
         project.mkdir()
         unused = self.root / "unused-profile"
         unused.mkdir()
+        # Shell tracing includes raw bytes from the accent table. Inspect cd arguments as bytes.
         result = subprocess.run(
             [shutil.which("sh"), "-x", str(INIT), "Path check"], cwd=project,
             env={**self.env, "PATH": os.environ["PATH"] + ":" + str(unused)},
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, timeout=30,
         )
         self.assertEqual(0, result.returncode, result.stderr)
         directory_changes = [line for line in result.stderr.splitlines()
-                             if line.lstrip("+ ").startswith("cd ")]
-        self.assertFalse(any(str(unused) in line for line in directory_changes))
+                             if line.lstrip(b"+ ").startswith(b"cd ")]
+        self.assertFalse(any(os.fsencode(unused) in line for line in directory_changes))
 
     def test_name_is_reserved_before_a_directory_exists(self):
         from datetime import date

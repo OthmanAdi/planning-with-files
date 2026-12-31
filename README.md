@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.2"><img src="https://img.shields.io/badge/release-v3.37.2-176b55" alt="Release v3.37.2"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.3"><img src="https://img.shields.io/badge/release-v3.37.3-176b55" alt="Release v3.37.3"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -101,7 +101,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.2)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.3)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -111,6 +111,12 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/fireheartjerry" title="@fireheartjerry"><img src="https://github.com/fireheartjerry.png?size=56" width="48" height="48" alt="@fireheartjerry"></a>
+  <a href="https://github.com/iskhakovzak" title="@iskhakovzak"><img src="https://github.com/iskhakovzak.png?size=56" width="48" height="48" alt="@iskhakovzak"></a>
+  <a href="https://github.com/kami-io" title="@kami-io"><img src="https://github.com/kami-io.png?size=56" width="48" height="48" alt="@kami-io"></a>
+  <a href="https://github.com/tryu-ai" title="@tryu-ai"><img src="https://github.com/tryu-ai.png?size=56" width="48" height="48" alt="@tryu-ai"></a>
+  <a href="https://github.com/zhengqiuyang" title="@zhengqiuyang"><img src="https://github.com/zhengqiuyang.png?size=56" width="48" height="48" alt="@zhengqiuyang"></a>
+  <a href="https://github.com/mmoore950" title="@mmoore950"><img src="https://github.com/mmoore950.png?size=56" width="48" height="48" alt="@mmoore950"></a>
   <a href="https://github.com/gu-xionghong" title="@gu-xionghong"><img src="https://github.com/gu-xionghong.png?size=56" width="48" height="48" alt="@gu-xionghong"></a>
   <a href="https://github.com/lutaria" title="@lutaria"><img src="https://github.com/lutaria.png?size=56" width="48" height="48" alt="@lutaria"></a>
   <a href="https://github.com/ahad-hossin" title="@ahad-hossin"><img src="https://github.com/ahad-hossin.png?size=56" width="48" height="48" alt="@ahad-hossin"></a>
@@ -536,6 +542,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.37.3** | Pi respects cancellation. Hermes keeps named plans separate. Codex and Hermes honor root policy. Phase updates preserve notes, status readers skip hidden labels, and OpenCode recovers entries with matching timestamps. Shell hooks find Python behind WindowsApps aliases. |
 | **v3.37.2** | Copilot resumes the selected plan. Shell status updates preserve shared permissions. A lone backtick no longer exposes old statuses in HTML comments to the Pi, OpenCode and DeepSeek Harness readers. |
 | **v3.37.1** | Update and count phases such as `1b`. The OpenCode and DeepSeek Harness source builds keep named plans separate when the name has no ASCII slug. |
 | **v3.37.0** | [Keep requested handoff details in the plan](#keep-the-final-reply-in-the-plan). Pi shows all 20 progress lines. PowerShell checks that the planning directory stays inside the project. |

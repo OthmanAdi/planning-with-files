@@ -192,6 +192,117 @@ class ContextFrameSecurityTests(unittest.TestCase):
                     )
                     self.assertIn("# Approved", frame)
 
+    def test_root_mode_floor_requires_attestation_for_slug_without_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            slug_dir = root / ".planning" / "2026-09-02-arbtask"
+            slug_dir.mkdir(parents=True)
+            plan = slug_dir / "task_plan.md"
+            plan.write_text("# Slug Plan\n", encoding="utf-8")
+            root_mode = root / ".mode"
+            slug_mode = slug_dir / ".mode"
+            attestation = slug_dir / ".attestation"
+
+            for marker in ("autonomous\n", "autonomous gate\n"):
+                root_mode.write_text(marker, encoding="ascii")
+                for module in MODULES:
+                    with self.subTest(module=module.__name__, marker=marker.strip()):
+                        with self.assertRaisesRegex(ValueError, "requires attested plan"):
+                            module.verified_frame(
+                                "plan",
+                                plan,
+                                attestation=attestation,
+                                mode=slug_mode,
+                                root_mode=root_mode,
+                            )
+
+            # CLI --root-mode enforces the same floor and fails closed on unsafe root markers.
+            for helper in HELPERS:
+                with self.subTest(cli=helper.as_posix()):
+                    blocked = subprocess.run(
+                        [
+                            sys.executable, "-I", "-X", "utf8", str(helper),
+                            "plan", str(plan),
+                            "--attestation", str(attestation),
+                            "--mode", str(slug_mode),
+                            "--root-mode", str(root_mode),
+                        ],
+                        capture_output=True, text=True, encoding="utf-8", check=False,
+                    )
+                    self.assertNotEqual(0, blocked.returncode)
+                    self.assertIn("requires attested plan", blocked.stderr)
+
+            attestation.write_text(hashlib.sha256(plan.read_bytes()).hexdigest(), encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="attested"):
+                    frame = module.verified_frame(
+                        "plan",
+                        plan,
+                        attestation=attestation,
+                        mode=slug_mode,
+                        root_mode=root_mode,
+                    )
+                    self.assertIn("# Slug Plan", frame)
+
+            root_mode.write_bytes(b"autonomous surprise\n")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="unsafe-root-mode"):
+                    with self.assertRaises(ValueError):
+                        module.verified_frame(
+                            "plan",
+                            plan,
+                            attestation=attestation,
+                            mode=slug_mode,
+                            root_mode=root_mode,
+                        )
+
+            # Documented root markers: plan-guard-off and an empty committed root .mode.
+            root_mode.write_text("autonomous plan-guard-off\n", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="root-plan-guard-off-attested"):
+                    frame = module.verified_frame(
+                        "plan",
+                        plan,
+                        attestation=attestation,
+                        mode=slug_mode,
+                        root_mode=root_mode,
+                    )
+                    self.assertIn("# Slug Plan", frame)
+                with self.subTest(module=module.__name__, case="root-plan-guard-off-unattested"):
+                    with self.assertRaisesRegex(ValueError, "requires attested plan"):
+                        module.verified_frame(
+                            "plan",
+                            plan,
+                            attestation=slug_dir / ".missing-attestation",
+                            mode=slug_mode,
+                            root_mode=root_mode,
+                        )
+
+            root_mode.write_text("", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="empty-root-mode"):
+                    frame = module.verified_frame(
+                        "plan",
+                        plan,
+                        attestation=slug_dir / ".missing-attestation",
+                        mode=slug_mode,
+                        root_mode=root_mode,
+                    )
+                    self.assertIn("# Slug Plan", frame)
+
+            # An empty slug .mode remains rejected as unsafe.
+            slug_mode.write_text("", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="empty-slug-mode"):
+                    with self.assertRaises(ValueError):
+                        module.verified_frame(
+                            "plan",
+                            plan,
+                            attestation=attestation,
+                            mode=slug_mode,
+                            root_mode=root_mode,
+                        )
+
     def test_unsafe_or_oversized_mode_marker_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -71,6 +71,65 @@ def test_writer_ignores_example_tasks_and_other_phases(tmp_path, run_script):
     assert "1/2 phases complete" in run_script("check-complete").stdout
 
 
+def test_status_change_keeps_the_text_after_the_value(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    plan = (
+        "### Phase 1: Deploy\n- **Status:** in_progress (blocked: staging key, ask Dana)\n"
+        "### Phase 2: Docs\n**Status:** pending <!-- after\n### Phase 9: Old -->\n"
+        "### Phase 3: Review\n**Status:** <!-- pending | in_progress | complete -->\n"
+        "### Phase 4: Ship\n**Status:** not started\n"
+    )
+    expected = (
+        plan.replace("in_progress (blocked", "complete (blocked")
+        .replace("pending <!-- after", "complete <!-- after")
+        .replace("**Status:** <!--", "**Status:** complete <!--")
+        .replace("not started", "complete")
+    )
+    path.write_text(plan, encoding="utf-8")
+    for phase in "1234":
+        result = run_script("phase-status", phase, "complete")
+        assert result.returncode == 0, result.stderr
+    assert path.read_text(encoding="utf-8-sig") == expected
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "4 4"
+
+
+def test_status_change_on_a_first_line_with_a_bom(tmp_path, run_script, request):
+    path = tmp_path / "task_plan.md"
+    path.write_text("### Phase 1: A **Status:** pending (note)\n", encoding="utf-8-sig")
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_text(encoding="utf-8-sig") == "### Phase 1: A **Status:** complete (note)\n"
+    if "[sh]" in request.node.name:  # PowerShell writes the plan without a BOM
+        assert path.read_bytes().startswith(b"\xef\xbb\xbf")
+    else:
+        assert not path.read_bytes().startswith(b"\xef\xbb\xbf")
+
+
+def test_status_change_preserves_comments_and_original_record_endings(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = (
+        "### Phase 1: Release\n"
+        "<!-- **Status:** complete --> **Status:**\t<!-- 旧 --> in_progress  (تحقق)\t\r\n"
+        "- [x] Verified"
+    ).encode()
+    path.write_bytes(original)
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == original.replace(b"in_progress", b"complete")
+    assert run_script("check-complete", "--phase-counts").stdout.strip() == "1 1"
+
+
+def test_status_change_keeps_ambiguous_second_status_visible(tmp_path, run_script):
+    path = tmp_path / "task_plan.md"
+    original = b"### Phase 1: Verify\n**Status:** in_progress (see [pending] deployment)"
+    path.write_bytes(original)
+    assert run_script("check-complete", "--phase-counts").stdout == ""
+    result = run_script("phase-status", "1", "complete")
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == original.replace(b"in_progress", b"complete")
+    assert run_script("check-complete", "--phase-counts").stdout == ""
+
+
 def test_numeric_report_is_silent_without_a_trackable_plan(tmp_path, run_script):
     assert run_script("check-complete", "--phase-counts").stdout == ""
     path = tmp_path / "task_plan.md"

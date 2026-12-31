@@ -105,11 +105,27 @@ select_explicit_python() {
 # After containment succeeds, PATH discovery remains a compatibility fallback
 # for hosts that do not export an interpreter path to direct hook invocations.
 select_python() {
+    select_explicit_python && return 0
+    # Filter before lookup so a Store alias or project-relative entry cannot
+    # hide the installed interpreter. Keep command -v's first match per name:
+    # a failed version check must not start probing shadowed executables.
+    _sp_search=""
+    _sp_rest="${PATH-}:"
+    while [ -n "$_sp_rest" ]; do
+        _sp_dir=${_sp_rest%%:*}
+        _sp_rest=${_sp_rest#*:}
+        case "$_sp_dir" in
+            //*) continue ;;
+            /*) ;;
+            *) continue ;;
+        esac
+        is_windowsapps_path "$_sp_dir" && continue
+        _sp_search="${_sp_search:+$_sp_search:}$_sp_dir"
+    done
+    [ -n "$_sp_search" ] || return 1
     select_python_candidates \
-        "${PWF_TRUSTED_PYTHON:-}" \
-        "${PYTHON_BIN:-}" \
-        "$(command -v python3 2>/dev/null)" \
-        "$(command -v python 2>/dev/null)"
+        "$(PATH="$_sp_search"; command -v python3 2>/dev/null)" \
+        "$(PATH="$_sp_search"; command -v python 2>/dev/null)"
 }
 
 # plan-doctor.sh sources this file so it can call select_python instead of

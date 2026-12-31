@@ -368,6 +368,64 @@ class OpenCodeCatchupTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn(text, result.stdout.decode("utf-8"))
 
+    def test_same_timestamp_parts_after_anchor_are_included(self) -> None:
+        """Parts sharing the planning update's time_created with id > anchor_id must not drop."""
+        from test_session_catchup_copies_exact_basename import load_copy, shipped_copies
+
+        self.seed.close()
+        self.db_path.unlink()
+        self.seed = OpenCodeSchemaSeed(self.db_path)
+        project_abs = str(self.project_dir.resolve())
+        self.seed.add_session("ses_same_ts", project_abs, 1_000_000)
+        self.seed.add_part(
+            "prt_a",
+            "ses_same_ts",
+            1_000_010,
+            {"type": "text", "text": "Earlier part before anchor"},
+        )
+        self.seed.add_part(
+            "prt_b",
+            "ses_same_ts",
+            1_000_010,
+            {
+                "type": "tool",
+                "tool": "write",
+                "callID": "c_plan",
+                "state": {"input": {"filePath": f"{project_abs}/task_plan.md", "content": "x"}},
+            },
+        )
+        self.seed.add_part(
+            "prt_c",
+            "ses_same_ts",
+            1_000_010,
+            {"type": "text", "text": "Same-timestamp follow-up note"},
+        )
+        self.seed.add_session("ses_current", project_abs, 1_000_100)
+
+        checked = 0
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            if not hasattr(reader, "opencode_catchup"):
+                continue
+            checked += 1
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                meta_buf = StringIO()
+                with redirect_stdout(meta_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="metadata")
+                meta_out = meta_buf.getvalue()
+                self.assertTrue(
+                    "Unsynced entries: 1" in meta_out or "未同步条目数：1" in meta_out,
+                    f"unexpected metadata output: {meta_out!r}",
+                )
+
+                replay_buf = StringIO()
+                with redirect_stdout(replay_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="replay")
+                replay_out = replay_buf.getvalue()
+                self.assertIn("Same-timestamp follow-up note", replay_out)
+                self.assertNotIn("Earlier part before anchor", replay_out)
+        self.assertGreaterEqual(checked, 12)
+
 
 if __name__ == "__main__":
     unittest.main()

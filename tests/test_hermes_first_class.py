@@ -800,6 +800,26 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertIn("context blocked", blocked["context"])
             self.assertNotIn("Build the adapter", blocked["context"])
 
+    def test_slug_plan_injection_inherits_root_mode_attestation_floor(self) -> None:
+        with self._workspace() as root:
+            plan_dir = self._slug_plan(root, "2026-09-02-arbtask", pointer=True)
+            (root / ".mode").write_text("autonomous gate\n", encoding="ascii")
+            os.chdir(root)
+
+            blocked = self._pre_llm()
+            assert blocked is not None
+            self.assertIn("context blocked", blocked["context"])
+            self.assertIn("requires attested plan", blocked["context"])
+            self.assertNotIn("Build the adapter", blocked["context"])
+
+            (plan_dir / ".attestation").write_text(
+                _sha(plan_dir / "task_plan.md") + "\n", encoding="ascii"
+            )
+            admitted = self._pre_llm()
+            assert admitted is not None
+            self.assertIn("[planning-with-files] plan: 2026-09-02-arbtask", admitted["context"])
+            self.assertIn("Build the adapter", admitted["context"])
+
     def test_legacy_root_injection_shape_is_unchanged(self) -> None:
         with self._workspace() as root:
             (root / "task_plan.md").write_text("# Plan\n- **Status:** in_progress\n", encoding="utf-8")
@@ -956,6 +976,42 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertIsNone(self._pre_verify(), "no in_progress phase means no block")
 
     # -- init and tools -------------------------------------------------------
+
+    def test_init_plan_keeps_a_name_without_ascii_slug_out_of_the_root_plan(self) -> None:
+        with self._workspace() as root:
+            initial = planning_module.init_plan(root, name="  ", mode="autonomous")
+            self.assertEqual("root", initial["plan_id"], "a blank name still selects root")
+            files = ["task_plan.md", "findings.md", "progress.md", ".mode", ".nonce", ".plan-attestation"]
+            before = [(root / file).read_bytes() for file in files]
+            for name in ("修复文档", "مراجعة"):
+                with self.subTest(name=name):
+                    named = planning_module.init_plan(root, name=name, mode="gated")
+                    self.assertRegex(named["plan_id"], r"^\d{4}-\d{2}-\d{2}-untitled-[0-9a-f]{8}$")
+                    plan_dir = root / ".planning" / named["plan_id"]
+                    self.assertEqual(str(plan_dir), named["plan_dir"])
+                    self.assertEqual(["task_plan.md", "findings.md", "progress.md"], named["created"])
+                    self.assertEqual("autonomous gate", (plan_dir / ".mode").read_text(encoding="ascii").strip())
+                    self.assertEqual(before, [(root / file).read_bytes() for file in files])
+
+    def test_generated_id_never_reuses_a_named_plan(self) -> None:
+        with self._workspace() as root, mock.patch.object(planning_module._dt, "date") as date:
+            date.today.return_value.isoformat.return_value = "2026-12-31"
+            original = planning_module.init_plan(root, name="untitled-01234567", mode="autonomous")
+            folder = Path(original["plan_dir"])
+            before = {path.name: path.read_bytes() for path in folder.iterdir()}
+            pointer = root / ".planning" / ".active_plan"
+
+            with mock.patch.object(planning_module.secrets, "token_hex", return_value="01234567"):
+                failed = planning_module.init_plan(root, name="!!!", mode="gated")
+            self.assertFalse(failed["ok"])
+            self.assertEqual(original["plan_id"], pointer.read_text(encoding="utf-8").strip())
+
+            with mock.patch.object(planning_module.secrets, "token_hex",
+                                   side_effect=["01234567", "89abcdef", "11111111", "2" * 16]):
+                fresh = planning_module.init_plan(root, name="!!!", mode="gated")
+            self.assertEqual("2026-12-31-untitled-89abcdef", fresh["plan_id"])
+            self.assertEqual(fresh["plan_id"], pointer.read_text(encoding="utf-8").strip())
+            self.assertEqual(before, {path.name: path.read_bytes() for path in folder.iterdir()})
 
     def test_init_plan_slug_mode_writes_pointer_and_v3_markers(self) -> None:
         with self._workspace() as root:

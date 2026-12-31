@@ -12,6 +12,10 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Major Contributions
 
+- **[@zhengqiuyang](https://github.com/zhengqiuyang)**, [PR #440](https://github.com/OthmanAdi/planning-with-files/pull/440), [PR #441](https://github.com/OthmanAdi/planning-with-files/pull/441)
+  - Applied the project’s mode and attestation requirements to named plans in Hermes and Codex.
+  - Recovered later OpenCode entries that share the planning write’s timestamp in all 12 SQLite readers.
+
 - **[Rachid (@m3asmi)](https://github.com/m3asmi)** ([PR #402](https://github.com/OthmanAdi/planning-with-files/pull/402))
   - Hardened Unix planning-file writes and contributed the experimental Linux planning profile, including its installer, witness service, and audit tools.
 
@@ -110,6 +114,21 @@ These amazing people have contributed code, documentation, or significant improv
   - **Impact:** Brings planning-with-files to the Hermes ecosystem as platform 17
 
 ### Other Contributors
+
+- **[@fireheartjerry](https://github.com/fireheartjerry)**, [PR #436](https://github.com/OthmanAdi/planning-with-files/pull/436)
+  - Stopped Pi from queuing an automatic follow-up when the operation was canceled.
+
+- **[@iskhakovzak](https://github.com/iskhakovzak)**, [PR #437](https://github.com/OthmanAdi/planning-with-files/pull/437)
+  - Gave Hermes plans with nonblank names that produce an empty slug their own IDs and documented how to resume them.
+
+- **[@kami-io](https://github.com/kami-io)**, [PR #438](https://github.com/OthmanAdi/planning-with-files/pull/438)
+  - Fixed Python lookup behind WindowsApps aliases and tested the shell hook and diagnostics.
+
+- **[@tryu-ai](https://github.com/tryu-ai)**, [PR #439](https://github.com/OthmanAdi/planning-with-files/pull/439)
+  - Kept multiline template comments out of the current phase in OpenCode and DeepSeek Harness.
+
+- **[@mmoore950](https://github.com/mmoore950)**, [PR #442](https://github.com/OthmanAdi/planning-with-files/pull/442)
+  - Preserved notes and HTML comments when updating phase status in sh and PowerShell and tested the shell writer with a UTF-8 byte order mark.
 
 - **[@gu-xionghong](https://github.com/gu-xionghong)** — [PR #434](https://github.com/OthmanAdi/planning-with-files/pull/434)
   - Preserved the group and permissions of shared plans across shell status updates and tested the fallback when the group cannot be restored.
@@ -568,7 +587,8 @@ Thank you to everyone who reported issues, provided feedback, and helped test fi
 - **[@Elconde70](https://github.com/Elconde70)**, [Issue #423](https://github.com/OthmanAdi/planning-with-files/issues/423)
   - Proposed tracking outcomes and blockers so repeated approval reports do not keep a gated task running.
 
-- **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+- **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #439 review](https://github.com/OthmanAdi/planning-with-files/pull/439#pullrequestreview-6571633891), [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+  - Reproduced hidden phase labels on Linux and identified test cases for inline and unclosed comments.
   - Reproduced the Pi progress preview bug and checked the fix against the tail command on macOS in [PR #428](https://github.com/OthmanAdi/planning-with-files/pull/428).
   - Showed that the path test alone could miss a dropped UTF-8 flag and suggested checking every handler.
 
@@ -630,6 +650,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 144 (143 community contributors plus the maintainer)
+**Total Contributors:** 150 (149 community contributors plus the maintainer)
 
-*Last updated: 2026-12-29*
+*Last updated: 2026-12-31*

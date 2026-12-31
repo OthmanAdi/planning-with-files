@@ -812,7 +812,8 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 
 	pi.on("agent_end", async (event, ctx) => {
 		const record = state.planViewBySession.get(getSessionId(ctx));
-		if (isFailedTurn(event) || ctx.signal?.aborted) clearSessionDelivery(state, getSessionId(ctx));
+		const failedTurn = isFailedTurn(event) || ctx.signal?.aborted;
+		if (failedTurn) clearSessionDelivery(state, getSessionId(ctx));
 		else if (record) record.pending = undefined;
 
 		const status = sessionPlan(ctx);
@@ -855,7 +856,7 @@ export default function planningWithFilesExtension(pi: ExtensionAPI): void {
 		// off durable on-disk plan state (any later agent_end would apply
 		// the same reset), and the ALL PHASES COMPLETE notice must not be
 		// suppressed when that is genuinely the state.
-		if (isFailedTurn(event)) return;
+		if (failedTurn) return;
 
 		if (!isPlanIncomplete(status)) return;
 		const checklistNotice = status.uncheckedCompleteLine === undefined ? "" : ` ${uncheckedTaskNotice(status.uncheckedCompleteLine)}`;

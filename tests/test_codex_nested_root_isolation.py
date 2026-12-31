@@ -122,6 +122,48 @@ class NestedTreeMixin(unittest.TestCase):
             )
 
 
+class CodexDirectPreToolPinTests(NestedTreeMixin):
+    """The shell entry point can also run without pre_tool_use.py."""
+
+    def _preview(self, pin: Path, **extra: str) -> str:
+        shell, env = shell_and_env()
+        for key in SCRUB_VARS:
+            env.pop(key, None)
+        env.update(PWF_PLAN_ROOT=str(pin), **extra)
+        result = subprocess.run(
+            [shell, str(HOOKS_DIR / "pre-tool-use.sh")],
+            cwd=self.workspace, env=env, text=True, encoding="utf-8", capture_output=True,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual({"decision": "allow"}, json.loads(result.stdout))
+        self.assertNotIn(PLAN_A_TITLE, result.stderr)
+        return result.stderr.strip()
+
+    def test_pinned_legacy_preview_uses_the_project_plan_and_mode(self) -> None:
+        project = self.workspace / "nested project"
+        project.mkdir(parents=True)
+        (self.workspace / "task_plan.md").write_text(PLAN_A_TITLE, encoding="utf-8")
+        (project / "task_plan.md").write_text(PLAN_B_TITLE, encoding="utf-8")
+        self.assertIn(PLAN_B_TITLE, self._preview(project))
+        (project / ".mode").write_text("autonomous gate\n", encoding="ascii")
+        self.assertEqual("", self._preview(project))
+
+    def test_invalid_or_unattached_pin_never_previews_another_plan(self) -> None:
+        self.build_tree()
+        (self.workspace / "task_plan.md").write_text(PLAN_A_TITLE, encoding="utf-8")
+        sibling = self.tmp / "sibling"
+        sibling.mkdir()
+        (sibling / "task_plan.md").write_text("Outside", encoding="utf-8")
+        for pin in (Path("project"), self.workspace / "missing", sibling):
+            with self.subTest(pin=pin):
+                self.assertEqual("", self._preview(pin))
+        sessions = self.project / ".planning" / "sessions"
+        sessions.mkdir()
+        self.assertEqual("", self._preview(self.project, PWF_SESSION_ID="session-a"))
+        (sessions / "session-a.attached").touch()
+        self.assertIn(PLAN_B_TITLE, self._preview(self.project, PWF_SESSION_ID="session-a"))
+
+
 class CodexUserPromptSubmitNestedRootTests(NestedTreeMixin):
     """The once-per-turn shell hook: notices allowed, fail closed on ambiguity."""
 

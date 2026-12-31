@@ -365,6 +365,23 @@ class HermesAdapterTests(unittest.TestCase):
                 result = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
                 self.assertEqual(expected, result["current_phase"])
 
+    def test_status_uses_only_visible_current_phase_text(self) -> None:
+        title = "## Current Phase\n"
+        hidden = title + "Hidden label\n"
+        for plan, expected in (
+            ("<!--\n" + hidden + "-->\n~~~md\n" + hidden + "<!--\n~~~\n" + title + "Phase 3", "Phase 3"),
+            (title + "<!--\nHidden label\n--> Phase 2", "Phase 2"),
+            (title + "<!-- note --> Phase 3", "Phase 3"),
+            (title + "Phase 7 <!-- note -->", "Phase 7"),
+            (title + "<!--\nPhase 1", "No phase found"),
+            (title + "Use `<!--` here <!-- hidden -->", "Use `<!--` here"),
+            (title + "<!-- one --> <!-- two\nHidden\n--> Phase 2", "Phase 2"),
+        ):
+            with self.subTest(plan=plan), tempfile.TemporaryDirectory() as tmpdir:
+                Path(tmpdir, "task_plan.md").write_text(plan, encoding="utf-8")
+                result = json.loads(tools_module.planning_with_files_status(cwd=tmpdir))
+                self.assertEqual(expected, result["current_phase"])
+
     def test_status_summarizes_phase_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)

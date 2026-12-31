@@ -271,31 +271,49 @@ def _goal_context(folder: Path, data: bytes) -> str:
     return ""
 
 
+def _read_mode_tokens(mode: Path | None, *, allow_empty: bool = False) -> list[str]:
+    if mode is None:
+        return []
+    raw_mode = read_optional_regular_bytes(mode, max_source_bytes=256)
+    if raw_mode is None:
+        return []
+    try:
+        tokens = raw_mode.decode("ascii", errors="strict").split()
+    except UnicodeError as exc:
+        raise ValueError("unsafe mode marker") from exc
+    allowed = {"autonomous", "gate", "inject-smart", "plan-guard-off"}
+    if (not tokens and not allow_empty) or any(token not in allowed for token in tokens):
+        raise ValueError("unsafe mode marker")
+    return tokens
+
+
+def resolve_active_mode(
+    mode: Path | None = None,
+    root_mode: Path | None = None,
+) -> str:
+    tokens = _read_mode_tokens(mode)
+    if root_mode is not None and root_mode != mode:
+        tokens.extend(_read_mode_tokens(root_mode, allow_empty=True))
+    if "gate" in tokens:
+        return "gated"
+    if "autonomous" in tokens:
+        return "autonomous"
+    return ""
+
+
 def verified_frame(
     kind: str,
     path: Path,
     *,
     attestation: Path | None = None,
     mode: Path | None = None,
+    root_mode: Path | None = None,
     head: int | None = None,
     tail: int | None = None,
     include_goal: bool = False,
 ) -> str:
     data = read_regular_bytes(path)
-    active_mode = ""
-    if mode is not None:
-        raw_mode = read_optional_regular_bytes(mode, max_source_bytes=256)
-        if raw_mode is not None:
-            try:
-                tokens = raw_mode.decode("ascii", errors="strict").split()
-            except UnicodeError as exc:
-                raise ValueError("unsafe mode marker") from exc
-            allowed = {"autonomous", "gate", "inject-smart"}
-            if not tokens or any(token not in allowed for token in tokens):
-                raise ValueError("unsafe mode marker")
-            active_mode = "gated" if "gate" in tokens else (
-                "autonomous" if "autonomous" in tokens else ""
-            )
+    active_mode = resolve_active_mode(mode, root_mode)
     expected_bytes = None
     if attestation is not None:
         expected_bytes = read_optional_regular_bytes(attestation, max_source_bytes=128)
@@ -319,6 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", type=Path)
     parser.add_argument("--attestation", type=Path)
     parser.add_argument("--mode", type=Path)
+    parser.add_argument("--root-mode", type=Path)
     parser.add_argument("--include-goal", action="store_true")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--head", type=int)
@@ -331,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.path,
                 attestation=args.attestation,
                 mode=args.mode,
+                root_mode=args.root_mode,
                 head=args.head,
                 tail=args.tail,
                 include_goal=args.include_goal,

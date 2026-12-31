@@ -198,16 +198,30 @@ def init_plan(
     if normalized_mode not in {"", "autonomous", "gated"}:
         return {"ok": False, "error": f"unknown mode: {mode}", "project_dir": str(project_dir)}
 
-    slug = slugify(name) if name else ""
-    if slug:
+    name = (name or "").strip()
+    if name:
         planning_root = project_dir / ".planning"
         planning_root.mkdir(parents=True, exist_ok=True)
-        plan_id = f"{_dt.date.today().isoformat()}-{slug}"
-        plan_dir = planning_root / plan_id
         pointer_error = _active_plan_pointer_error(planning_root)
         if pointer_error:
             return {"ok": False, "error": pointer_error, "project_dir": str(project_dir)}
-        plan_dir.mkdir(exist_ok=True)
+        today = _dt.date.today().isoformat()
+        slug = slugify(name)
+        if slug:
+            plan_dir = planning_root / f"{today}-{slug}"
+            plan_dir.mkdir(exist_ok=True)
+        else:
+            # A generated ID always starts a new plan, even if a name already uses that ID.
+            for _ in range(8):
+                plan_dir = planning_root / f"{today}-untitled-{secrets.token_hex(4)}"
+                try:
+                    plan_dir.mkdir()
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                return {"ok": False, "error": "could not allocate a new plan ID", "project_dir": str(project_dir)}
+        plan_id = plan_dir.name
         write_error = _write_active_plan(planning_root, plan_id)
         if write_error:
             return {"ok": False, "error": write_error, "project_dir": str(project_dir)}
@@ -278,23 +292,29 @@ def count_error_rows(task_plan: str) -> int:
 
 
 def extract_current_phase(task_plan: str) -> str:
-    lines = task_plan.splitlines()
-    for idx, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.lower() == "## current phase":
-            for next_line in lines[idx + 1 :]:
-                candidate = next_line.strip()
-                if not candidate or candidate.startswith("<!--"):
-                    continue
-                # Both shipped templates put this instruction before the phase value.
-                if candidate == "Name the phase currently being worked on.":
-                    continue
-                if re.match(r"^#{1,6}(?:[ \t]|$)", candidate):
-                    break
-                if candidate.endswith("-->") or candidate.startswith("WHAT:") or candidate.startswith("WHY:") or candidate.startswith("EXAMPLE:"):
-                    continue
-                return candidate
+    markdown = _MarkdownLists()
+    in_section = False
+    for line in task_plan.lstrip("\ufeff").splitlines():
+        if markdown.comment:
+            # Remove the closing marker before checking indentation. Masking
+            # "--> " with four spaces would turn the label into a code block.
+            _, close, line = line.partition("-->")
+            if not close:
+                continue
+            markdown.comment = False
+        if markdown.task_state(line) is None:
+            continue
+        candidate = markdown.visible.strip()
+        if not in_section:
+            in_section = candidate.lower() == "## current phase"
+            continue
+        if not candidate or candidate == "Name the phase currently being worked on.":
+            continue
+        if re.match(r"^#{1,6}(?:[ \t]|$)", candidate):
             break
+        if candidate.endswith("-->") or candidate.startswith(("WHAT:", "WHY:", "EXAMPLE:")):
+            continue
+        return candidate
     visible, tasks, _ = _unfenced_lines(task_plan)
     phases = _plan_phases(visible, tasks, ignore_case=True)
     if phases:

@@ -160,6 +160,7 @@ rewrite() {
     LC_ALL=C awk -v target="${PHASE_NUM}" -v newstatus="${NEW_STATUS}" '
         BEGIN {
             BINMODE = 3  # Preserve CRLF records on Windows awk.
+            ORS = ""     # Emit separators between records, not after the last.
             # Match the requested phase exactly: 2 never matches 20, 2a or 2.1.
             target_heading = "^ ? ? ?###[ \t]+Phase[ \t]+" target "([^0-9A-Za-z_.-]|[.-]([^0-9]|$)|$)"
         }
@@ -255,8 +256,9 @@ rewrite() {
             return 0
         }
         {
+            if (NR > 1) printf "\n"
             line = $0
-            if (NR == 1) sub(/^\357\273\277/, "", line)
+            bom = (NR == 1 && sub(/^\357\273\277/, "", line)) ? 3 : 0
             sub(/\r$/, "", line)
             if (scan_plan_line(line)) { print; next }
             line = visible_line
@@ -266,8 +268,20 @@ rewrite() {
             }
             if (in_block && newstatus == "complete" && open_task && !first_open_line) first_open_line = NR
             if (in_block && !done && match(line, /\*\*Status:\*\*/)) {
-                # Use the original record to retain any BOM and original line ending.
-                $0 = substr($0, 1, RSTART - 1) "**Status:** " newstatus ($0 ~ /\r$/ ? "\r" : "")
+                # Replace only the value. A note or comment after it stays, and
+                # the original record retains any BOM and original line ending.
+                value_at = RSTART + RLENGTH
+                old_value = tolower(substr(line, value_at))
+                value_at += bom
+                separator = " "
+                if (match(old_value, /^[ \t]*(pending|in_progress|complete)([^a-z0-9_]|$)/)) {
+                    # The leading spaces may mask a comment before the value.
+                    match(old_value, /[a-z_]+/)
+                    if (RSTART > 1) separator = ""
+                    value_at += RSTART - 1
+                    old_value = substr(old_value, RSTART, RLENGTH)
+                } else sub(/[ \t]+$/, "", old_value)
+                $0 = substr($0, 1, value_at - 1) separator newstatus substr($0, value_at + length(old_value))
                 done = 1
             }
             print
@@ -283,7 +297,10 @@ rewrite() {
             }
             if (!done) exit 3
         }
-    ' "${src}" > "${dst}"
+    ' "${src}" > "${dst}" || return $?
+    # POSIX awk does not say whether the last record ended with LF.
+    last_byte="$(tail -c 1 < "${src}")" || return 1
+    [ -n "$last_byte" ] || printf '\n' >> "${dst}"
 }
 
 # mktemp creates an exclusive sibling; never overwrite or remove a
