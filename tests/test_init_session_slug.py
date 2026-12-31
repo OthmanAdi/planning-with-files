@@ -77,6 +77,20 @@ class InitSessionSlugTests(unittest.TestCase):
             expected = root / ".planning" / f"{today}-foo-bar-baz"
             self.assertTrue(expected.is_dir(), f"got {[p.name for p in (root / '.planning').iterdir()]}")
 
+    def test_slug_keeps_the_base_letter_of_accented_letters(self) -> None:
+        for name, slug in (
+            ("Relat\u00f3rio de Inspe\u00e7\u00e3o", "relatorio-de-inspecao"),
+            ("\u00c9T\u00c9 \u00c4nderung", "ete-anderung"),
+            ("\u010ce\u0161tina \u0130zmir", "cestina-izmir"),
+            ("Revisa\u0303o", "revisao"),
+        ):
+            with self.subTest(slug=slug), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                result = self.run_init(root, name)
+                self.assertEqual(0, result.returncode, result.stderr)
+                dirs = [p.name for p in (root / ".planning").iterdir() if p.is_dir()]
+                self.assertEqual([f"{date.today().isoformat()}-{slug}"], dirs)
+
     def test_slug_collision_appends_suffix(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -178,7 +178,9 @@ function Initialize-ModeFiles([string]$Directory, [string]$MarkerText) {
 function Get-PlanSlug([string]$Name) {
     # -creplace: the case-insensitive -replace lets letters that .NET folds to
     # ASCII (a dotted capital I, the Kelvin sign) survive into the plan id.
-    $slug = $Name.ToLowerInvariant() -creplace '[^a-z0-9]', '-'
+    # Accented letters keep their base letter, as in init-session.sh.
+    $slug = $Name.Normalize([Text.NormalizationForm]::FormD) -creplace '[\u0300-\u036f]', ''
+    $slug = $slug.ToLowerInvariant() -creplace '[^a-z0-9]', '-'
     $slug = $slug -creplace '-{2,}', '-'
     $slug = $slug.Trim('-')
     if ($slug.Length -gt 40) {

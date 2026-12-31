@@ -978,6 +978,12 @@ class HermesFirstClassTests(unittest.TestCase):
             self.assertEqual("autonomous gate", status["mode"])
             self.assertTrue(status["attested"])
 
+    def test_init_plan_slug_keeps_the_base_letter_of_accented_letters(self) -> None:
+        with self._workspace() as root:
+            result = planning_module.init_plan(root, name="Relat\u00f3rio de Inspe\u00e7\u00e3o")
+            plan_dir = Path(result["plan_dir"])
+            self.assertTrue(plan_dir.name.endswith("-relatorio-de-inspecao"), plan_dir.name)
+
     def test_init_plan_refuses_hard_linked_active_pointer(self) -> None:
         with self._workspace() as root:
             planning = root / ".planning"

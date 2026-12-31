@@ -791,6 +791,8 @@ export function evaluateGate(root: string, planDir: string, env: Env): string | 
 
 export function slugify(name: string): string {
   return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "-")
     .replace(/-{2,}/g, "-")

@@ -8,6 +8,7 @@ import secrets
 import shutil
 import stat
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -40,8 +41,9 @@ def head_lines(path: Path, limit: int) -> str:
 
 
 def slugify(name: str) -> str:
-    """Same transform as init-session.sh: lowercase, non-alphanumerics to dashes, 40 chars."""
-    lowered = name.lower()
+    """Same transform as init-session.sh: accents off, lowercase, non-alphanumerics to dashes, 40 chars."""
+    unaccented = re.sub(r"[\u0300-\u036f]", "", unicodedata.normalize("NFD", name))
+    lowered = unaccented.lower()
     dashed = re.sub(r"[^a-z0-9]", "-", lowered)
     dashed = re.sub(r"-{2,}", "-", dashed).strip("-")
     return dashed[:40]

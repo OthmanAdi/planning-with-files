@@ -163,12 +163,27 @@ if [ -n "$EXPLICIT_ROOT" ]; then
     fi
 fi
 
+# sed commands that turn accented Latin letters (UTF-8, U+00C0 to U+017F) into
+# their base letter and drop combining accents. Octal bytes, because BSD sed has
+# no \x escapes; they need LC_ALL=C. PowerShell and the plugins use NFD instead.
+fold_accents() {
+    printf 's/\314[\200-\277]//g;s/\315[\200-\257]//g;'
+    printf 's/\303[\200-\205\240-\245]/a/g;s/\303[\207\247]/c/g;s/\303[\210-\213\250-\253]/e/g;'
+    printf 's/\303[\214-\217\254-\257]/i/g;s/\303[\221\261]/n/g;s/\303[\222-\226\262-\266]/o/g;'
+    printf 's/\303[\231-\234\271-\274]/u/g;s/\303[\235\275\277]/y/g;'
+    printf 's/\304[\200-\205]/a/g;s/\304[\206-\215]/c/g;s/\304[\216\217]/d/g;s/\304[\222-\233]/e/g;'
+    printf 's/\304[\234-\243]/g/g;s/\304[\244\245]/h/g;s/\304[\250-\260]/i/g;s/\304[\264\265]/j/g;'
+    printf 's/\304[\266\267]/k/g;s/\304[\271-\276]/l/g;s/\305[\203-\210]/n/g;s/\305[\214-\221]/o/g;'
+    printf 's/\305[\224-\231]/r/g;s/\305[\232-\241]/s/g;s/\305[\242-\245]/t/g;s/\305[\250-\263]/u/g;'
+    printf 's/\305[\264\265]/w/g;s/\305[\266-\270]/y/g;s/\305[\271-\276]/z/g'
+}
+
 slugify() {
-    # Lowercase, non-alphanumerics → '-', collapse repeats, trim leading/trailing '-'
+    # Lowercase, accents off, non-alphanumerics → '-', collapse repeats, trim leading/trailing '-'
     printf '%s' "$1" \
-        | tr '[:upper:]' '[:lower:]' \
-        | tr '\r\n' '--' \
-        | sed -e 's/[^a-z0-9]/-/g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//' \
+        | LC_ALL=C tr '[:upper:]' '[:lower:]' \
+        | LC_ALL=C tr '\r\n' '--' \
+        | LC_ALL=C sed -e "$(fold_accents)" -e 's/[^a-z0-9]/-/g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//' \
         | cut -c1-40
 }
 

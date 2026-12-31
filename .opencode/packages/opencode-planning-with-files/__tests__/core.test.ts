@@ -609,6 +609,11 @@ describe("init and status", () => {
     expect(fs.existsSync(path.join(root, ".mode"))).toBe(false)
   })
 
+  it("keeps the base letter of accented letters in the plan ID", () => {
+    const result = initPlan(root, { name: "Relatório de Inspeção" }, env)
+    expect(result.plan_id).toMatch(/^\d{4}-\d{2}-\d{2}-relatorio-de-inspecao$/)
+  })
+
   it("keeps a blank name at root and protects its existing mode from a named plan", () => {
     const initial = initPlan(root, { name: "  ", mode: "autonomous" }, env)
     expect(initial.plan_id).toBe("root")
