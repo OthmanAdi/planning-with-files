@@ -256,6 +256,53 @@ class ContextFrameSecurityTests(unittest.TestCase):
                             root_mode=root_mode,
                         )
 
+            # Documented root markers: plan-guard-off and an empty committed root .mode.
+            root_mode.write_text("autonomous plan-guard-off\n", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="root-plan-guard-off-attested"):
+                    frame = module.verified_frame(
+                        "plan",
+                        plan,
+                        attestation=attestation,
+                        mode=slug_mode,
+                        root_mode=root_mode,
+                    )
+                    self.assertIn("# Slug Plan", frame)
+                with self.subTest(module=module.__name__, case="root-plan-guard-off-unattested"):
+                    with self.assertRaisesRegex(ValueError, "requires attested plan"):
+                        module.verified_frame(
+                            "plan",
+                            plan,
+                            attestation=slug_dir / ".missing-attestation",
+                            mode=slug_mode,
+                            root_mode=root_mode,
+                        )
+
+            root_mode.write_text("", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="empty-root-mode"):
+                    frame = module.verified_frame(
+                        "plan",
+                        plan,
+                        attestation=slug_dir / ".missing-attestation",
+                        mode=slug_mode,
+                        root_mode=root_mode,
+                    )
+                    self.assertIn("# Slug Plan", frame)
+
+            # An empty slug .mode remains rejected as unsafe.
+            slug_mode.write_text("", encoding="ascii")
+            for module in MODULES:
+                with self.subTest(module=module.__name__, case="empty-slug-mode"):
+                    with self.assertRaises(ValueError):
+                        module.verified_frame(
+                            "plan",
+                            plan,
+                            attestation=attestation,
+                            mode=slug_mode,
+                            root_mode=root_mode,
+                        )
+
     def test_unsafe_or_oversized_mode_marker_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

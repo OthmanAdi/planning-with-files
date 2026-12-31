@@ -271,7 +271,7 @@ def _goal_context(folder: Path, data: bytes) -> str:
     return ""
 
 
-def _read_mode_tokens(mode: Path | None) -> list[str]:
+def _read_mode_tokens(mode: Path | None, *, allow_empty: bool = False) -> list[str]:
     if mode is None:
         return []
     raw_mode = read_optional_regular_bytes(mode, max_source_bytes=256)
@@ -281,8 +281,8 @@ def _read_mode_tokens(mode: Path | None) -> list[str]:
         tokens = raw_mode.decode("ascii", errors="strict").split()
     except UnicodeError as exc:
         raise ValueError("unsafe mode marker") from exc
-    allowed = {"autonomous", "gate", "inject-smart"}
-    if not tokens or any(token not in allowed for token in tokens):
+    allowed = {"autonomous", "gate", "inject-smart", "plan-guard-off"}
+    if (not tokens and not allow_empty) or any(token not in allowed for token in tokens):
         raise ValueError("unsafe mode marker")
     return tokens
 
@@ -293,7 +293,7 @@ def resolve_active_mode(
 ) -> str:
     tokens = _read_mode_tokens(mode)
     if root_mode is not None and root_mode != mode:
-        tokens.extend(_read_mode_tokens(root_mode))
+        tokens.extend(_read_mode_tokens(root_mode, allow_empty=True))
     if "gate" in tokens:
         return "gated"
     if "autonomous" in tokens:
