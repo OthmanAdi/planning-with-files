@@ -266,8 +266,15 @@ rewrite() {
             }
             if (in_block && newstatus == "complete" && open_task && !first_open_line) first_open_line = NR
             if (in_block && !done && match(line, /\*\*Status:\*\*/)) {
-                # Use the original record to retain any BOM and original line ending.
-                $0 = substr($0, 1, RSTART - 1) "**Status:** " newstatus ($0 ~ /\r$/ ? "\r" : "")
+                # Replace only the value. A note or comment after it stays, and
+                # the original record retains any BOM and original line ending.
+                value_at = RSTART + RLENGTH
+                old_value = tolower(substr(line, value_at))
+                if (match(old_value, /^[ \t]*(pending|in_progress|complete)([^a-z0-9_]|$)/)) {
+                    match(old_value, /^[ \t]*[a-z_]+/)
+                    old_value = substr(old_value, 1, RLENGTH)
+                } else sub(/[ \t]+$/, "", old_value)
+                $0 = substr($0, 1, value_at - 1) " " newstatus substr($0, value_at + length(old_value))
                 done = 1
             }
             print

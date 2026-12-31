@@ -283,7 +283,8 @@ try {
     $inBlock = $false
     $found = $false
     $statusIndex = -1
-    $statusColumn = -1
+    $valueColumn = -1
+    $oldValue = ''
     $firstOpenLine = 0
     $out = @($lines)
     for ($i = 0; $i -lt $out.Count; $i++) {
@@ -303,7 +304,8 @@ try {
             $column = $line.IndexOf('**Status:**', [StringComparison]::Ordinal)
             if ($column -ge 0) {
                 $statusIndex = $i
-                $statusColumn = $column
+                $valueColumn = $column + '**Status:**'.Length
+                $oldValue = $line.Substring($valueColumn)
             }
         }
     }
@@ -317,7 +319,10 @@ try {
     if ($statusIndex -lt 0) {
         throw ("No **Status:** line found for Phase " + $Phase + ".")
     }
-    $out[$statusIndex] = $out[$statusIndex].Substring(0, $statusColumn) + '**Status:** ' + $Status
+    # Replace only the value. A note or comment after it stays.
+    $valueLength = if ($oldValue -match '^[ \t]*(?:pending|in_progress|complete)(?![A-Za-z0-9_])') { $Matches[0].Length } else { $oldValue.TrimEnd(' ', "`t").Length }
+    $statusLine = $out[$statusIndex]
+    $out[$statusIndex] = $statusLine.Substring(0, $valueColumn) + ' ' + $Status + $statusLine.Substring($valueColumn + $valueLength)
     # Atomic-enough swap: write temp, then move over the target.
     # Write BOM-less UTF-8 (platform-major): Set-Content -Encoding utf8 on
     # Windows PowerShell 5.1 prepends a UTF-8 BOM (EF BB BF). The temp file
