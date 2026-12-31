@@ -1014,6 +1014,26 @@ class HermesFirstClassTests(unittest.TestCase):
                     self.assertEqual("autonomous gate", (plan_dir / ".mode").read_text(encoding="ascii").strip())
                     self.assertEqual(before, [(root / file).read_bytes() for file in files])
 
+    def test_generated_id_never_reuses_a_named_plan(self) -> None:
+        with self._workspace() as root, mock.patch.object(planning_module._dt, "date") as date:
+            date.today.return_value.isoformat.return_value = "2026-12-31"
+            original = planning_module.init_plan(root, name="untitled-01234567", mode="autonomous")
+            folder = Path(original["plan_dir"])
+            before = {path.name: path.read_bytes() for path in folder.iterdir()}
+            pointer = root / ".planning" / ".active_plan"
+
+            with mock.patch.object(planning_module.secrets, "token_hex", return_value="01234567"):
+                failed = planning_module.init_plan(root, name="!!!", mode="gated")
+            self.assertFalse(failed["ok"])
+            self.assertEqual(original["plan_id"], pointer.read_text(encoding="utf-8").strip())
+
+            with mock.patch.object(planning_module.secrets, "token_hex",
+                                   side_effect=["01234567", "89abcdef", "11111111", "2" * 16]):
+                fresh = planning_module.init_plan(root, name="!!!", mode="gated")
+            self.assertEqual("2026-12-31-untitled-89abcdef", fresh["plan_id"])
+            self.assertEqual(fresh["plan_id"], pointer.read_text(encoding="utf-8").strip())
+            self.assertEqual(before, {path.name: path.read_bytes() for path in folder.iterdir()})
+
     def test_init_plan_refuses_hard_linked_active_pointer(self) -> None:
         with self._workspace() as root:
             planning = root / ".planning"

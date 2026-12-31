@@ -196,18 +196,30 @@ def init_plan(
     if normalized_mode not in {"", "autonomous", "gated"}:
         return {"ok": False, "error": f"unknown mode: {mode}", "project_dir": str(project_dir)}
 
-    # Match init-session.sh when a name leaves no ASCII characters for the slug.
     name = (name or "").strip()
-    slug = (slugify(name) or f"untitled-{secrets.token_hex(4)}") if name else ""
-    if slug:
+    if name:
         planning_root = project_dir / ".planning"
         planning_root.mkdir(parents=True, exist_ok=True)
-        plan_id = f"{_dt.date.today().isoformat()}-{slug}"
-        plan_dir = planning_root / plan_id
         pointer_error = _active_plan_pointer_error(planning_root)
         if pointer_error:
             return {"ok": False, "error": pointer_error, "project_dir": str(project_dir)}
-        plan_dir.mkdir(exist_ok=True)
+        today = _dt.date.today().isoformat()
+        slug = slugify(name)
+        if slug:
+            plan_dir = planning_root / f"{today}-{slug}"
+            plan_dir.mkdir(exist_ok=True)
+        else:
+            # A generated ID always starts a new plan, even if a name already uses that ID.
+            for _ in range(8):
+                plan_dir = planning_root / f"{today}-untitled-{secrets.token_hex(4)}"
+                try:
+                    plan_dir.mkdir()
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                return {"ok": False, "error": "could not allocate a new plan ID", "project_dir": str(project_dir)}
+        plan_id = plan_dir.name
         write_error = _write_active_plan(planning_root, plan_id)
         if write_error:
             return {"ok": False, "error": write_error, "project_dir": str(project_dir)}
