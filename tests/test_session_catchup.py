@@ -765,6 +765,89 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
         metadata = self.run_main("--metadata")
         self.assertIn("Unsynced entries: 1", metadata)
 
+    def test_cascading_out_of_order_failed_planning_anchors_preserve_count(self):
+        """Invalidating a middle anchor and then the newest anchor lazily pops both
+        and preserves the exact fallback count matching --replay."""
+        records = self.base_records()
+        # base_records has: [0] user, [1] plan write (toolu_plan), [2] user, [3] assistant
+        records.extend(
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_mid_fail",
+                                "name": "Edit",
+                                "input": {
+                                    "file_path": str(self.project_dir / "task_plan.md")
+                                },
+                            }
+                        ]
+                    },
+                },
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "text", "text": "Between mid and tail"}]
+                    },
+                },
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_tail_fail",
+                                "name": "Write",
+                                "input": {
+                                    "file_path": str(self.project_dir / "findings.md")
+                                },
+                            }
+                        ]
+                    },
+                },
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "text", "text": "After tail write"}]
+                    },
+                },
+                # Middle anchor fails first while tail is still valid
+                self.tool_result_record(
+                    use_id="toolu_mid_fail", is_error=True, text="mid failed"
+                ),
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "text", "text": "Between failures"}]
+                    },
+                },
+                # Tail anchor fails second -> both tail and middle must pop back to #1
+                self.tool_result_record(
+                    use_id="toolu_tail_fail", is_error=True, text="tail failed"
+                ),
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "text", "text": "After both failures"}]
+                    },
+                },
+            ]
+        )
+        self.write_claude_session(records)
+
+        replay = self.run_main("--replay")
+        self.assertIn("Last planning update: task_plan.md at message #1", replay)
+        # 2 from base_records + mid write + Between mid and tail + tail write
+        # + After tail write + Between failures + After both failures = 8
+        self.assertIn("Unsynced messages: 8", replay)
+        self.assertIn("After both failures", replay)
+
+        metadata = self.run_main("--metadata")
+        self.assertIn("Unsynced entries: 8", metadata)
+
 
 class SessionCatchupNamedPlanTests(unittest.TestCase):
     """Explicit catch-up for a project whose plan lives in .planning/<id>/."""
