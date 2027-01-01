@@ -809,10 +809,73 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
     emit_replay(frames)
 
 
+def _failed_claude_tool_use_ids(msg: Dict[str, Any]) -> List[str]:
+    """Return tool_use_ids marked is_error=True in a Claude user tool_result record."""
+    if msg.get('type') != 'user':
+        return []
+    message = msg.get('message')
+    if not isinstance(message, dict):
+        return []
+    content = message.get('content')
+    if not isinstance(content, list):
+        return []
+    failed: List[str] = []
+    for item in content:
+        if not isinstance(item, dict) or item.get('type') != 'tool_result':
+            continue
+        if item.get('is_error') is not True:
+            continue
+        use_id = item.get('tool_use_id')
+        if isinstance(use_id, str) and use_id:
+            failed.append(use_id)
+    return failed
+
+
+def _claude_planning_write_anchor(
+    msg: Dict[str, Any], failed_ids: set
+) -> Tuple[bool, Optional[set]]:
+    """Return (is_anchor, pending_ids_or_None) for a Claude assistant message.
+
+    ``pending_ids`` is ``None`` when any surviving planning write has no
+    string ``id`` (so no later ``tool_result`` can invalidate it).
+    """
+    if msg.get('type') != 'assistant':
+        return False, None
+    message = msg.get('message')
+    content = message.get('content') if isinstance(message, dict) else None
+    if not isinstance(content, list):
+        return False, None
+    ids: set = set()
+    unconditional = False
+    for item in content:
+        if not isinstance(item, dict) or item.get('type') != 'tool_use':
+            continue
+        if item.get('name', '') not in ('Write', 'Edit'):
+            continue
+        tool_input = item.get('input', {})
+        if not isinstance(tool_input, dict):
+            tool_input = {}
+        if not planning_file_from_path(tool_input.get('file_path', '')):
+            continue
+        use_id = item.get('id')
+        if isinstance(use_id, str) and use_id:
+            if use_id not in failed_ids:
+                ids.add(use_id)
+        else:
+            unconditional = True
+    if unconditional:
+        return True, None
+    if ids:
+        return True, ids
+    return False, None
+
+
 def metadata_count(session_file: Path) -> int:
     """Count eligible entries after the last update, retaining no transcript list."""
-    count = 0
-    anchored = False
+    # Each anchor stores only pending Claude tool_use_ids (or None if
+    # unconditional) and an integer counter — never transcript text.
+    anchors: List[Dict[str, Any]] = []
+    seen_failed: set = set()
     try:
         with open(session_file, 'r', encoding='utf-8', errors='replace') as stream:
             for index, line in enumerate(stream):
@@ -820,11 +883,30 @@ def metadata_count(session_file: Path) -> int:
                 if not msg:
                     continue
                 msg['_line_num'] = index
-                if find_last_planning_update([msg])[0] >= 0:
-                    count = 0
-                    anchored = True
+                failed = _failed_claude_tool_use_ids(msg)
+                if failed:
+                    seen_failed.update(failed)
+                    surviving: List[Dict[str, Any]] = []
+                    for anchor in anchors:
+                        ids = anchor['ids']
+                        if ids is not None:
+                            ids.difference_update(failed)
+                            if not ids:
+                                if surviving:
+                                    surviving[-1]['count'] += 1 + anchor['count']
+                                continue
+                        surviving.append(anchor)
+                    anchors = surviving
+                is_claude_anchor, anchor_ids = _claude_planning_write_anchor(msg, seen_failed)
+                if is_claude_anchor:
+                    anchors.append({'ids': anchor_ids, 'count': 0})
                     continue
-                if not anchored:
+                if msg.get('type') == 'event_msg':
+                    payload = msg.get('payload')
+                    if isinstance(payload, dict) and codex_planning_update(payload):
+                        anchors = [{'ids': None, 'count': 0}]
+                        continue
+                if not anchors:
                     continue
                 role = msg.get('type')
                 message = msg.get('message')
@@ -833,7 +915,7 @@ def metadata_count(session_file: Path) -> int:
                     if not isinstance(message, dict):
                         continue
                     if message.get('type') in ('function_call', 'custom_tool_call'):
-                        count += 1
+                        anchors[-1]['count'] += 1
                         continue
                     if message.get('type') != 'message':
                         continue
@@ -844,7 +926,7 @@ def metadata_count(session_file: Path) -> int:
                 if msg.get('type') == 'assistant' and isinstance(content, list) and any(
                     isinstance(item, dict) and item.get('type') == 'tool_use' for item in content
                 ):
-                    count += 1
+                    anchors[-1]['count'] += 1
                     continue
                 # Only the prefix can affect whether this message is counted.
                 if isinstance(content, list):
@@ -859,14 +941,14 @@ def metadata_count(session_file: Path) -> int:
                 else:
                     prefix = content[:32] if isinstance(content, str) else ''
                 if role == 'assistant' and prefix:
-                    count += 1
+                    anchors[-1]['count'] += 1
                 elif (role == 'user' and len(prefix) > 20
                       and (msg.get('type') == 'response_item' or not msg.get('isMeta'))
                       and not prefix.startswith(('<local-command', '<command-', '<task-notification'))):
-                    count += 1
+                    anchors[-1]['count'] += 1
     except OSError:
         return 0
-    return count
+    return anchors[-1]['count'] if anchors else 0
 
 
 def parse_session_messages(session_file: Path) -> List[Dict[str, Any]]:
@@ -916,6 +998,11 @@ def find_last_planning_update(messages: List[Dict[str, Any]]) -> Tuple[int, Opti
     Find the last time a planning file was written/edited.
     Returns (line_number, filename) or (-1, None) if not found.
     """
+    failed_ids = {
+        use_id
+        for msg in messages
+        for use_id in _failed_claude_tool_use_ids(msg)
+    }
     last_update_line = -1
     last_update_file = None
 
@@ -937,6 +1024,9 @@ def find_last_planning_update(messages: List[Dict[str, Any]]) -> Tuple[int, Opti
                             tool_input = {}
 
                         if tool_name in ('Write', 'Edit'):
+                            use_id = item.get('id')
+                            if isinstance(use_id, str) and use_id in failed_ids:
+                                continue
                             planning_file = planning_file_from_path(tool_input.get('file_path', ''))
                             if planning_file:
                                 last_update_line = line_num

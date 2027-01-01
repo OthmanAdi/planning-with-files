@@ -653,6 +653,118 @@ class SessionCatchupClaudeToolResultTests(unittest.TestCase):
             self.run_main(),
         )
 
+    def test_failed_planning_write_does_not_advance_anchor(self):
+        records = self.base_records()
+        records.extend(
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_plan_fail",
+                                "name": "Edit",
+                                "input": {
+                                    "file_path": str(self.project_dir / "task_plan.md")
+                                },
+                            }
+                        ]
+                    },
+                },
+                self.tool_result_record(
+                    use_id="toolu_plan_fail",
+                    is_error=True,
+                    text="old_string not found",
+                ),
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Retrying after failed plan edit"}
+                        ]
+                    },
+                },
+            ]
+        )
+        self.write_claude_session(records)
+
+        replay = self.run_main("--replay")
+        self.assertIn("Last planning update: task_plan.md at message #1", replay)
+        self.assertIn("Unsynced messages: 4", replay)
+        self.assertIn("Please run the tests and fix the failures", replay)
+        self.assertIn("Running tests now", replay)
+        self.assertIn("FAILED (old_string not found)", replay)
+        self.assertIn("Retrying after failed plan edit", replay)
+
+        metadata = self.run_main("--metadata")
+        self.assertIn("Unsynced entries: 4", metadata)
+
+    def test_only_planning_write_failed_emits_no_catchup(self):
+        records = self.base_records()
+        records.insert(
+            2,
+            self.tool_result_record(
+                use_id="toolu_plan",
+                is_error=True,
+                text="EACCES: permission denied",
+            ),
+        )
+        self.write_claude_session(records)
+
+        self.assertEqual("", self.run_main("--replay"))
+        self.assertEqual("", self.run_main("--metadata"))
+
+    def test_mixed_failed_and_succeeded_planning_writes_in_one_message_still_anchor(self):
+        records = self.base_records()
+        records.extend(
+            [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_fail",
+                                "name": "Edit",
+                                "input": {
+                                    "file_path": str(self.project_dir / "task_plan.md")
+                                },
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "toolu_ok",
+                                "name": "Write",
+                                "input": {
+                                    "file_path": str(self.project_dir / "findings.md")
+                                },
+                            },
+                        ]
+                    },
+                },
+                self.tool_result_record(use_id="toolu_fail", is_error=True, text="boom"),
+                self.tool_result_record(use_id="toolu_ok", is_error=False, text="ok"),
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Work after findings update"}
+                        ]
+                    },
+                },
+            ]
+        )
+        self.write_claude_session(records)
+
+        replay = self.run_main("--replay")
+        self.assertIn("Last planning update: findings.md at message #4", replay)
+        self.assertIn("Unsynced messages: 1", replay)
+        self.assertNotIn("Please run the tests and fix the failures", replay)
+        self.assertIn("Work after findings update", replay)
+
+        metadata = self.run_main("--metadata")
+        self.assertIn("Unsynced entries: 1", metadata)
+
 
 class SessionCatchupNamedPlanTests(unittest.TestCase):
     """Explicit catch-up for a project whose plan lives in .planning/<id>/."""
