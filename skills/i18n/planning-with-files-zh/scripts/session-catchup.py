@@ -857,10 +857,12 @@ def _claude_planning_write_anchor(
 def metadata_count(session_file: Path) -> int:
     """Count eligible entries after the last update, retaining no transcript list."""
     # Each anchor stores only pending Claude tool_use_ids (or None if
-    # unconditional) and an integer counter — never transcript text.
+    # unconditional) and the cumulative eligible-entry count at that anchor —
+    # never transcript text.
     anchors: List[Dict[str, Any]] = []
     anchors_by_id: Dict[str, List[Dict[str, Any]]] = {}
     seen_failed: set = set()
+    eligible_total = 0
     try:
         with open(session_file, 'r', encoding='utf-8', errors='replace') as stream:
             for index, line in enumerate(stream):
@@ -871,7 +873,6 @@ def metadata_count(session_file: Path) -> int:
                 failed = _failed_claude_tool_use_ids(msg)
                 if failed:
                     seen_failed.update(failed)
-                    collapsed = False
                     for use_id in failed:
                         matched = anchors_by_id.pop(use_id, None)
                         if not matched:
@@ -880,25 +881,16 @@ def metadata_count(session_file: Path) -> int:
                             ids = anchor['ids']
                             if ids is not None:
                                 ids.discard(use_id)
-                                if not ids:
-                                    collapsed = True
-                    if collapsed:
-                        surviving: List[Dict[str, Any]] = []
-                        for anchor in anchors:
-                            ids = anchor['ids']
-                            if ids is not None and not ids:
-                                if surviving:
-                                    surviving[-1]['count'] += 1 + anchor['count']
-                                continue
-                            surviving.append(anchor)
-                        anchors = surviving
+                    while anchors and anchors[-1]['ids'] is not None and not anchors[-1]['ids']:
+                        anchors.pop()
                 is_claude_anchor, anchor_ids = _claude_planning_write_anchor(msg, seen_failed)
                 if is_claude_anchor:
+                    eligible_total += 1
                     if anchor_ids is None:
-                        anchors = [{'ids': None, 'count': 0}]
+                        anchors = [{'ids': None, 'pos': eligible_total}]
                         anchors_by_id.clear()
                     else:
-                        anchor = {'ids': anchor_ids, 'count': 0}
+                        anchor = {'ids': anchor_ids, 'pos': eligible_total}
                         anchors.append(anchor)
                         for use_id in anchor_ids:
                             anchors_by_id.setdefault(use_id, []).append(anchor)
@@ -906,7 +898,7 @@ def metadata_count(session_file: Path) -> int:
                 if msg.get('type') == 'event_msg':
                     payload = msg.get('payload')
                     if isinstance(payload, dict) and codex_planning_update(payload):
-                        anchors = [{'ids': None, 'count': 0}]
+                        anchors = [{'ids': None, 'pos': eligible_total}]
                         anchors_by_id.clear()
                         continue
                 if not anchors:
@@ -918,7 +910,7 @@ def metadata_count(session_file: Path) -> int:
                     if not isinstance(message, dict):
                         continue
                     if message.get('type') in ('function_call', 'custom_tool_call'):
-                        anchors[-1]['count'] += 1
+                        eligible_total += 1
                         continue
                     if message.get('type') != 'message':
                         continue
@@ -929,7 +921,7 @@ def metadata_count(session_file: Path) -> int:
                 if msg.get('type') == 'assistant' and isinstance(content, list) and any(
                     isinstance(item, dict) and item.get('type') == 'tool_use' for item in content
                 ):
-                    anchors[-1]['count'] += 1
+                    eligible_total += 1
                     continue
                 # Only the prefix can affect whether this message is counted.
                 if isinstance(content, list):
@@ -944,14 +936,14 @@ def metadata_count(session_file: Path) -> int:
                 else:
                     prefix = content[:32] if isinstance(content, str) else ''
                 if role == 'assistant' and prefix:
-                    anchors[-1]['count'] += 1
+                    eligible_total += 1
                 elif (role == 'user' and len(prefix) > 20
                       and (msg.get('type') == 'response_item' or not msg.get('isMeta'))
                       and not prefix.startswith(('<local-command', '<command-', '<task-notification'))):
-                    anchors[-1]['count'] += 1
+                    eligible_total += 1
     except OSError:
         return 0
-    return anchors[-1]['count'] if anchors else 0
+    return (eligible_total - anchors[-1]['pos']) if anchors else 0
 
 
 def parse_session_messages(session_file: Path) -> List[Dict[str, Any]]:
