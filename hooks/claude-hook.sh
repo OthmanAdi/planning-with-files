@@ -18,6 +18,7 @@ INJECT_PLAN="${SCRIPTS_DIR}/inject-plan.sh"
 GATE_STOP="${SCRIPTS_DIR}/gate-stop.sh"
 RESOLVE_PLAN_DIR="${SCRIPTS_DIR}/resolve-plan-dir.sh"
 FAST_PATH="${SCRIPTS_DIR}/inject-plan.py"
+STOP_FAST_PATH="${PLUGIN_ROOT}/hooks/claude-stop.py"
 
 # --- One interpreter instead of one fork per tool (v3.17.0). ---
 # Everything below this block answers an event by running resolve-plan-dir.sh
@@ -37,8 +38,8 @@ FAST_PATH="${SCRIPTS_DIR}/inject-plan.py"
 # answer; any other status, including an interpreter that cannot run it, falls
 # through to the reference chain below. Without Python 3.8+, userprompt emits the interpreter
 # notice and no plan bytes. PWF_FAST_PATH=0 forces the
-# reference chain. The Stop event never takes the fast path because it must
-# forward Claude's stdin payload to gate-stop.sh.
+# reference chain. An untracked Stop has its own twin, hooks/claude-stop.py,
+# under the same contract. A tracked Stop always runs gate-stop.sh.
 #
 # The PATH walk below is pure shell on purpose: `$(command -v python3)` is
 # itself a fork, and the whole point of this block is to spend none. The
@@ -171,6 +172,31 @@ case "$EVENT" in
             esac
         else
             unset PWF_SESSION_ID PWF_PRETOOL_AGENT PWF_PRETOOL_PROMPT
+        fi
+        ;;
+    stop)
+        [ -f "$GATE_STOP" ] || exit 0
+        STOP_PAYLOAD_READ=0
+        # Any PWF_GUARD_* setting, even an empty one, is a tracked Stop. Leave
+        # it and its stdin to gate-stop.sh, which answers read-only.
+        if [ -z "${PWF_GUARD_SCOPE+x}${PWF_GUARD_DIR+x}${PWF_GUARD_REQUIRE+x}${PWF_GUARD_INDEPENDENT+x}" ]; then
+            # Same zero-fork exit as above: without a plan the gate is silent.
+            if [ -z "${PLAN_ID:-}" ] && [ -z "${PWF_PLAN_ROOT:-}" ] \
+                && [ ! -f task_plan.md ] && [ ! -d .planning ]; then
+                exit 0
+            fi
+            if [ "${PWF_FAST_PATH:-}" != "0" ] && [ -f "$STOP_FAST_PATH" ] \
+                && [ -f "$FAST_PATH" ] && find_python; then
+                # Keep the payload: the shell chain needs stop_hook_active too
+                # when the twin cannot run.
+                STOP_PAYLOAD=""
+                [ -t 0 ] || STOP_PAYLOAD="$(cat 2>/dev/null)" || STOP_PAYLOAD=""
+                STOP_PAYLOAD_READ=1
+                if printf '%s' "$STOP_PAYLOAD" \
+                    | "$FOUND_PYTHON" -I -B "$STOP_FAST_PATH" 2>/dev/null; then
+                    exit 0
+                fi
+            fi
         fi
         ;;
 esac
@@ -335,10 +361,13 @@ case "$EVENT" in
         [ -n "$_output" ] && printf '%s\n' "$_output"
         ;;
     stop)
-        # Do not read stdin here. gate-stop must receive Claude's original Stop
-        # payload so stop_hook_active can prevent recursive continuation.
-        [ -f "$GATE_STOP" ] || exit 0
-        _output=$(sh "$GATE_STOP" 2>/dev/null) || exit 0
+        # gate-stop must receive Claude's Stop payload so stop_hook_active can
+        # prevent recursive continuation. Replay it if the twin consumed it.
+        if [ "$STOP_PAYLOAD_READ" = 1 ]; then
+            _output=$(printf '%s' "$STOP_PAYLOAD" | sh "$GATE_STOP" 2>/dev/null) || exit 0
+        else
+            _output=$(sh "$GATE_STOP" 2>/dev/null) || exit 0
+        fi
         [ -n "$_output" ] || exit 0
         case "$_output" in
             '{"decision":"block"'*) printf '%s\n' "$_output" ;;

@@ -209,6 +209,8 @@ class ClaudePluginLauncherTests(unittest.TestCase):
 
     def test_stop_preserves_original_stdin(self) -> None:
         self._write_script("gate-stop.sh", "#!/bin/sh\ncat\n")
+        # Without a plan the launcher answers before it runs the gate.
+        (self.project / "task_plan.md").write_text("# Plan\n", encoding="utf-8")
         original = '{"stop_hook_active":true,"cwd":"C:\\\\repo with spaces"}'
 
         result = self._run("stop", original)

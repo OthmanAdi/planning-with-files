@@ -780,7 +780,7 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual('{"fast":"--claude-event=%s"}\n' % event,
                              result.stdout.replace(b"\r\n", b"\n").decode())
 
-    def test_stop_never_takes_the_fast_path(self):
+    def test_stop_replays_its_stdin_when_the_injector_cannot_load(self):
         write(self.plugin / "scripts" / "inject-plan.py", "raise SystemExit(0)\n")
         write(self.plugin / "scripts" / "gate-stop.sh", "#!/bin/sh\ncat\n")
         original = '{"stop_hook_active":true}'
