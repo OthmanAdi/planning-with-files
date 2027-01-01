@@ -875,6 +875,7 @@ def metadata_count(session_file: Path) -> int:
     # Each anchor stores only pending Claude tool_use_ids (or None if
     # unconditional) and an integer counter — never transcript text.
     anchors: List[Dict[str, Any]] = []
+    anchors_by_id: Dict[str, List[Dict[str, Any]]] = {}
     seen_failed: set = set()
     try:
         with open(session_file, 'r', encoding='utf-8', errors='replace') as stream:
@@ -886,25 +887,43 @@ def metadata_count(session_file: Path) -> int:
                 failed = _failed_claude_tool_use_ids(msg)
                 if failed:
                     seen_failed.update(failed)
-                    surviving: List[Dict[str, Any]] = []
-                    for anchor in anchors:
-                        ids = anchor['ids']
-                        if ids is not None:
-                            ids.difference_update(failed)
-                            if not ids:
+                    collapsed = False
+                    for use_id in failed:
+                        matched = anchors_by_id.pop(use_id, None)
+                        if not matched:
+                            continue
+                        for anchor in matched:
+                            ids = anchor['ids']
+                            if ids is not None:
+                                ids.discard(use_id)
+                                if not ids:
+                                    collapsed = True
+                    if collapsed:
+                        surviving: List[Dict[str, Any]] = []
+                        for anchor in anchors:
+                            ids = anchor['ids']
+                            if ids is not None and not ids:
                                 if surviving:
                                     surviving[-1]['count'] += 1 + anchor['count']
                                 continue
-                        surviving.append(anchor)
-                    anchors = surviving
+                            surviving.append(anchor)
+                        anchors = surviving
                 is_claude_anchor, anchor_ids = _claude_planning_write_anchor(msg, seen_failed)
                 if is_claude_anchor:
-                    anchors.append({'ids': anchor_ids, 'count': 0})
+                    if anchor_ids is None:
+                        anchors = [{'ids': None, 'count': 0}]
+                        anchors_by_id.clear()
+                    else:
+                        anchor = {'ids': anchor_ids, 'count': 0}
+                        anchors.append(anchor)
+                        for use_id in anchor_ids:
+                            anchors_by_id.setdefault(use_id, []).append(anchor)
                     continue
                 if msg.get('type') == 'event_msg':
                     payload = msg.get('payload')
                     if isinstance(payload, dict) and codex_planning_update(payload):
                         anchors = [{'ids': None, 'count': 0}]
+                        anchors_by_id.clear()
                         continue
                 if not anchors:
                     continue
