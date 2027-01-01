@@ -466,14 +466,19 @@ def extract_messages_after(messages: List[Dict], after_line: int, *, counts_only
         elif msg_type == 'assistant':
             msg_content = msg.get('message', {}).get('content', '')
             text_content = ''
+            text_parts = []
             tool_uses = []
 
             if isinstance(msg_content, str):
                 text_content = msg_content
             elif isinstance(msg_content, list):
                 for item in msg_content:
+                    if not isinstance(item, dict):
+                        continue
                     if item.get('type') == 'text':
-                        text_content = item.get('text', '')
+                        part_text = item.get('text', '')
+                        if isinstance(part_text, str) and part_text:
+                            text_parts.append(part_text)
                     elif item.get('type') == 'tool_use':
                         tool_name = item.get('name', '')
                         tool_input = item.get('input', {})
@@ -486,6 +491,7 @@ def extract_messages_after(messages: List[Dict], after_line: int, *, counts_only
                             tool_uses.append(f"Bash: {cmd}")
                         else:
                             tool_uses.append(f"{safe_excerpt(tool_name, 80)}")
+                text_content = '\n'.join(text_parts)
 
             if text_content or tool_uses:
                 result.append({

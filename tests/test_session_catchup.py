@@ -1072,5 +1072,96 @@ class OpencodeToolResultAnnotationTests(unittest.TestCase):
         self.assertEqual("Tool read", summary)
 
 
+class AssistantMultiTextBlockTests(unittest.TestCase):
+    """Independently maintained catchup scripts must join all assistant text blocks."""
+
+    def test_session_file_extractors_preserve_all_assistant_text_blocks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session_file = Path(tmp) / "session.jsonl"
+            records = [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "First paragraph findings"},
+                            {
+                                "type": "tool_use",
+                                "name": "Bash",
+                                "input": {"command": "pytest -q"},
+                            },
+                            {"type": "text", "text": "Second paragraph follow-up"},
+                        ]
+                    },
+                },
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "text", "text": "Important prior context"},
+                            {"type": "text", "text": ""},
+                        ]
+                    },
+                },
+            ]
+            session_file.write_text(
+                "\n".join(json.dumps(r) for r in records) + "\n",
+                encoding="utf-8",
+            )
+            for rel in (
+                "scripts/session-catchup.py",
+                ".hermes/skills/planning-with-files/scripts/session-catchup.py",
+            ):
+                with self.subTest(copy=rel):
+                    mod = load_module(REPO_ROOT / rel)
+                    msgs = mod.extract_messages_from_session(session_file)
+                    self.assertEqual(2, len(msgs))
+                    self.assertEqual(
+                        "First paragraph findings\nSecond paragraph follow-up",
+                        msgs[0]["content"],
+                    )
+                    self.assertEqual(["Bash: pytest -q"], msgs[0]["tools"])
+                    self.assertEqual("Important prior context", msgs[1]["content"])
+
+    def test_mastracode_extractor_preserves_all_assistant_text_blocks(self):
+        mod = load_module(
+            REPO_ROOT / ".mastracode/skills/planning-with-files/scripts/session-catchup.py"
+        )
+        messages = [
+            {
+                "_line_num": 1,
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "First paragraph findings"},
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {"command": "pytest -q"},
+                        },
+                        {"type": "text", "text": "Second paragraph follow-up"},
+                    ]
+                },
+            },
+            {
+                "_line_num": 2,
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "Important prior context"},
+                        {"type": "text", "text": ""},
+                    ]
+                },
+            },
+        ]
+        msgs = mod.extract_messages_after(messages, after_line=0)
+        self.assertEqual(2, len(msgs))
+        self.assertEqual(
+            "First paragraph findings\nSecond paragraph follow-up",
+            msgs[0]["content"],
+        )
+        self.assertEqual(["Bash: pytest -q"], msgs[0]["tools"])
+        self.assertEqual("Important prior context", msgs[1]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()
