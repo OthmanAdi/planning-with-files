@@ -1162,6 +1162,52 @@ class AssistantMultiTextBlockTests(unittest.TestCase):
         self.assertEqual(["Bash: pytest -q"], msgs[0]["tools"])
         self.assertEqual("Important prior context", msgs[1]["content"])
 
+    def test_non_dict_content_items_do_not_drop_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            session_file = Path(tmp) / "session.jsonl"
+            records = [
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            "stray string",
+                            {"type": "text", "text": "A"},
+                        ]
+                    },
+                },
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "text", "text": "B"}]
+                    },
+                },
+            ]
+            session_file.write_text(
+                "\n".join(json.dumps(r) for r in records) + "\n",
+                encoding="utf-8",
+            )
+            for rel in (
+                "scripts/session-catchup.py",
+                ".hermes/skills/planning-with-files/scripts/session-catchup.py",
+            ):
+                with self.subTest(copy=rel):
+                    mod = load_module(REPO_ROOT / rel)
+                    msgs = mod.extract_messages_from_session(session_file)
+                    self.assertEqual(["A", "B"], [m["content"] for m in msgs])
+
+            with self.subTest(
+                copy=".mastracode/skills/planning-with-files/scripts/session-catchup.py"
+            ):
+                mod = load_module(
+                    REPO_ROOT
+                    / ".mastracode/skills/planning-with-files/scripts/session-catchup.py"
+                )
+                mastra_messages = [
+                    dict(r, _line_num=i) for i, r in enumerate(records, start=1)
+                ]
+                msgs = mod.extract_messages_after(mastra_messages, after_line=0)
+                self.assertEqual(["A", "B"], [m["content"] for m in msgs])
+
 
 if __name__ == "__main__":
     unittest.main()
