@@ -110,6 +110,49 @@ class SessionCatchupCopiesExactBasenameTests(unittest.TestCase):
                 self.assertIsNone(helper(None))
                 self.assertIsNone(helper(""))
 
+    def test_failed_writes_keep_earlier_messages_in_metadata_and_replay(self) -> None:
+        def assistant(*items):
+            return {"type": "assistant", "message": {"content": items}}
+
+        def write(use_id, name):
+            return {"type": "tool_use", "name": "Write", "id": use_id, "input": {"file_path": name}}
+
+        def failure(use_id):
+            result = {"type": "tool_result", "tool_use_id": use_id, "is_error": True}
+            return {"type": "user", "message": {"content": [result]}}
+
+        rows = [
+            assistant("stray", write("ok", "task_plan.md"), write("bad", "progress.md")),
+            assistant({"type": "text", "text": "first"}, {"type": "text", "text": "second"}),
+            assistant(write("middle", "findings.md")),
+            assistant(write("last", "progress.md")),
+            failure("middle"), failure("bad"), failure("last"),
+            assistant("stray", {"type": "text", "text": "after"}),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            session = Path(tmp) / "session.jsonl"
+            session.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            for copy in shipped_copies():
+                with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                    module = load_copy(copy)
+                    if hasattr(module, "scan_for_planning_update"):
+                        anchor = module.scan_for_planning_update(session)
+                        replay = module.extract_messages_from_session(session, anchor[0])
+                        count = len(module.extract_messages_from_session(session, anchor[0], counts_only=True))
+                    else:
+                        messages = module.parse_session_messages(session)
+                        anchor = module.find_last_planning_update(messages)
+                        replay = module.extract_messages_after(messages, anchor[0])
+                        if hasattr(module, "metadata_count"):
+                            count = module.metadata_count(session)
+                        else:
+                            count = len(module.extract_messages_after(messages, anchor[0], counts_only=True))
+                    self.assertEqual((0, "task_plan.md"), anchor)
+                    self.assertEqual(4, count)
+                    self.assertEqual(count, len(replay))
+                    self.assertEqual("first\nsecond", replay[0]["content"])
+                    self.assertEqual("after", replay[-1]["content"])
+
     def test_root_plugin_scanner_ignores_later_lookalike_write(self) -> None:
         module = load_copy(REPO_ROOT / "scripts" / "session-catchup.py")
 

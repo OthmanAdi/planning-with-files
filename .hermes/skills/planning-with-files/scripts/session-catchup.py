@@ -22,7 +22,7 @@ import re
 import sys
 import os
 from pathlib import Path
-from typing import List, Dict, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 PLANNING_FILES = ['task_plan.md', 'progress.md', 'findings.md']
 
@@ -454,47 +454,63 @@ def get_session_first_timestamp(session_file: Path) -> Optional[str]:
     return None
 
 
+def _planning_records(session_file: Path) -> Iterable[Dict]:
+    with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
+        for line_num, line in enumerate(f):
+            # An escaped key or tool name still needs JSON decoding.
+            if ('"Write"' not in line and '"Edit"' not in line
+                    and '"is_error"' not in line and '\\u' not in line):
+                continue
+            try:
+                data = json.loads(line)
+            except (ValueError, RecursionError):
+                continue
+            if isinstance(data, dict):
+                data['_line_num'] = line_num
+                yield data
+
+
 def scan_for_planning_update(session_file: Path) -> Tuple[int, Optional[str]]:
-    """
-    Quickly scan a session file for planning file updates.
-    Returns (line_number, filename) of last update, or (-1, None) if none found.
-    """
-    last_update_line = -1
-    last_update_file = None
-
+    """Find the most recent planning write without a reported failure."""
     try:
-        with open(session_file, 'r', encoding='utf-8', errors='replace') as f:
-            for line_num, line in enumerate(f):
-                if '"Write"' not in line and '"Edit"' not in line:
+        return _last_planning_update(_planning_records(session_file))
+    except OSError:
+        return -1, None
+
+
+def _last_planning_update(messages: Iterable[Dict]) -> Tuple[int, Optional[str]]:
+    """Keep only write positions, planning basenames and IDs until results arrive."""
+    writes = []
+    failed_ids = set()
+    for msg in messages:
+        if not isinstance(msg, dict) or not isinstance(msg.get('_line_num'), int):
+            continue
+        message = msg.get('message')
+        content = message.get('content') if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            if msg.get('type') == 'user' and item.get('type') == 'tool_result':
+                use_id = item.get('tool_use_id')
+                if item.get('is_error') is True and isinstance(use_id, str) and use_id:
+                    failed_ids.add(use_id)
+            elif msg.get('type') == 'assistant' and item.get('type') == 'tool_use':
+                tool_input = item.get('input')
+                if item.get('name') not in ('Write', 'Edit') or not isinstance(tool_input, dict):
                     continue
+                filename = planning_file_from_path(tool_input.get('file_path'))
+                if filename:
+                    use_id = item.get('id')
+                    writes.append((msg['_line_num'], filename, use_id if isinstance(use_id, str) else None))
 
-                try:
-                    data = json.loads(line)
-                    if data.get('type') != 'assistant':
-                        continue
-
-                    content = data.get('message', {}).get('content', [])
-                    if not isinstance(content, list):
-                        continue
-
-                    for item in content:
-                        if item.get('type') != 'tool_use':
-                            continue
-                        tool_name = item.get('name', '')
-                        if tool_name not in ('Write', 'Edit'):
-                            continue
-
-                        file_path = item.get('input', {}).get('file_path', '')
-                        planning_file = planning_file_from_path(file_path)
-                        if planning_file:
-                            last_update_line = line_num
-                            last_update_file = planning_file
-                except json.JSONDecodeError:
-                    continue
-    except Exception:
-        pass
-
-    return last_update_line, last_update_file
+    # A result can follow unrelated messages or invalidate one of several
+    # writes on the same line. Legacy writes without a matching ID still count.
+    for line_num, filename, use_id in reversed(writes):
+        if use_id not in failed_ids:
+            return line_num, filename
+    return -1, None
 
 
 def extract_messages_from_session(session_file: Path, after_line: int = -1, *, counts_only=False) -> List[Dict]:
@@ -513,14 +529,15 @@ def extract_messages_from_session(session_file: Path, after_line: int = -1, *, c
 
                 try:
                     msg = json.loads(line)
-                except json.JSONDecodeError:
+                except (ValueError, RecursionError):
                     continue
 
+                if not isinstance(msg, dict) or not isinstance(msg.get('message'), dict):
+                    continue
                 msg_type = msg.get('type')
                 is_meta = msg.get('isMeta', False)
                 if counts_only:
-                    message = msg.get('message')
-                    content = message.get('content') if isinstance(message, dict) else None
+                    content = msg['message'].get('content')
                     if msg_type == 'user' and not is_meta:
                         if isinstance(content, list):
                             content = next((part.get('text') for part in content if isinstance(part, dict)
@@ -530,8 +547,11 @@ def extract_messages_from_session(session_file: Path, after_line: int = -1, *, c
                             result.append({})
                     elif msg_type == 'assistant':
                         if (isinstance(content, str) and content) or (isinstance(content, list) and any(
-                            isinstance(part, dict) and (part.get('type') == 'tool_use'
-                            or (part.get('type') == 'text' and part.get('text'))) for part in content
+                            isinstance(part, dict) and (
+                                part.get('type') == 'tool_use'
+                                or (part.get('type') == 'text' and isinstance(part.get('text'), str)
+                                    and part.get('text'))
+                            ) for part in content
                         )):
                             result.append({})
                     continue
@@ -577,6 +597,8 @@ def extract_messages_from_session(session_file: Path, after_line: int = -1, *, c
                             elif item.get('type') == 'tool_use':
                                 tool_name = item.get('name', '')
                                 tool_input = item.get('input', {})
+                                if not isinstance(tool_input, dict):
+                                    tool_input = {}
                                 if tool_name == 'Edit':
                                     tool_uses.append(f"Edit: {safe_excerpt(tool_input.get('file_path', 'unknown'), 160)}")
                                 elif tool_name == 'Write':
