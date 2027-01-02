@@ -82,7 +82,7 @@ def normalize_path(project_path: str) -> str:
     p = project_path
 
     # Git Bash / MSYS2: /c/Users/... -> C:/Users/...
-    if len(p) >= 3 and p[0] == '/' and p[2] == '/':
+    if os.name == 'nt' and len(p) >= 3 and p[0] == '/' and p[1].isascii() and p[1].isalpha() and p[2] == '/':
         p = p[1].upper() + ':' + p[2:]
 
     # Resolve to absolute path to handle relative paths and symlinks
