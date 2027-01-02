@@ -23,7 +23,7 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <p align="center">
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.4"><img src="https://img.shields.io/badge/release-v3.37.4-176b55" alt="Release v3.37.4"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/tag/v3.37.5"><img src="https://img.shields.io/badge/release-v3.37.5-176b55" alt="Release v3.37.5"></a> · <a href="#keep-the-final-reply-in-the-plan">Keep the final reply in the plan</a> · <a href="docs/tracked-stop.md">Check a goal at Stop</a>
 </p>
 
 <hr>
@@ -105,7 +105,7 @@ The skill works across 60+ agents through the Agent Skills standard. Native inte
   <a href="#readme-nav-long-running">Long-running tasks</a> ·
   <a href="#readme-nav-hosts">First-class hosts</a> ·
   <a href="docs/installation.md">Full installation guide</a> ·
-  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.4)</a> ·
+  <a href="https://github.com/OthmanAdi/planning-with-files/releases/latest">Latest release (v3.37.5)</a> ·
   <a href="https://github.com/OthmanAdi/planning-with-files/pulls?q=is%3Apr+is%3Amerged">Merged pull requests</a>
 </p>
 
@@ -115,6 +115,7 @@ Code, documentation, and issue contributors. Select a portrait to open a GitHub 
 
 <!-- contributor-portraits:start -->
 <p align="center">
+  <a href="https://github.com/Maremic" title="@Maremic"><img src="https://github.com/Maremic.png?size=56" width="48" height="48" alt="@Maremic"></a>
   <a href="https://github.com/Marcello00921" title="@Marcello00921"><img src="https://github.com/Marcello00921.png?size=56" width="48" height="48" alt="@Marcello00921"></a>
   <a href="https://github.com/fireheartjerry" title="@fireheartjerry"><img src="https://github.com/fireheartjerry.png?size=56" width="48" height="48" alt="@fireheartjerry"></a>
   <a href="https://github.com/iskhakovzak" title="@iskhakovzak"><img src="https://github.com/iskhakovzak.png?size=56" width="48" height="48" alt="@iskhakovzak"></a>
@@ -547,6 +548,7 @@ Full list of everyone who made this project better: [CONTRIBUTORS.md](./CONTRIBU
 
 | Version | Highlights |
 |---------|------------|
+| **v3.37.5** | Session catch-up keeps messages after failed planning edits and preserves text around tool calls. The Claude Code plugin runs untracked Stop checks faster on Windows. |
 | **v3.37.4** | New plan IDs keep the base letters in accented names. Starting `Résumé` and `Resume` on the same day keeps both plans separate. Existing IDs stay valid. |
 | **v3.37.3** | Pi respects cancellation. Hermes keeps named plans separate. Codex and Hermes honor root policy. Phase updates preserve notes, status readers skip hidden labels, and OpenCode recovers entries with matching timestamps. Shell hooks find Python behind WindowsApps aliases. |
 | **v3.37.2** | Copilot resumes the selected plan. Shell status updates preserve shared permissions. A lone backtick no longer exposes old statuses in HTML comments to the Pi, OpenCode and DeepSeek Harness readers. |

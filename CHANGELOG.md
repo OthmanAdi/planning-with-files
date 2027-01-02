@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.37.5] - 2027-01-02
+
+### Fixed
+
+- A failed Claude `Write` or `Edit` could hide work from session catch-up. All 18 transcript readers now ignore planning updates that Claude reports as failed. If the only write failed, there is no update to resume from. Older transcripts without tool results still work ([#444](https://github.com/OthmanAdi/planning-with-files/pull/444)).
+- The Claude Code plugin, Hermes and MastraCode now keep assistant text on both sides of a tool call. An empty final block no longer drops the reply, and a malformed list item no longer cuts off later messages ([#445](https://github.com/OthmanAdi/planning-with-files/pull/445)).
+- The Claude Code plugin now handles an untracked Stop in one Python process. This reduces the wait under Git Bash on Windows. The shell still handles tracked Stops and takes over if Python cannot start. Both routes use the same gate limits, including when a counter has thousands of leading zeros ([#446](https://github.com/OthmanAdi/planning-with-files/pull/446), [#378](https://github.com/OthmanAdi/planning-with-files/issues/378)).
+
+### Thanks
+
+- [@zhengqiuyang](https://github.com/zhengqiuyang) fixed failed planning writes and missing text blocks in session catch-up and tested out-of-order results ([#444](https://github.com/OthmanAdi/planning-with-files/pull/444), [#445](https://github.com/OthmanAdi/planning-with-files/pull/445)).
+- [Tanmay Shah (@TanmayShah29)](https://github.com/TanmayShah29) reproduced the lost text and pointed out how a stray string could hide later replies ([#445 review](https://github.com/OthmanAdi/planning-with-files/pull/445#pullrequestreview-6581790123)).
+- [Michal Mareš (@Maremic)](https://github.com/Maremic) sped up Stop on Windows and compared the decisions and counter files on both routes ([#446](https://github.com/OthmanAdi/planning-with-files/pull/446)).
+
 ## [3.37.4] - 2026-12-31
 
 ### Fixed

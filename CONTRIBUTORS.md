@@ -12,9 +12,11 @@ These amazing people have contributed code, documentation, or significant improv
 
 ### Major Contributions
 
-- **[@zhengqiuyang](https://github.com/zhengqiuyang)**, [PR #440](https://github.com/OthmanAdi/planning-with-files/pull/440), [PR #441](https://github.com/OthmanAdi/planning-with-files/pull/441)
+- **[@zhengqiuyang](https://github.com/zhengqiuyang)**, [PR #440](https://github.com/OthmanAdi/planning-with-files/pull/440), [PR #441](https://github.com/OthmanAdi/planning-with-files/pull/441), [PR #444](https://github.com/OthmanAdi/planning-with-files/pull/444), [PR #445](https://github.com/OthmanAdi/planning-with-files/pull/445)
   - Applied the project’s mode and attestation requirements to named plans in Hermes and Codex.
   - Recovered later OpenCode entries that share the planning write’s timestamp in all 12 SQLite readers.
+  - Kept failed Claude planning writes from hiding unsynced messages in metadata and replay.
+  - Preserved assistant text around tool calls in the Claude Code plugin, Hermes and MastraCode.
 
 - **[Rachid (@m3asmi)](https://github.com/m3asmi)** ([PR #402](https://github.com/OthmanAdi/planning-with-files/pull/402))
   - Hardened Unix planning-file writes and contributed the experimental Linux planning profile, including its installer, witness service, and audit tools.
@@ -114,6 +116,9 @@ These amazing people have contributed code, documentation, or significant improv
   - **Impact:** Brings planning-with-files to the Hermes ecosystem as platform 17
 
 ### Other Contributors
+
+- **[Michal Mareš (@Maremic)](https://github.com/Maremic)**, [PR #446](https://github.com/OthmanAdi/planning-with-files/pull/446)
+  - Added a Python fast path for untracked Claude Code Stops and tested both routes against the same plans and gate counters.
 
 - **[Marcello Zamproni (@Marcello00921)](https://github.com/Marcello00921)**, [PR #443](https://github.com/OthmanAdi/planning-with-files/pull/443)
   - Kept the base letters of accented names in plan IDs across sh, PowerShell, Hermes, OpenCode and DeepSeek Harness.
@@ -590,7 +595,8 @@ Thank you to everyone who reported issues, provided feedback, and helped test fi
 - **[@Elconde70](https://github.com/Elconde70)**, [Issue #423](https://github.com/OthmanAdi/planning-with-files/issues/423)
   - Proposed tracking outcomes and blockers so repeated approval reports do not keep a gated task running.
 
-- **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #439 review](https://github.com/OthmanAdi/planning-with-files/pull/439#pullrequestreview-6571633891), [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+- **[Tanmay Shah](https://github.com/TanmayShah29)**, [PR #445 review](https://github.com/OthmanAdi/planning-with-files/pull/445#pullrequestreview-6581790123), [PR #439 review](https://github.com/OthmanAdi/planning-with-files/pull/439#pullrequestreview-6571633891), [PR #422 review](https://github.com/OthmanAdi/planning-with-files/pull/422#pullrequestreview-6491880512)
+  - Reproduced lost assistant text and identified a malformed item that could cut off later messages.
   - Reproduced hidden phase labels on Linux and identified test cases for inline and unclosed comments.
   - Reproduced the Pi progress preview bug and checked the fix against the tail command on macOS in [PR #428](https://github.com/OthmanAdi/planning-with-files/pull/428).
   - Showed that the path test alone could miss a dropped UTF-8 flag and suggested checking every handler.
@@ -653,6 +659,6 @@ If you've contributed and don't see your name here, please open an issue! We wan
 
 ---
 
-**Total Contributors:** 151 (150 community contributors plus the maintainer)
+**Total Contributors:** 152 (151 community contributors plus the maintainer)
 
-*Last updated: 2026-12-31*
+*Last updated: 2027-01-02*
