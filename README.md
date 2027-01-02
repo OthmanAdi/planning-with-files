@@ -35,24 +35,22 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 <tr>
 <!-- sponsor:88api:start -->
 <td colspan="2" width="100%" align="center" valign="top"><a name="88api"></a>
-<a href="https://88api.net/sign-up?aff=W61C"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="215" alt="88API"></a><br>
-<strong><a href="https://88api.net/sign-up?aff=W61C">88API Token Aggregation Platform</a></strong> <sub>·&nbsp;Sponsored · <a href="https://api.88api.net">API endpoint</a></sub>
+<a href="https://88api.net/sign-up?aff=W61C"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="174" alt="88API"></a><br>
+<sub><strong><a href="https://88api.net/sign-up?aff=W61C">88API Token Aggregation Platform</a></strong> ·&nbsp;Sponsored · <a href="https://api.88api.net">API&nbsp;endpoint</a></sub>
 <details><summary><sub>Sponsor message</sub></summary><sub>Thanks to 88API Token Aggregation Platform for sponsoring this project! 88API is a one-stop multi-model API platform operated by a Hong Kong company, mainly serving developers, creators and AI application users. Through a unified interface it connects text, image, voice and video models, covering common workflows such as AI coding, intelligent translation, content creation, dubbing, image generation and video generation. Providers can be freely added and switched, major international payment methods are supported, invoices are available, and enterprise-grade stable service is provided.</sub></details></td>
 <!-- sponsor:88api:end -->
 </tr>
 <tr>
 <!-- sponsor:rapidproxy:start -->
 <td width="50%" align="center" valign="top"><a name="rapidproxy"></a>
-<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="268" alt="RapidProxy residential proxies"></a><br>
-<strong>RapidProxy</strong><br>
-<sub>90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring traffic.<br>
+<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
+<sub><strong>RapidProxy</strong> · 90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring&nbsp;traffic.<br>
 <a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</sub></td>
 <!-- sponsor:rapidproxy:end -->
 <!-- sponsor:byteful:start -->
 <td width="50%" align="center" valign="top"><a name="byteful"></a>
-<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="298" alt="Byteful proxy services"></a><br>
-<strong><a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a></strong><br>
-<sub>Ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools.<br>
+<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="240" alt="Byteful proxy services"></a><br>
+<sub><strong><a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a></strong> · Ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools.<br>
 Use code <strong>PWF10</strong>: 10% off residential proxies.</sub></td>
 <!-- sponsor:byteful:end -->
 </tr>
@@ -60,19 +58,19 @@ Use code <strong>PWF10</strong>: 10% off residential proxies.</sub></td>
 <!-- sponsor:ip2location:start -->
 <td colspan="2" width="100%" align="center" valign="middle"><a name="ip2location"></a>
 <a href="https://www.ip2location.io" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/ip2location-dark.svg"><img src="https://cdn.ip2location.io/assets/img/logo-sm.png" alt="IP2Location.io" width="160"></picture></a><br>
-<sub><strong>IP2Location.io</strong> · Fast, reliable IP geolocation, proxy detection, and domain WHOIS APIs built for developers and AI agents. Includes an official MCP server, multi-language SDKs, and a free tier to get started in minutes. <a href="https://www.ip2location.io" rel="sponsored">Try&nbsp;IP2Location.io</a>&nbsp;·&nbsp;Sponsored</sub></td>
+<strong>IP2Location.io</strong> · Fast, reliable IP geolocation, proxy detection, and domain WHOIS APIs built for developers and AI agents. Includes an official MCP server, multi-language SDKs, and a free tier to get started in minutes. <strong><a href="https://www.ip2location.io" rel="sponsored">Try&nbsp;IP2Location.io</a></strong> <sub>·&nbsp;Sponsored</sub></td>
 <!-- sponsor:ip2location:end -->
 </tr>
 <tr>
 <!-- oss-support:neon:start -->
 <td width="50%" align="center" valign="middle">
-<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="72"></a><br>
+<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="56"></a><br>
 <sub>Infrastructure credits from the Neon Open Source Program.</sub></td>
 <!-- oss-support:neon:end -->
 <!-- oss-support:coderabbit:start -->
 <td width="50%" align="center" valign="middle">
-<strong>CodeRabbit</strong><br>
-<sub>OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</sub></td>
+<sub><strong>CodeRabbit</strong><br>
+OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</sub></td>
 <!-- oss-support:coderabbit:end -->
 </tr>
 </tbody>
