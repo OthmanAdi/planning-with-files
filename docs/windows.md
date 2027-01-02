@@ -54,6 +54,8 @@ Copy-Item -Recurse planning-with-files\skills\planning-with-files $env:USERPROFI
 
 Plan injection in the Claude Code plugin and standalone hooks has two routes. The fast path (`scripts/inject-plan.py`) runs under any CPython 3.6 or newer the hook finds. The reference route (`scripts/inject-plan.sh`), used when the fast path is off or cannot answer, needs CPython 3.8 or newer. Git for Windows ships no Python. When neither route has a usable interpreter, UserPromptSubmit prints one fixed notice and injects no plan bytes.
 
+The Claude Code plugin also runs ordinary Stop checks in one Python process to reduce startup time under Git Bash. If the Python hook cannot start, the shell receives the original Stop event. Set `PWF_FAST_PATH=0` to compare the shell route. [Tracked Stop checks](tracked-stop.md) always run in the shell and leave the plan and counters untouched.
+
 The helper scripts (`init-session.sh`, `check-complete.sh`) are bash scripts.
 
 ### Option 1: Use Git Bash

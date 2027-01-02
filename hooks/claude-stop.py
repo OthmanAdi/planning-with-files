@@ -131,7 +131,12 @@ def advisory(counts):
 
 
 def number(data, default):
-    return int(data) if data.isdigit() else default
+    if not data.isdigit():
+        return default
+    # Avoid Python's decimal conversion limit, including on zero-padded
+    # counters. Callers handle overflow differently for caps and state.
+    digits = data.lstrip(b"0") or b"0"
+    return int(digits) if len(digits) <= len(str(INT_MAX)) else INT_MAX + 1
 
 
 class Stop(object):
@@ -244,7 +249,8 @@ class Stop(object):
             now = b"outcomes|%d|%d" % (counts.complete, counts.checked_items)
             old = re.match(br"outcomes\|([0-9]+)\|([0-9]+)\Z", previous)
             if old:
-                return now, counts.complete > int(old.group(1)) or counts.checked_items > int(old.group(2))
+                return now, (counts.complete > number(old.group(1), INT_MAX)
+                             or counts.checked_items > number(old.group(2), INT_MAX))
             if blocks:
                 # Switching from line counts sets a baseline without spending a turn.
                 self.write_state(".gate_last_progress", now)
@@ -264,9 +270,10 @@ class Stop(object):
     def gate(self, counts):
         """Return (block JSON, advisory lines to append)."""
         cap = os.fsencode(self.env.get("PWF_GATE_CAP") or "20")
-        if number(cap, INT_MAX + 1) > INT_MAX:
-            cap = b"20"
-        if int(cap) == 0:
+        limit = number(cap, INT_MAX + 1)
+        if limit > INT_MAX:
+            cap, limit = b"20", 20
+        if limit == 0:
             return b"", []
         blocks = number(self.read_state(".stop_blocks"), 0)
         if blocks > INT_MAX:
@@ -281,7 +288,7 @@ class Stop(object):
                 blocks = 0
             self.write_state(".gate_last_complete", b"%d" % counts.complete)
         marker, advanced = self.advanced(counts, blocks, previous)
-        if blocks >= int(cap):
+        if blocks >= limit:
             return b"", [TAG + "gate cap reached (%d/%s) \u2014 allowing stop." % (blocks, cap.decode("ascii"))]
         if blocks and not advanced:
             return b"", [TAG + "no progress since last gate block \u2014 allowing stop."]
