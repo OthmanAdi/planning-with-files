@@ -426,6 +426,233 @@ class OpenCodeCatchupTests(unittest.TestCase):
                 self.assertNotIn("Earlier part before anchor", replay_out)
         self.assertGreaterEqual(checked, 12)
 
+    def test_failed_and_incomplete_planning_writes_do_not_anchor_catchup(self) -> None:
+        """Error, pending, and running OpenCode planning writes must not replace an earlier anchor."""
+        from test_session_catchup_copies_exact_basename import load_copy, shipped_copies
+
+        self.seed.close()
+        self.db_path.unlink()
+        self.seed = OpenCodeSchemaSeed(self.db_path)
+        project_abs = str(self.project_dir.resolve())
+        self.seed.add_session("ses_prev", project_abs, 1_000_000)
+        self.seed.add_part(
+            "prt_0",
+            "ses_prev",
+            1_000_010,
+            {
+                "type": "tool",
+                "tool": "write",
+                "callID": "c0",
+                "state": {
+                    "status": "completed",
+                    "input": {"filePath": f"{project_abs}/task_plan.md", "content": "x"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_1",
+            "ses_prev",
+            1_000_020,
+            {
+                "type": "tool",
+                "tool": "edit",
+                "callID": "c1",
+                "state": {
+                    "status": "completed",
+                    "input": {"filePath": f"{project_abs}/src/lib.py"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_2",
+            "ses_prev",
+            1_000_030,
+            {
+                "type": "tool",
+                "tool": "edit",
+                "callID": "c2",
+                "state": {
+                    "status": "error",
+                    "error": "oldString not found",
+                    "input": {"filePath": f"{project_abs}/task_plan.md"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_3",
+            "ses_prev",
+            1_000_035,
+            {
+                "type": "tool",
+                "tool": "patch",
+                "callID": "c3",
+                "state": {
+                    "status": "running",
+                    "input": {"filePath": f"{project_abs}/progress.md"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_4",
+            "ses_prev",
+            1_000_036,
+            {
+                "type": "tool",
+                "tool": "write",
+                "callID": "c4",
+                "state": {
+                    "status": "pending",
+                    "input": {"filePath": f"{project_abs}/findings.md"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_5",
+            "ses_prev",
+            1_000_040,
+            {"type": "text", "text": "Still need to update plan"},
+        )
+        self.seed.add_session("ses_current", project_abs, 1_000_100)
+
+        checked = 0
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            if not hasattr(reader, "opencode_catchup"):
+                continue
+            checked += 1
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                meta_buf = StringIO()
+                with redirect_stdout(meta_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="metadata")
+                meta_out = meta_buf.getvalue()
+                self.assertTrue(
+                    "Unsynced entries: 5" in meta_out or "未同步条目数：5" in meta_out,
+                    f"unexpected metadata output: {meta_out!r}",
+                )
+
+                replay_buf = StringIO()
+                with redirect_stdout(replay_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="replay")
+                replay_out = replay_buf.getvalue()
+                self.assertIn("src/lib.py", replay_out)
+                self.assertIn("Still need to update plan", replay_out)
+                if hasattr(reader, "_opencode_state_annotation"):
+                    self.assertIn("-> FAILED (oldString not found)", replay_out)
+        self.assertGreaterEqual(checked, 12)
+
+    def test_only_failed_planning_write_produces_no_catchup(self) -> None:
+        """A session with only failed planning writes must not produce an anchor."""
+        from test_session_catchup_copies_exact_basename import load_copy, shipped_copies
+
+        self.seed.close()
+        self.db_path.unlink()
+        self.seed = OpenCodeSchemaSeed(self.db_path)
+        project_abs = str(self.project_dir.resolve())
+        self.seed.add_session("ses_failed_only", project_abs, 1_000_000)
+        self.seed.add_part(
+            "prt_0",
+            "ses_failed_only",
+            1_000_010,
+            {
+                "type": "tool",
+                "tool": "write",
+                "callID": "c0",
+                "state": {
+                    "status": "error",
+                    "error": "permission denied",
+                    "input": {"filePath": f"{project_abs}/task_plan.md"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_1",
+            "ses_failed_only",
+            1_000_020,
+            {"type": "text", "text": "Work after failed planning write"},
+        )
+        self.seed.add_session("ses_current", project_abs, 1_000_100)
+
+        checked = 0
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            if not hasattr(reader, "opencode_catchup"):
+                continue
+            checked += 1
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                for mode in ("metadata", "replay"):
+                    buf = StringIO()
+                    with redirect_stdout(buf):
+                        reader.opencode_catchup(str(self.project_dir), mode=mode)
+                    self.assertEqual("", buf.getvalue().strip())
+        self.assertGreaterEqual(checked, 12)
+
+    def test_failed_planning_write_falls_back_to_earlier_session_anchor(self) -> None:
+        """If a newer session only has a failed planning write, anchor on the older completed write."""
+        from test_session_catchup_copies_exact_basename import load_copy, shipped_copies
+
+        self.seed.close()
+        self.db_path.unlink()
+        self.seed = OpenCodeSchemaSeed(self.db_path)
+        project_abs = str(self.project_dir.resolve())
+        self.seed.add_session("ses_older", project_abs, 1_000_000)
+        self.seed.add_part(
+            "prt_old_plan",
+            "ses_older",
+            1_000_010,
+            {
+                "type": "tool",
+                "tool": "write",
+                "state": {
+                    "status": "completed",
+                    "input": {"filePath": f"{project_abs}/task_plan.md"},
+                },
+            },
+        )
+        self.seed.add_part(
+            "prt_old_work",
+            "ses_older",
+            1_000_020,
+            {"type": "text", "text": "Unsynced work from older session"},
+        )
+        self.seed.add_session("ses_newer_failed", project_abs, 1_000_050)
+        self.seed.add_part(
+            "prt_new_failed_plan",
+            "ses_newer_failed",
+            1_000_060,
+            {
+                "type": "tool",
+                "tool": "edit",
+                "state": {
+                    "status": "error",
+                    "error": "conflict",
+                    "input": {"filePath": f"{project_abs}/task_plan.md"},
+                },
+            },
+        )
+        self.seed.add_session("ses_current", project_abs, 1_000_100)
+
+        checked = 0
+        for copy in shipped_copies():
+            reader = load_copy(copy)
+            if not hasattr(reader, "opencode_catchup"):
+                continue
+            checked += 1
+            with self.subTest(copy=copy.relative_to(REPO_ROOT).as_posix()):
+                meta_buf = StringIO()
+                with redirect_stdout(meta_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="metadata")
+                meta_out = meta_buf.getvalue()
+                self.assertTrue(
+                    "Unsynced entries: 2" in meta_out or "未同步条目数：2" in meta_out,
+                    f"unexpected metadata output: {meta_out!r}",
+                )
+
+                replay_buf = StringIO()
+                with redirect_stdout(replay_buf):
+                    reader.opencode_catchup(str(self.project_dir), mode="replay")
+                self.assertIn("Unsynced work from older session", replay_buf.getvalue())
+        self.assertGreaterEqual(checked, 12)
+
 
 if __name__ == "__main__":
     unittest.main()
