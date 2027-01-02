@@ -27,51 +27,28 @@ This open-source planning skill helps **Claude Code, Codex and Cursor** avoid **
 </p>
 
 <hr>
-<h3 align="center">
-<a name="sponsor"></a><a name="sponsors--supporters"></a>Sponsors & supporters
-</h3>
+<h3 align="center"><a name="sponsor"></a><a name="sponsors--supporters"></a><a name="sparkroute"></a>SparkRoute · Placement preview</h3>
+<p align="center">Proposed sponsor block in the second row, on the left.</p>
+
 <table align="center">
 <tbody>
 <tr>
-<!-- sponsor:88api:start -->
-<td colspan="2" width="100%" align="center" valign="top"><a name="88api"></a>
-<a href="https://88api.net/sign-up?aff=W61C"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/88api-wide.png" width="174" alt="88API"></a><br>
-<sub><strong><a href="https://88api.net/sign-up?aff=W61C">88API Token Aggregation Platform</a></strong> ·&nbsp;Sponsored · <a href="https://api.88api.net">API&nbsp;endpoint</a></sub>
-<details><summary><sub>Sponsor message</sub></summary><sub>Thanks to 88API Token Aggregation Platform for sponsoring this project! 88API is a one-stop multi-model API platform operated by a Hong Kong company, mainly serving developers, creators and AI application users. Through a unified interface it connects text, image, voice and video models, covering common workflows such as AI coding, intelligent translation, content creation, dubbing, image generation and video generation. Providers can be freely added and switched, major international payment methods are supported, invoices are available, and enterprise-grade stable service is provided.</sub></details></td>
-<!-- sponsor:88api:end -->
+<td colspan="2" align="center" width="100%">
+<img src="media/sparkroute-demo.gif" width="820" alt="Illustrative coding handoff. A blank price is shown as free. A new session resumes from the written rule and both cases pass."><br>
+<sub>12-second illustration · Preview only</sub>
+</td>
 </tr>
 <tr>
-<!-- sponsor:rapidproxy:start -->
-<td width="50%" align="center" valign="top"><a name="rapidproxy"></a>
-<a href="https://www.rapidproxy.io/?ref=hma"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/rapidproxy-sponsor.webp" width="216" alt="RapidProxy residential proxies"></a><br>
-<sub><strong>RapidProxy</strong> · 90M+ residential IPs across 195+ countries, with sticky and rotating sessions, HTTP(S)/SOCKS5, flexible geo-targeting, and non-expiring&nbsp;traffic.<br>
-<a href="https://www.rapidproxy.io/?ref=hma">Try RapidProxy</a> with code <strong>RAPID10</strong> for 10% off.</sub></td>
-<!-- sponsor:rapidproxy:end -->
-<!-- sponsor:byteful:start -->
-<td width="50%" align="center" valign="top"><a name="byteful"></a>
-<a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/byteful-sponsor.png" width="240" alt="Byteful proxy services"></a><br>
-<sub><strong><a href="https://byteful.com/?utm_source=github&amp;utm_medium=github-sponsor&amp;utm_campaign=planning_with_files_github_sponsorship">Byteful</a></strong> · Ethical residential, mobile, ISP, and datacenter proxies, plus scraping and AI automation tools.<br>
-Use code <strong>PWF10</strong>: 10% off residential proxies.</sub></td>
-<!-- sponsor:byteful:end -->
-</tr>
-<tr>
-<!-- sponsor:ip2location:start -->
-<td colspan="2" width="100%" align="center" valign="middle"><a name="ip2location"></a>
-<a href="https://www.ip2location.io" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/ip2location-dark.svg"><img src="https://cdn.ip2location.io/assets/img/logo-sm.png" alt="IP2Location.io" width="160"></picture></a><br>
-<strong>IP2Location.io</strong> · Fast, reliable IP geolocation, proxy detection, and domain WHOIS APIs built for developers and AI agents. Includes an official MCP server, multi-language SDKs, and a free tier to get started in minutes. <strong><a href="https://www.ip2location.io" rel="sponsored">Try&nbsp;IP2Location.io</a></strong> <sub>·&nbsp;Sponsored</sub></td>
-<!-- sponsor:ip2location:end -->
-</tr>
-<tr>
-<!-- oss-support:neon:start -->
 <td width="50%" align="center" valign="middle">
-<a href="https://neon.com"><img src="https://raw.githubusercontent.com/OthmanAdi/planning-with-files/master/media/neon-logo.svg" alt="Neon" width="56"></a><br>
-<sub>Infrastructure credits from the Neon Open Source Program.</sub></td>
-<!-- oss-support:neon:end -->
-<!-- oss-support:coderabbit:start -->
+<img src="media/sparkroute.png" width="152" alt="SparkRoute"><br>
+<sub><strong>SparkRoute</strong> · Sponsored<br>
+Switching models mid-task?<br>
+<a href="https://api.routellm.cn/pricing" rel="sponsored">Compare models and pricing →</a></sub>
+</td>
 <td width="50%" align="center" valign="middle">
-<sub><strong>CodeRabbit</strong><br>
-OSS code review support: <a href="https://www.coderabbit.ai/oss">CodeRabbit’s open-source program</a>.</sub></td>
-<!-- oss-support:coderabbit:end -->
+<img src="media/sparkroute.png" width="190" alt="SparkRoute logo detail"><br>
+<sub><strong>Logo detail · 125%</strong><br>Other placements hidden for review.</sub>
+</td>
 </tr>
 </tbody>
 </table>
