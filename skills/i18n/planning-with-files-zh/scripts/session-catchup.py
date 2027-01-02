@@ -683,6 +683,10 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
               AND json_extract(data, '$.type') = 'tool'
               AND lower(json_extract(data, '$.tool')) IN ('write', 'edit', 'patch')
               AND (
+                  json_extract(data, '$.state.status') IS NULL
+                  OR json_extract(data, '$.state.status') = 'completed'
+              )
+              AND (
                   replace(json_extract(data, '$.state.input.filePath'), char(92), '/')
                       IN ('task_plan.md', 'findings.md', 'progress.md')
                   OR replace(json_extract(data, '$.state.input.filePath'), char(92), '/')
@@ -704,7 +708,12 @@ def opencode_catchup(project_path: str, mode: str = 'no-history') -> None:
             if not isinstance(data, dict):
                 continue
             state = data.get('state')
-            input_ = state.get('input') if isinstance(state, dict) else None
+            if not isinstance(state, dict):
+                continue
+            status = state.get('status')
+            if status is not None and status != 'completed':
+                continue
+            input_ = state.get('input')
             file_path = input_.get('filePath') if isinstance(input_, dict) else None
             if planning_file_from_path(file_path):
                 update_sid = sid
