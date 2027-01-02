@@ -75,7 +75,7 @@ def normalize_project_path(project_path: str) -> str:
     C:\\Users\\..., so the drive letter is restored before anything else.
     """
     p = project_path
-    if len(p) >= 3 and p[0] == '/' and p[2] == '/' and p[1].isalpha():
+    if os.name == 'nt' and len(p) >= 3 and p[0] == '/' and p[1].isascii() and p[1].isalpha() and p[2] == '/':
         p = p[1].upper() + ':' + p[2:]
     if ':' in p or '\\' in p:
         try:
